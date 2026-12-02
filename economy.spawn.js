@@ -44,7 +44,10 @@ function run(colony, memory, record) {
   /** @type {SpawnRequest | null} */
   let request = null;
   if (plan.specialized && viable + pending >= 2) {
-    request = production.request(colony, plan) || require('expansion.mission').request(colony,memory) || operations.request(colony, memory, record);
+    const local=production.request(colony,plan);
+    const support=require('expansion.bootstrap').request(colony,memory);
+    request=local && (local.priority<=3 || !support) ? local : support;
+    request=request || require('expansion.mission').request(colony,memory) || operations.request(colony,memory,record);
     if (!request) { record.reason = 'THROUGHPUT_READY'; return; }
     body = request.body;
   } else if (viable + pending >= desired) { record.reason = 'WORKFORCE_READY'; return; }
@@ -55,18 +58,29 @@ function run(colony, memory, record) {
   if (cost > colony.room.energyAvailable) { record.reason = `WAITING_FOR_${cost}_ENERGY_${request && request.role}`; return; }
   const role = request ? request.role : 'bootstrap';
   const name = `${role === 'bootstrap' ? 'worker' : role}-${colony.room.name}-${Game.time}-${memory.sequence++}`;
+  const mission=memory.claimMission;
   const result = spawn.spawnCreep(body, name, {
-    memory: { role, home: colony.room.name, working: false, ...(request && request.targetRoom ? {targetRoom:request.targetRoom} : {}), ...(request && request.sourceId ? { sourceId: request.sourceId } : {}) },
+    memory: { role, ...(['pioneer','supply'].includes(role)?{missionId:mission?.id}:{}), home: colony.room.name, working: false, ...(request && request.targetRoom ? {targetRoom:request.targetRoom} : {}), ...(request && request.sourceId ? { sourceId: request.sourceId } : {}) },
   });
   if (result === OK && request && request.targetRoom && record.expansion && record.expansion.remote) {
     const state=record.expansion;
     const op=(state.remotes || (state.remote ? [state.remote] : [])).find(o=>o.room===request.targetRoom && o.sourceId===request.sourceId);
     if(op) op.spawnEnergy += cost;
   }
-  const mission=memory.claimMission;
   if(result===OK && request?.role==='claimer' && mission){
     mission.claimer=name;mission.phase='travel';mission.remaining-=cost;
     mission.spawnTicks-=body.length*CREEP_SPAWN_TIME;record.claimReserve=mission.remaining;
+  }
+  if(result===OK && mission && ['pioneer','supply'].includes(role)){
+    mission.remaining-=cost;mission.spawnTicks-=body.length*CREEP_SPAWN_TIME;record.claimReserve=mission.remaining;
+  }
+  const child=mission?.child;
+  if(result===OK && child && mission?.target===colony.room.name){
+    const starter=child.starter && Game.creeps[child.starter];
+    if(role==='miner' && child.starter && (!starter || (starter.ticksToLive||0)<150) && child.localBank>=cost){
+      child.replacement=name;child.replacementCost=cost;child.replacementBank=child.localBank;
+    }
+    child.localBank=Math.max(0,child.localBank-cost);
   }
   record.spawnResult = result;
   record.reason = result === OK ? (request ? `SPAWNING_${request.role.toUpperCase()}_${request.reason}` :

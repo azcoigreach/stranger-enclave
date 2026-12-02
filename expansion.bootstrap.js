@@ -1,0 +1,114 @@
+'use strict';
+const mission=require('expansion.mission');
+const movement=require('movement.remote');
+const intel=require('territory.intel');
+/** @param {BotMemory} memory */
+function update(memory){
+  const m=memory.claimMission;if(m?.phase!=='support')return;
+  const room=Game.rooms[m.target],home=Game.rooms[m.home],controller=room?.controller;
+  if(!controller?.my)return;
+  const record=memory.colonies[m.target];
+  const stage=m.child || (m.child={delivered:0,localBank:0,localHarvest:0,measured:-1,lastProgress:Game.time});
+  const storage=home?.storage;
+  stage.sponsorEnergy=storage?.store.energy||0;
+  const spawns=Object.values(Game.spawns).filter(s=>s.room.name===m.target);
+  const sites=room.find(FIND_MY_CONSTRUCTION_SITES).filter(s=>s.structureType===STRUCTURE_SPAWN);
+  const participants=Object.values(Game.creeps).filter(c=>c.memory.missionId===m.id);
+  const pioneers=participants.filter(c=>c.memory.role==='pioneer' && c.room.name===m.target);
+  const account=memory.colonies[m.home];const floor=Math.max(require('core.config').defenseReserveFloor[home?.controller?.level||0]||0,10000,(home?.energyCapacityAvailable||0)*10);
+  const safe=home?.controller?.my && !home.find(FIND_HOSTILE_CREEPS).length && intel.safe(memory.intel[m.target],home.controller.owner?.username||'') &&
+    require('expansion.ranking').distances(memory,m.home,home.controller.owner?.username||'').has(m.target);
+  stage.reason=!safe?'SUPPLY_ROUTE_BLOCKED':stage.sponsorEnergy<floor?'SPONSOR_RESERVE_LOW':!spawns.length?'BUILD_FIRST_SPAWN':'VERIFY_LOCAL_REPLACEMENT';
+  if(stage.measured!==Game.time){
+    for(const e of room.getEventLog()){
+      if(e.event===EVENT_HARVEST && stage.miners?.includes(e.objectId))stage.localHarvest+=e.data.amount;
+      if(e.event===EVENT_TRANSFER && e.data.resourceType===RESOURCE_ENERGY){
+        if(stage.haulers?.includes(e.objectId)&&spawns.some(s=>s.id===e.data.targetId))stage.localBank+=e.data.amount;
+        if(stage.carriers?.includes(e.objectId))stage.delivered+=e.data.amount;
+      }
+      if(e.event===EVENT_UPGRADE_CONTROLLER && participants.some(c=>c.id===e.objectId)||e.event===EVENT_UPGRADE_CONTROLLER && Object.values(Game.creeps).some(c=>c.id===e.objectId&&c.memory.home===m.target))stage.upkeep=Game.time;
+    }
+    stage.measured=Game.time;
+  }
+  stage.miners=Object.values(Game.creeps).filter(c=>c.memory.home===m.target&&c.memory.role==='miner').map(c=>c.id);
+  stage.haulers=Object.values(Game.creeps).filter(c=>c.memory.home===m.target&&c.memory.role==='hauler').map(c=>c.id);
+  stage.carriers=participants.filter(c=>c.memory.role==='supply').map(c=>c.id);
+  if(!spawns.length){
+    if(sites.length){if(sites[0].progress!==stage.progress)stage.lastProgress=Game.time;stage.progress=sites[0].progress;}
+    else if(safe){
+      const site=memory.intel[m.target]?.claimSurvey?.site;
+      if(site)stage.siteResult=room.createConstructionSite(site.x,site.y,STRUCTURE_SPAWN);
+    }
+    if(Game.time-stage.lastProgress>300 && safe)stage.reason='STALLED_CONSTRUCTION';
+    return;
+  }
+  // Bring existing support into the ordinary colony. Imported cargo is delivered
+  // to pioneers before a carrier can become a local source hauler.
+  const source=room.find(FIND_SOURCES).sort((a,b)=>a.pos.getRangeTo(spawns[0])-b.pos.getRangeTo(spawns[0])||a.id.localeCompare(b.id))[0];
+  if(!source)return;
+  for(const c of pioneers.sort((a,b)=>a.name.localeCompare(b.name))){
+    const role=stage.starter?'bootstrap':'miner';
+    c.memory.home=m.target;c.memory.role=role;c.memory.sourceId=source.id;
+    if(role==='miner')stage.starter=c.name;
+  }
+  for(const c of participants.filter(c=>c.memory.role==='supply'&&c.room.name===m.target)){
+    if(c.store.energy){const worker=Object.values(Game.creeps).find(w=>w.memory.home===m.target&&w.store.getFreeCapacity(RESOURCE_ENERGY)>0);if(worker)act(c,worker,1,c.transfer(worker,RESOURCE_ENERGY),memory);continue;}
+    c.memory.home=m.target;c.memory.role='hauler';c.memory.sourceId=source.id;
+  }
+  const replacement=stage.replacement && Game.creeps[stage.replacement];
+  if(replacement&&!replacement.spawning && stage.upkeep && Game.time-stage.upkeep<300 && stage.localHarvest>0 &&
+    stage.haulers.length && controller.ticksToDowngrade>2000 && stage.sponsorEnergy>=floor && record){
+    record.independence={tick:Game.time,replacement:replacement.name,cost:stage.replacementCost||0,harvested:stage.localHarvest,
+      hauled:stage.replacementBank||0,sponsorEnergy:stage.sponsorEnergy,sponsorFloor:floor,controllerTicks:controller.ticksToDowngrade,imports:stage.delivered};
+    if(account)account.claimReserve=0;delete memory.claimMission;delete memory.claimDecision;delete memory.claimRanking;
+  }
+}
+/** @param {Creep} c @param {{pos:RoomPosition}} target @param {number} range @param {number} result @param {BotMemory} memory */
+function act(c,target,range,result,memory){if(result===ERR_NOT_IN_RANGE)movement.approach(c,target.pos,range,memory);}
+/** @param {ColonySnapshot} colony @param {BotMemory} memory @returns {SpawnRequest|null} */
+function request(colony,memory){
+  const m=memory.claimMission;
+  if(!m||m.phase!=='support'||m.home!==colony.room.name||!m.child || ['SPONSOR_RESERVE_LOW','SUPPLY_ROUTE_BLOCKED'].includes(m.child.reason||''))return null;
+  if(Object.values(Game.spawns).some(s=>s.room.name===m.target))return null;
+  const crew=Object.values(Game.creeps).filter(c=>c.memory.missionId===m.id);
+  const pioneers=crew.filter(c=>c.memory.role==='pioneer');
+  const role=!pioneers.length?'pioneer':!crew.some(c=>c.memory.role==='supply')?'supply':pioneers.length<2?'pioneer':null;
+  if(!role||m.remaining<600)return null;
+  const body=role==='pioneer'?[WORK,WORK,WORK,CARRY,CARRY,CARRY,MOVE,MOVE,MOVE]:Array.from({length:6},()=>[CARRY,MOVE]).flat();
+  return {role,body,targetRoom:m.target,priority:5,reason:'CHILD_SUPPORT'};
+}
+/** @param {Creep} c @param {BotMemory} memory */
+function run(c,memory){
+  const m=memory.claimMission;if(!m||c.memory.missionId!==m.id||c.spawning)return;
+  const stage=m.child,room=Game.rooms[m.target],home=Game.rooms[m.home];
+  if(!stage||!room?.controller?.my||!home?.storage)return;
+  const cargo=c.store.energy;
+  if(stage.reason==='SUPPLY_ROUTE_BLOCKED')return;
+  if(c.memory.role==='supply' && !cargo){
+    if(Object.values(Game.spawns).some(s=>s.room.name===m.target))return;
+    if(c.room.name!==m.home){mission.travel(c,memory,m.home);return;}
+    if(stage.reason==='SPONSOR_RESERVE_LOW')return;
+    const amount=Math.min(m.remaining,c.store.getFreeCapacity(RESOURCE_ENERGY),Math.max(0,home.storage.store.energy-Math.max(10000,home.energyCapacityAvailable*10,require('core.config').defenseReserveFloor[home.controller?.level||0]||0)));
+    if(amount<=0)return;
+    const result=c.withdraw(home.storage,RESOURCE_ENERGY,amount);
+    if(result===OK){m.remaining-=amount;memory.colonies[m.home].claimReserve=m.remaining;}
+    act(c,home.storage,1,result,memory);return;
+  }
+  if(c.room.name!==m.target){mission.travel(c,memory,m.target);return;}
+  if(c.memory.role==='supply'){
+    const p=Object.values(Game.creeps).filter(w=>w.room===room&&w.memory.missionId===m.id&&w.memory.role==='pioneer'&&w.store.getFreeCapacity(RESOURCE_ENERGY)>0).sort((a,b)=>a.store.energy-b.store.energy)[0];
+    if(p)act(c,p,1,c.transfer(p,RESOURCE_ENERGY),memory);return;
+  }
+  if(!cargo)c.memory.working=false;
+  if(c.store.getFreeCapacity(RESOURCE_ENERGY)===0)c.memory.working=true;
+  if(!c.memory.working){
+    const source=room.find(FIND_SOURCES).filter(s=>s.energy).sort((a,b)=>c.pos.getRangeTo(a)-c.pos.getRangeTo(b))[0];
+    if(source)act(c,source,1,c.harvest(source),memory);return;
+  }
+  if(!stage.upkeep||Game.time-stage.upkeep>100||room.controller.ticksToDowngrade<3000){
+    act(c,room.controller,3,c.upgradeController(room.controller),memory);return;
+  }
+  const site=room.find(FIND_MY_CONSTRUCTION_SITES).find(s=>s.structureType===STRUCTURE_SPAWN);
+  if(site)act(c,site,3,c.build(site),memory);
+}
+module.exports={update,request,run};

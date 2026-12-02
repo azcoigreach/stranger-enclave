@@ -1,0 +1,35 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {harness,store}=require('./harness');
+function scenario(){
+ const h=harness(),home=h.addRoom('W3N3',{level:5}),child=h.addRoom('W2N3');
+ delete h.Game.spawns[child.spawn.name];home.room.storage={my:true,store:store(90000,1e6)};
+ const m=h.load('core.memory').initialize();h.Game.gcl={level:2};
+ for(const r of [home,child]){m.intel[r.room.name]={lastSeen:1,kind:'owned',owner:'test',exits:[r===home?child.room.name:home.room.name]};m.colonies[r.room.name]={};}
+ m.intel[child.room.name].claimSurvey={tick:1,site:{x:21,y:23}};
+ m.claimMission={home:home.room.name,target:child.room.name,id:'funded',phase:'support',remaining:15000,spawnTicks:90};
+ const update=()=>h.load('expansion.bootstrap').update(h.Memory.enclave);
+ const request=()=>h.load('expansion.bootstrap').request(h.load('colony.snapshot').create(home.room),h.Memory.enclave);
+ return {h,home,child,m,update,request};
+}
+test('owned child resumes one legal site, replaces a lost pioneer and pauses dispatch on a blocked route',()=>{
+ const w=scenario();w.update();assert.equal(w.child.room.siteCalls.length,1);
+ w.child.objects[w.h.constants.FIND_MY_CONSTRUCTION_SITES]=[{structureType:'spawn',progress:250}];
+ const p=w.h.addWorker(w.child.room,'builder');Object.assign(p.memory,{missionId:'funded',role:'pioneer'});
+ w.h.reset();w.update();assert.equal(w.child.room.siteCalls.length,1);assert.equal(w.request().role,'supply');
+ delete w.h.Game.creeps[p.name];assert.equal(w.request().role,'pioneer');
+ w.h.Memory.enclave.intel.W2N3.unsafeUntil=50;w.update();assert.equal(w.request(),null);
+ assert.equal(w.h.Memory.enclave.claimMission.child.reason,'SUPPLY_ROUTE_BLOCKED');
+});
+test('handoff needs completed local miner, upkeep, attributable hauling and sponsor reserve',()=>{
+ const w=scenario();w.h.Game.spawns[w.child.spawn.name]=w.child.spawn;
+ w.update();let stage=w.m.claimMission.child;
+ stage.miners=['miner'];stage.haulers=['haul'];const haul=w.h.addWorker(w.child.room,'haul');haul.memory.role='hauler';
+ const miner=w.h.addWorker(w.child.room,'new');miner.memory.role='miner';miner.spawning=true;
+ stage.replacement=miner.name;stage.replacementCost=250;stage.replacementBank=275;
+ w.child.controller.id='controller';w.child.room.getEventLog=()=>[{event:5,objectId:'miner',data:{amount:10}},{event:12,objectId:'haul',data:{amount:25,targetId:w.child.spawn.id,resourceType:'energy'}},{event:9,objectId:miner.id,data:{energySpent:1}}];
+ w.h.Game.time++;w.update();w.update();assert.equal(stage.localHarvest,10);assert.equal(stage.localBank,25);assert.ok(w.m.claimMission);
+ miner.spawning=false;w.home.room.storage.store.energy=49999;w.update();assert.ok(w.m.claimMission);
+ w.home.room.storage.store.energy=50001;w.update();assert.equal(w.m.claimMission,undefined);assert.equal(w.m.colonies.W2N3.independence.cost,250);
+ w.h.load('expansion.mission').update(w.m);assert.equal(w.m.claimMission,undefined);
+});
