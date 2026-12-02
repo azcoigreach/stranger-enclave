@@ -214,3 +214,11 @@ test('short demand spikes wait, sustained deficits reserve startup energy, and h
  w.record.budget.remoteTarget=0;w.home.objects[w.h.constants.FIND_HOSTILE_CREEPS]=[{body:[]}];
  w.update(2044);assert.equal(w.record.expansion.capacityReason,'HOME_THREAT');assert.equal(w.record.expansion.remotes.length,1);
 });
+
+test('loss of the last local carrier uses available spawn energy before any remote crew',()=>{
+ const w=world(),src=w.colony().sources[0];
+ const miner=w.h.addWorker(w.home.room,'miner');Object.assign(miner.memory,{role:'miner',sourceId:src.id});
+ w.home.room.energyAvailable=750;w.home.room.energyCapacityAvailable=800;
+ const plan={sources:[{id:src.id,work:1,carry:14,travel:12,reachable:true,slots:2}],workerWork:0};
+ const r=w.h.load('economy.production').request(w.colony(),plan);assert.equal(r.role,'hauler');assert.equal(r.body.length,14);
+});
