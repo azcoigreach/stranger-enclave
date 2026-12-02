@@ -25,3 +25,15 @@ The expansion field scenario exposed a critical home hauler waiting for 800 ener
 | 3009–4509 | 6376 | 1750 | +4626 | 72220 | −2.22 | 327/1500 (21.8%) |
 
 The governor reported missing safe adjacent intel at 1509, a transport backlog at 3009 and three admitted sources at 4509. The sponsor ended above its 50,000 floor, with a local miner and haulers still working, and net imports totaled 5,486. Spawn spending here is charged on acceptance. These figures exclude acquisition of seeded workers.
+
+## Final policy revision
+
+Revision `8e1f458` includes the outstanding child provision in forecast spending and takes the greater of forecast shortfall and observed reserve loss below target. A regression confirms imports and reserve draw are not added twice. Full validation passes 256 tests. The same spaced-extension, one-spawn scenario was reseeded and run through all three windows again.
+
+| Ticks | Deposits | Remote body spending | Net | End reserve | Reserve change/tick | Busy spawn ticks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 21–1521 | 1710 | 0 | +1710 | 85304 | −3.13 | 289/1500 (19.3%) |
+| 1521–3021 | 1831 | 1550 | +281 | 76487 | −5.88 | 304/1500 (20.3%) |
+| 3021–4521 | 5295 | 1550 | +3745 | 70106 | −4.25 | 325/1500 (21.7%) |
+
+Total observed deposits were 8,836 energy, remote spawning consumed 3,100 and net imports were 5,736. The final reserve exceeded the home replacement floor by 20,106. The room deferred admission on missing safe intel at tick 1521 and reported its target met at tick 4521.
