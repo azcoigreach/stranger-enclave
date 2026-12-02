@@ -3,6 +3,7 @@
 Changes are tracked by GitHub issue and summarized here for each release. Versions use MAJOR.MINOR.PATCH; the runtime source of truth is `version.js`. A version is released only when its tag and GitHub Release are published.
 
 ## [Unreleased]
+- Remote crews scale against measured deposits, spending and reserve trends. Persistent mine backlogs prioritize carrying capacity and new routes must cover their startup cost (#10).
 
 - [#9](https://github.com/azcoigreach/stranger-enclave/issues/9) ranks eligible adjacent remote sources by estimated net energy delivered. Multiple sources can share one room reservation. Source crews, deposits and measured losses are tracked separately.
 - Scouts and other travelers can pass an engineer waiting for defense funding or reserves ([#21](https://github.com/azcoigreach/stranger-enclave/issues/21)).

@@ -65,7 +65,7 @@ function update(colony,memory,record) {
         if (source && op.routeValid && distance !== null && distance !== undefined) {
           op.reserve=colony.room.energyCapacityAvailable>=1300;
           op.grossIncome=ranking.income(source,op.reserve);
-          op.travel=distance;op.carry=Math.ceil((distance*2+10)*op.grossIncome/CARRY_CAPACITY);
+          op.travel=distance;op.carry=Math.ceil((distance*2+10)*op.grossIncome/CARRY_CAPACITY)+(op.extraCarry||0);
           const sharesReservation=ops.some(peer=>peer!==op && peer.room===op.room && peer.reason==='ACTIVE' && !peer.retiring && peer.reserve);
           op.routeValid=economics.remoteNet({...op,reservationShare:sharesReservation ? 0 : 1,deliverySample:undefined})>=config.minimumRemoteNet;
         }
@@ -73,10 +73,31 @@ function update(colony,memory,record) {
       }
       op.reason = op.routeValid === false ? 'NO_ECONOMIC_ROUTE' : 'ACTIVE';
     }
+    const source=Game.rooms[op.room]?.find(FIND_SOURCES).find(s=>s.id===op.sourceId);
+    const miner=population(home,'remoteMiner',op.room,op.sourceId).some(c=>source && c.pos.inRangeTo(source,1));
+    const pile=source && Game.rooms[op.room].find(FIND_DROPPED_RESOURCES).reduce((n,r)=>
+      n+(r.resourceType===RESOURCE_ENERGY && r.pos.inRangeTo(source,2) ? r.amount : 0),0);
+    if(op.reason==='ACTIVE' && miner && (pile||0)>=500)op.backlogSince ??= Game.time;
+    else delete op.backlogSince;
     state.reason = op.reason;
   }
   const target=record.budget ? record.budget.remoteTarget : 1;
   const active=ops.filter(op=>!op.retiring);
+  const budget=record.budget;
+  if(colony.hostiles.length){state.capacityReason='HOME_THREAT';return;}
+  const blocked=active.find(op=>op.backlogSince!==undefined && Game.time-op.backlogSince>=100);
+  if(blocked && budget?.pressure==='grow'){
+    const existing=population(home,'remoteHauler',blocked.room,blocked.sourceId).reduce((sum,c)=>sum+c.getActiveBodyparts(CARRY),0);
+    const load=active.reduce((sum,op)=>sum+economics.remoteSpawnLoad(op),colony.workers.reduce((sum,c)=>sum+c.body.length*CREEP_SPAWN_TIME/(CREEP_LIFE_TIME-50),0));
+    if((budget.measuredSpawnLoad||0)>=config.maxSpawnUtilization || load+4*CREEP_SPAWN_TIME/(CREEP_LIFE_TIME-blocked.travel)>colony.spawns.length*config.maxSpawnUtilization){state.capacityReason='SPAWN_CAPACITY';return;}
+    if(existing>=blocked.carry && Game.time-(state.capacityChanged||0)>=config.remoteResizeInterval && storage && storage.store.getUsedCapacity(RESOURCE_ENERGY)>=budget.reserveFloor+200){
+      blocked.extraCarry=(blocked.extraCarry||0)+2;blocked.carry+=2;state.capacityChanged=Game.time;
+    }
+    state.capacityReason='IMPROVE_HAULING';return;
+  }
+  if(budget?.pressure && budget.pressure!=='hold' && Game.time-(budget.pressureSince??Game.time)<500){
+    state.capacityReason='OBSERVING_DEMAND';return;
+  }
   if(active.length>target && Game.time-(state.capacityChanged||0)>=config.remoteResizeInterval) {
     // Retire the least productive route. Crews return cargo and are not replaced.
     const excess=active.slice().sort((a,b)=>(a.netIncome??6)-(b.netIncome??6)||b.travel-a.travel)[0];
@@ -102,6 +123,11 @@ function update(colony,memory,record) {
     state.reason=state.capacityReason=result.best?.reason ?? 'WAIT_SAFE_ADJACENT_INTEL';
     return;
   }
+  const startup=750+100*result.operation.carry+(result.operation.reserve && result.operation.reservationShare ? 1300 : 0);
+  if(storage.store.getUsedCapacity(RESOURCE_ENERGY)<(budget?.reserveFloor||0)+startup+(budget?.expansionProvision||0)){
+    state.capacityReason='STARTUP_SHORTFALL';return;
+  }
+  if((budget?.measuredSpawnLoad||0)>=config.maxSpawnUtilization){state.capacityReason='SPAWN_CAPACITY';return;}
   result.best.reason='ADMITTED';
   ops.push(result.operation);
   state.remote=ops[0];

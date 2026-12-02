@@ -192,3 +192,25 @@ test('a room reserver keeps working when its original source retires',()=>{
  w.h.load('operations.roles').run(c,w.mem,new Map());
  assert.equal(c.calls[0].action,'reserveController');
 });
+
+test('sustained mine backlog adds transport before a new route and keeps the increment across survey',()=>{
+ const w=world();w.update(19);const op=w.record.expansion.remote, remote=w.h.Game.rooms[op.room];
+ const source=remote.find(w.h.constants.FIND_SOURCES)[0];
+ const miner=w.role('miner','remoteMiner',op,remote);miner.pos=source.pos;
+ const haul=w.role('haul','remoteHauler',op);haul.body=Array.from({length:op.carry},()=>({type:'carry',hits:100}));
+ (op.room===w.a.room.name?w.a:w.b).objects[w.h.constants.FIND_DROPPED_RESOURCES]=[{resourceType:'energy',amount:800,pos:source.pos}];
+ Object.assign(w.record.budget,{pressure:'grow',pressureSince:20});
+ w.update(20);w.update(1019);assert.equal(w.record.expansion.capacityReason,'IMPROVE_HAULING');
+ assert.equal(w.record.expansion.remotes.length,1);assert.equal(op.extraCarry,2);
+ const carry=op.carry;w.update(1120);assert.equal(op.carry,carry);
+});
+
+test('short demand spikes wait, sustained deficits reserve startup energy, and home attack freezes resizing',()=>{
+ const w=world();Object.assign(w.record.budget,{pressure:'grow',pressureSince:19});
+ w.update(19);assert.equal(w.record.expansion.capacityReason,'OBSERVING_DEMAND');
+ w.home.room.storage.store.energy=20001;w.update(519);
+ assert.equal(w.record.expansion.capacityReason,'STARTUP_SHORTFALL');
+ w.home.room.storage.store.energy=90000;w.update(544);assert.equal(w.record.expansion.remotes.length,1);
+ w.record.budget.remoteTarget=0;w.home.objects[w.h.constants.FIND_HOSTILE_CREEPS]=[{body:[]}];
+ w.update(2044);assert.equal(w.record.expansion.capacityReason,'HOME_THREAT');assert.equal(w.record.expansion.remotes.length,1);
+});
