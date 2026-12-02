@@ -56,6 +56,9 @@ module.exports.loop = function loop() {
     require('movement.yield').hold(creep);
   }
   runtime.guard(memory,'claim-funding',()=>require('expansion.mission').update(memory));
+  runtime.guard(memory,'child-bootstrap',()=>require('expansion.bootstrap').update(memory));
+  for(const c of Object.values(Game.creeps))if(['pioneer','supply'].includes(c.memory.role||''))
+    runtime.guard(memory,'support:'+c.name,()=>require('expansion.bootstrap').run(c,memory));
   for(const c of Object.values(Game.creeps))if(c.memory.role==='claimer')
     runtime.guard(memory,'claim:'+c.name,()=>require('expansion.mission').run(c,memory));
   for (const colony of colonies) {
@@ -68,6 +71,8 @@ module.exports.loop = function loop() {
     };
     runtime.guard(memory, `layout:${name}`, () => layout.observe(colony, record));
     runtime.guard(memory, `economy-metrics:${name}`, () => economyMetrics.record(colony, record));
+    if(record.independence && (record.independence.importNeedPerTick===undefined || Game.time%ENERGY_REGEN_TIME===0))
+      runtime.guard(memory,'child-income:'+name,()=>require('expansion.bootstrap').supportNeeds(colony,record));
     runtime.guard(memory, `budget:${name}`, () => budget.update(colony,record));
     runtime.guard(memory, `links:${name}`, () => links.run(colony,record));
     runtime.guard(memory, `spawn:${name}`, () => spawning.run(colony, memory, record));

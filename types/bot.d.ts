@@ -8,7 +8,7 @@ interface ColonyRecord {
   expansion?: { reason: string; remote?: RemoteOperation; remotes?: RemoteOperation[]; scoutRetry?: number; capacityReason?: string; capacityChanged?: number; candidate?: RemoteCandidate; ranking?: RemoteCandidate[]; surveyedAt?: number; resurvey?: string[] };
   perimeter?: PerimeterPlan;
   links?: LinkPlan;
-  claimReserve?:number; budget?: ColonyBudget;
+  independence?:{importNeedPerTick?:number;tick:number;replacement:string;cost:number;harvested:number;hauled:number;sponsorEnergy:number;sponsorFloor:number;controllerTicks:number;imports:number}; claimReserve?:number; budget?: ColonyBudget;
   layout?: { version: number; buildings: BuildingPosition[] };
   lastSeen: number;
   level: number;
@@ -55,9 +55,10 @@ interface RemoteOperation {
   routeValid?: boolean; checked: number; delivered: number; spawnEnergy: number; actors?: string[]; measuredTick?: number;
 }
 interface AlertRecord { count: number; last: number; message: string }
+interface ChildSupport {delivered:number;localBank:number;localHarvest:number;measured:number;lastProgress:number;sponsorEnergy?:number;reason?:string; miners?:string[];haulers?:string[];carriers?:string[];upkeep?:number;progress?:number;siteResult?:number;starter?:string;replacement?:string;replacementCost?:number;replacementBank?:number}
 interface BotMemory {
   claimDecision?:{owned?:number;retryCondition?:string;home:string;target:string;reason:string;shortfall:number;retry:number;gcl:number};
-  claimMission?:{id:string;home:string;target:string;phase:string;started:number;remaining:number;provisioned:number;spawnTicks:number;claimer?:string};
+  claimMission?:{id:string;home:string;target:string;phase:string;started:number;remaining:number;provisioned:number;spawnTicks:number;child?:ChildSupport;claimer?:string};
   mineralNeeds?:string[];
   claimRanking?:{tick:number;resurvey:string[];rooms:{name:string;status:string;energy:number;neighborhood:number;defense:number;mineral:number;score:number}[]};
   defense?: {tick:number;rooms:Record<string,DefenseIncident>};
@@ -72,7 +73,7 @@ interface BotMemory {
   sequence: number;
 }
 interface Memory { enclave?: BotMemory }
-interface CreepMemory {
+interface CreepMemory { missionId?:string;
   defenseRoom?:string;
   evacuation?:{room:string;incident:string;fallback?:string};
     feedingLink?: boolean;

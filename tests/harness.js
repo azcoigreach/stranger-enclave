@@ -29,7 +29,7 @@ function harness(savedMemory = {}, options = {}) {
   const logs = [];
   const violations = [];
   const constants = {
-    OK: 0, ERR_GCL_NOT_ENOUGH:-15, ERR_BUSY: -4, ERR_TIRED: -11, ERR_NOT_FOUND: -5, ERR_NOT_IN_RANGE: -9, ERR_NO_PATH: -2, ERR_NOT_ENOUGH_ENERGY: -6,
+    OK: 0, ERR_INVALID_TARGET:-7, ERR_GCL_NOT_ENOUGH:-15, ERR_BUSY: -4, ERR_TIRED: -11, ERR_NOT_FOUND: -5, ERR_NOT_IN_RANGE: -9, ERR_NO_PATH: -2, ERR_NOT_ENOUGH_ENERGY: -6,
     TOUGH:'tough', ATTACK_POWER:30, RANGED_ATTACK_POWER:10, HEAL_POWER:12, DISMANTLE_POWER:50, TOWER_POWER_ATTACK:600, TOWER_FALLOFF:0.75,
     BOOSTS:{attack:{XUH2O:{attack:4}},heal:{XLHO2:{heal:4}},move:{XZHO2:{fatigue:4}},tough:{XGHO2:{damage:0.3}}},
     CLAIM: 'claim', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', WORK: 'work', CARRY: 'carry', MOVE: 'move', RESOURCE_ENERGY: 'energy',

@@ -3,6 +3,7 @@
 Changes are tracked by GitHub issue and summarized here for each release. Versions use MAJOR.MINOR.PATCH; the runtime source of truth is `version.js`. A version is released only when its tag and GitHub Release are published.
 
 ## [Unreleased]
+- Claimed rooms receive pioneer construction and supply crews. Handoff records the locally funded replacement miner, controller upkeep and sponsor reserve (#13).
 - Sponsors reserve energy and spawn time for one safe claim and release the commitment on loss of capacity or route safety (#12).
 - The territory report ranks surveyed claim targets and exposes energy, neighborhood, defense and mineral contributions (#11).
 
