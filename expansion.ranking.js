@@ -53,8 +53,12 @@ function update(memory){
   const username=Game.rooms[homes[0]].controller?.owner?.username||'';
   const paths=homes.map(home=>distances(memory,home,username));
   const minerals=new Set(homes.map(n=>memory.intel[n]?.mineral));
-  const industry=homes.some(n=>Game.rooms[n].storage?.my && Game.rooms[n].find(FIND_STRUCTURES)
-    .some(s=>s.structureType===STRUCTURE_LAB && s.my && s.isActive()));
+  const industry=homes.some(n=>{
+    const structures=Game.rooms[n].find(FIND_STRUCTURES);
+    return Game.rooms[n].storage?.my && (memory.colonies[n]?.staffing?.haulCarry||0)>0 &&
+      structures.some(s=>s.structureType===STRUCTURE_EXTRACTOR && s.my && s.isActive()) &&
+      structures.some(s=>s.structureType===STRUCTURE_LAB && s.my && s.isActive());
+  });
   const rooms=territory.rooms(memory.block).map(name=>{
     const info=memory.intel[name];
     const fresh=info && Game.time-info.lastSeen<=500;
