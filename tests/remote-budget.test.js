@@ -211,7 +211,7 @@ test('short demand spikes wait, sustained deficits reserve startup energy, and h
  w.home.room.storage.store.energy=20001;w.update(519);
  assert.equal(w.record.expansion.capacityReason,'STARTUP_SHORTFALL');
  w.home.room.storage.store.energy=90000;w.update(544);assert.equal(w.record.expansion.remotes.length,1);
- w.record.budget.remoteTarget=0;w.home.objects[w.h.constants.FIND_HOSTILE_CREEPS]=[{body:[]}];
+ w.record.budget.remoteTarget=0;w.home.objects[w.h.constants.FIND_HOSTILE_CREEPS]=[{id:'raider',owner:{username:'Invader'},pos:position(20,20,w.home.room.name),body:[{type:'attack',hits:100}],hits:100,hitsMax:100}];
  w.update(2044);assert.equal(w.record.expansion.capacityReason,'HOME_THREAT');assert.equal(w.record.expansion.remotes.length,1);
 });
 
