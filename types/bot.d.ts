@@ -8,7 +8,7 @@ interface ColonyRecord {
   expansion?: { reason: string; remote?: RemoteOperation; remotes?: RemoteOperation[]; scoutRetry?: number; capacityReason?: string; capacityChanged?: number; candidate?: RemoteCandidate; ranking?: RemoteCandidate[]; surveyedAt?: number; resurvey?: string[] };
   perimeter?: PerimeterPlan;
   links?: LinkPlan;
-  budget?: ColonyBudget;
+  claimReserve?:number; budget?: ColonyBudget;
   layout?: { version: number; buildings: BuildingPosition[] };
   lastSeen: number;
   level: number;
@@ -54,6 +54,8 @@ interface RemoteOperation {
 }
 interface AlertRecord { count: number; last: number; message: string }
 interface BotMemory {
+  claimDecision?:{home:string;target:string;reason:string;shortfall:number;retry:number;gcl:number};
+  claimMission?:{id:string;home:string;target:string;phase:string;started:number;remaining:number;provisioned:number;spawnTicks:number;claimer?:string};
   mineralNeeds?:string[];
   claimRanking?:{tick:number;resurvey:string[];rooms:{name:string;status:string;energy:number;neighborhood:number;defense:number;mineral:number;score:number}[]};
   version: number;

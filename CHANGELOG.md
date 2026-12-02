@@ -3,6 +3,7 @@
 Changes are tracked by GitHub issue and summarized here for each release. Versions use MAJOR.MINOR.PATCH; the runtime source of truth is `version.js`. A version is released only when its tag and GitHub Release are published.
 
 ## [Unreleased]
+- Sponsors reserve energy and spawn time for one safe claim and release the commitment on loss of capacity or route safety (#12).
 - The territory report ranks surveyed claim targets and exposes energy, neighborhood, defense and mineral contributions (#11).
 
 - [#9](https://github.com/azcoigreach/stranger-enclave/issues/9) ranks eligible adjacent remote sources by estimated net energy delivered. Multiple sources can share one room reservation. Source crews, deposits and measured losses are tracked separately.

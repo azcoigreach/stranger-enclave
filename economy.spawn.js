@@ -44,7 +44,7 @@ function run(colony, memory, record) {
   /** @type {SpawnRequest | null} */
   let request = null;
   if (plan.specialized && viable + pending >= 2) {
-    request = production.request(colony, plan) || operations.request(colony, memory, record);
+    request = production.request(colony, plan) || require('expansion.mission').request(colony,memory) || operations.request(colony, memory, record);
     if (!request) { record.reason = 'THROUGHPUT_READY'; return; }
     body = request.body;
   } else if (viable + pending >= desired) { record.reason = 'WORKFORCE_READY'; return; }
@@ -62,6 +62,11 @@ function run(colony, memory, record) {
     const state=record.expansion;
     const op=(state.remotes || (state.remote ? [state.remote] : [])).find(o=>o.room===request.targetRoom && o.sourceId===request.sourceId);
     if(op) op.spawnEnergy += cost;
+  }
+  const mission=memory.claimMission;
+  if(result===OK && request?.role==='claimer' && mission){
+    mission.claimer=name;mission.phase='travel';mission.remaining-=cost;
+    mission.spawnTicks-=body.length*CREEP_SPAWN_TIME;record.claimReserve=mission.remaining;
   }
   record.spawnResult = result;
   record.reason = result === OK ? (request ? `SPAWNING_${request.role.toUpperCase()}_${request.reason}` :
