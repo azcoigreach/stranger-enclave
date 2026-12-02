@@ -23,7 +23,8 @@ function update(memory){
     for(const e of room.getEventLog()){
       if(e.event===EVENT_HARVEST && stage.miners?.includes(e.objectId))stage.localHarvest+=e.data.amount;
       if(e.event===EVENT_TRANSFER && e.data.resourceType===RESOURCE_ENERGY){
-        if(stage.haulers?.includes(e.objectId)&&spawns.some(s=>s.id===e.data.targetId))stage.localBank+=e.data.amount;
+        if(stage.haulers?.includes(e.objectId) && (spawns.some(s=>s.id===e.data.targetId) ||
+          room.find(FIND_STRUCTURES).some(s=>s.structureType===STRUCTURE_EXTENSION && s.my && s.id===e.data.targetId)))stage.localBank+=e.data.amount;
         if(stage.carriers?.includes(e.objectId))stage.delivered+=e.data.amount;
       }
       if(e.event===EVENT_UPGRADE_CONTROLLER)stage.upkeep=Game.time; // one owned controller in this room
@@ -80,8 +81,16 @@ function request(colony,memory){
   const crew=Object.values(Game.creeps).filter(c=>c.memory.missionId===m.id);
   const pioneers=crew.filter(c=>c.memory.role==='pioneer');
   const role=!pioneers.length?'pioneer':!crew.some(c=>c.memory.role==='supply')?'supply':pioneers.length<2?'pioneer':null;
-  if(!role||m.remaining<600)return null;
+  if(!role)return null;
   const body=role==='pioneer'?[WORK,WORK,WORK,CARRY,CARRY,CARRY,MOVE,MOVE,MOVE]:Array.from({length:6},()=>[CARRY,MOVE]).flat();
+  const extraWave=m.spawnTicks<body.length*CREEP_SPAWN_TIME;
+  const floor=Math.max(10000,colony.room.energyCapacityAvailable*10,require('core.config').defenseReserveFloor[colony.controller.level]||0);
+  const load=Object.values(Game.creeps).filter(c=>c.memory.home===m.home).reduce((n,c)=>n+c.body.length*CREEP_SPAWN_TIME,0);
+  if(extraWave && (m.remaining+600+floor>(colony.room.storage?.store.energy||0) ||
+    load+body.length*CREEP_SPAWN_TIME>colony.spawns.length*CREEP_LIFE_TIME*require('core.config').maxSpawnUtilization)){
+    m.child.reason='SUPPORT_WAVE_UNFUNDED';return null;
+  }
+  if(!extraWave && m.remaining<600)return null;
   return {role,body,targetRoom:m.target,priority:5,reason:'CHILD_SUPPORT'};
 }
 /** @param {Creep} c @param {BotMemory} memory */

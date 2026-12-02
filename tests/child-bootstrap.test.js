@@ -33,3 +33,11 @@ test('handoff needs completed local miner, upkeep, attributable hauling and spon
  w.home.room.storage.store.energy=50001;w.update();assert.equal(w.m.claimMission,undefined);assert.equal(w.m.colonies.W2N3.independence.cost,250);
  w.h.load('expansion.mission').update(w.m);assert.equal(w.m.claimMission,undefined);
 });
+
+test('exhausted support spawn time requires fresh headroom and a funded reserve for the extra wave',()=>{
+ const w=scenario();w.update();const m=w.m.claimMission;m.spawnTicks=0;
+ w.home.room.storage.store.energy=50000+m.remaining;
+ assert.equal(w.request(),null);
+ w.home.room.storage.store.energy+=600;
+ assert.equal(w.request().role,'pioneer');
+});

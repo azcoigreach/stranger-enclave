@@ -72,7 +72,11 @@ function run(colony, memory, record) {
     mission.spawnTicks-=body.length*CREEP_SPAWN_TIME;record.claimReserve=mission.remaining;
   }
   if(result===OK && mission && ['pioneer','supply'].includes(role)){
-    mission.remaining-=cost;mission.spawnTicks-=body.length*CREEP_SPAWN_TIME;record.claimReserve=mission.remaining;
+    const ticks=body.length*CREEP_SPAWN_TIME;
+    if(mission.spawnTicks<ticks){
+      mission.provisioned+=cost;mission.remaining+=cost;mission.spawnTicks=ticks;
+    }
+    mission.remaining-=cost;mission.spawnTicks-=ticks;record.claimReserve=mission.remaining;
   }
   const child=mission?.child;
   if(result===OK && child && mission?.target===colony.room.name){
