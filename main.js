@@ -55,6 +55,9 @@ module.exports.loop = function loop() {
     runtime.guard(memory, `defender:${creep.name}`,()=>require('defense.roles').run(creep,memory));
     require('movement.yield').hold(creep);
   }
+  runtime.guard(memory,'claim-funding',()=>require('expansion.mission').update(memory));
+  for(const c of Object.values(Game.creeps))if(c.memory.role==='claimer')
+    runtime.guard(memory,'claim:'+c.name,()=>require('expansion.mission').run(c,memory));
   for (const colony of colonies) {
     const name = colony.room.name;
     const previous = memory.colonies[name];

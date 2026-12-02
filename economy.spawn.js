@@ -53,7 +53,7 @@ function run(colony, memory, record) {
   } else if (plan.specialized && viable + pending >= 2) {
     const local=production.request(colony, plan);
     request=local&&(!combat||local.priority<=combat.priority||colony.controller.ticksToDowngrade<5000)?local:combat;
-    request=request || operations.request(colony, memory, record);
+    request=request || require('expansion.mission').request(colony,memory) || operations.request(colony, memory, record);
     if (!request) { record.reason = 'THROUGHPUT_READY'; return; }
     body = request.body;
   } else if (viable + pending >= 2 && combat) {request=combat;body=request.body;}
@@ -73,6 +73,11 @@ function run(colony, memory, record) {
     const state=record.expansion;
     const op=(state.remotes || (state.remote ? [state.remote] : [])).find(o=>o.room===request.targetRoom && o.sourceId===request.sourceId);
     if(op) op.spawnEnergy += cost;
+  }
+  const mission=memory.claimMission;
+  if(result===OK && request?.role==='claimer' && mission){
+    mission.claimer=name;mission.phase='travel';mission.remaining-=cost;
+    mission.spawnTicks-=body.length*CREEP_SPAWN_TIME;record.claimReserve=mission.remaining;
   }
   record.spawnResult = result;
   record.reason = result === OK ? (request ? `SPAWNING_${request.role.toUpperCase()}_${request.reason}` :

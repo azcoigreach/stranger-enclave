@@ -16,7 +16,7 @@ function status() {
       p95: samples[Math.ceil(samples.length * 0.95) - 1], peak: samples[samples.length - 1],
       windowTicks: samples.length,
     } : null,
-    alerts: memory.alerts, defense: memory.defense,
+    claimMission:memory.claimMission, claimDecision:memory.claimDecision, defense:memory.defense, alerts: memory.alerts,
   };
 }
 
