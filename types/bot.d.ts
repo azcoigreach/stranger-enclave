@@ -54,7 +54,7 @@ interface RemoteOperation {
 }
 interface AlertRecord { count: number; last: number; message: string }
 interface BotMemory {
-  claimDecision?:{home:string;target:string;reason:string;shortfall:number;retry:number;gcl:number};
+  claimDecision?:{owned?:number;retryCondition?:string;home:string;target:string;reason:string;shortfall:number;retry:number;gcl:number};
   claimMission?:{id:string;home:string;target:string;phase:string;started:number;remaining:number;provisioned:number;spawnTicks:number;claimer?:string};
   mineralNeeds?:string[];
   claimRanking?:{tick:number;resurvey:string[];rooms:{name:string;status:string;energy:number;neighborhood:number;defense:number;mineral:number;score:number}[]};
