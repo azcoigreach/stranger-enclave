@@ -257,3 +257,15 @@ test('losing home ownership never changes the defender identity or permits evacu
   const result=w.h.load('defense.movement').move(c,position(25,25,w.home.room.name),20,w.h.Memory.enclave);
   assert.equal(result,-2);assert.equal(c.calls.length,0);
 });
+
+test('a returning reserve defender can leave the home border before traffic holds its tile',()=>{
+  const w=world(), guard=defender(w,['attack','move']);
+  guard.pos=position(49,25,w.home.room.name);
+  let heldDuringParking;
+  w.h.load('movement.remote').park=c=>{
+    heldDuringParking=w.h.load('movement.yield').held(c);
+  };
+  w.h.load('main').loop();
+  assert.equal(heldDuringParking,false);
+  assert.equal(w.h.load('movement.yield').held(guard),true);
+});

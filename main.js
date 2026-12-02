@@ -50,7 +50,11 @@ module.exports.loop = function loop() {
   for(const creep of Object.values(Game.creeps).sort((a,b)=>a.name.localeCompare(b.name))) {
     runtime.guard(memory, `evacuation:${creep.name}`,()=>{if(require('defense.civilian').run(creep,memory)){evacuated.add(creep.name);require('movement.yield').hold(creep);}});
   }
-  for(const creep of Object.values(Game.creeps))if(creep.memory.role==='defender')require('movement.yield').hold(creep);
+  for(const creep of Object.values(Game.creeps).sort((a,b)=>a.name.localeCompare(b.name))){
+    if(creep.memory.role!=='defender')continue;
+    runtime.guard(memory, `defender:${creep.name}`,()=>require('defense.roles').run(creep,memory));
+    require('movement.yield').hold(creep);
+  }
   for (const colony of colonies) {
     const name = colony.room.name;
     const previous = memory.colonies[name];
@@ -77,7 +81,6 @@ module.exports.loop = function loop() {
   const remoteReservations = new Map();
   for (const creep of Object.values(Game.creeps).sort((a,b) => a.name.localeCompare(b.name))) {
     if(evacuated.has(creep.name))continue;
-    if(creep.memory.role==='defender'){runtime.guard(memory, `defender:${creep.name}`,()=>require('defense.roles').run(creep,memory));continue;}
     if (!['scout','remoteMiner','remoteHauler','reserver'].includes(creep.memory.role || '')) continue;
     runtime.guard(memory, `traveler:${creep.name}`, () => travelers.run(creep,memory,remoteReservations));
   }
