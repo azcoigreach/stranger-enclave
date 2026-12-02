@@ -231,3 +231,13 @@ test('funded child spending and a falling reserve influence the residual once',(
  budget.update(w.colony(),record);assert.equal(record.budget.stockDeltaPerTick,-50);
  assert.equal(record.budget.remoteShortfall,50);
 });
+
+test('falling below reserve after admission defers startup but preserves an established profitable replacement',()=>{
+ const w=world();w.update(19);const op=w.record.expansion.remote;
+ const scout=w.h.addWorker(w.home.room,'scout');scout.memory.role='scout';
+ w.home.room.storage.store.energy=w.record.budget.reserveFloor-1;
+ const request=()=>w.h.load('operations.remote').request(w.colony(),w.mem,w.record);
+ assert.equal(request(),null);
+ op.delivered=1500;op.deliverySample={tick:19,delivered:1500,rate:7};
+ assert.equal(request().role,'remoteHauler');
+});

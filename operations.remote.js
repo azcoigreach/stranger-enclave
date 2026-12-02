@@ -23,6 +23,8 @@ function carryBody(pairs) {
   for (let i=0;i<pairs;i++) body.push(CARRY,MOVE);
   return body;
 }
+/** @param {RemoteOperation} op */
+function startupCost(op){return 750+100*op.carry+(op.reserve && op.reservationShare ? 1300 : 0);}
 /** Update state independently of spawn arbitration. One operation per source, bounded by the colony budget.
  * Metrics count resolved transfer events, never accepted intents as deliveries.
  * @param {ColonySnapshot} colony @param {BotMemory} memory @param {ColonyRecord} record
@@ -123,7 +125,7 @@ function update(colony,memory,record) {
     state.reason=state.capacityReason=result.best?.reason ?? 'WAIT_SAFE_ADJACENT_INTEL';
     return;
   }
-  const startup=750+100*result.operation.carry+(result.operation.reserve && result.operation.reservationShare ? 1300 : 0);
+  const startup=startupCost(result.operation);
   if(storage.store.getUsedCapacity(RESOURCE_ENERGY)<(budget?.reserveFloor||0)+startup){
     state.capacityReason='STARTUP_SHORTFALL';return;
   }
@@ -161,6 +163,7 @@ function request(colony,memory,record) {
   if(op.reason!=='ACTIVE' || op.retiring || ranking.sponsor(memory,op.room)!==home) continue;
   // Existing income must survive lengthy barricade work. A new operation still waits for ordinary buildings.
   const established=op.delivered>0 || population(home,'remoteMiner',op.room,op.sourceId).length>0;
+  if(!established && record.budget && storage.store.getUsedCapacity(RESOURCE_ENERGY)<record.budget.reserveFloor+startupCost(op))continue;
   if(!established && missingBuildings.some(b=>b.type!==STRUCTURE_WALL && b.type!==STRUCTURE_RAMPART)) continue;
   // Spawn arbitration precedes optional state updates; validate today's safety observations directly.
   const observation=memory.intel[op.room];

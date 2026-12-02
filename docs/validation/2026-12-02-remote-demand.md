@@ -37,3 +37,5 @@ Revision `8e1f458` includes the outstanding child provision in forecast spending
 | 3021–4521 | 5295 | 1550 | +3745 | 70106 | −4.25 | 325/1500 (21.7%) |
 
 Total observed deposits were 8,836 energy, remote spawning consumed 3,100 and net imports were 5,736. The final reserve exceeded the home replacement floor by 20,106. The room deferred admission on missing safe intel at tick 1521 and reported its target met at tick 4521.
+
+A final deterministic regression drops storage below the reserve floor *after* source admission and before the first body is requested. The spawn queue now rechecks the startup budget. An established profitable route can still request its replacement hauler under the same conditions. The field run above remained above the floor throughout. Full validation including the post-admission case passed 257 tests.
