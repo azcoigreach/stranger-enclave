@@ -60,7 +60,7 @@ function update(memory){
     if(role==='miner')stage.starter=c.name;
   }
   for(const c of participants.filter(c=>c.memory.role==='supply'&&c.room.name===m.target)){
-    if(c.store.energy){const worker=Object.values(Game.creeps).find(w=>w.memory.home===m.target&&w.store.getFreeCapacity(RESOURCE_ENERGY)>0);if(worker)act(c,worker,1,c.transfer(worker,RESOURCE_ENERGY),memory);continue;}
+    if(c.store.energy)continue;
     c.memory.home=m.target;c.memory.role='hauler';c.memory.sourceId=source.id;
   }
   const replacement=stage.replacement && Game.creeps[stage.replacement];
@@ -116,7 +116,10 @@ function run(c,memory){
   if(c.room.name!==m.target){mission.travel(c,memory,m.target);return;}
   if(c.memory.role==='supply'){
     const p=Object.values(Game.creeps).filter(w=>w.room===room&&w.memory.missionId===m.id&&w.memory.role==='pioneer'&&w.store.getFreeCapacity(RESOURCE_ENERGY)>0).sort((a,b)=>a.store.energy-b.store.energy)[0];
-    if(p)act(c,p,1,c.transfer(p,RESOURCE_ENERGY),memory);return;
+    const recipient=p||Object.values(Game.creeps).find(w=>w.room===room && w.memory.home===m.target &&
+      w.memory.role==='bootstrap' && w.store.getFreeCapacity(RESOURCE_ENERGY)>0);
+    if(recipient)act(c,recipient,1,c.transfer(recipient,RESOURCE_ENERGY),memory);
+    return;
   }
   if(!cargo)c.memory.working=false;
   if(c.store.getFreeCapacity(RESOURCE_ENERGY)===0)c.memory.working=true;

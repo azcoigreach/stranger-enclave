@@ -41,3 +41,10 @@ test('exhausted support spawn time requires fresh headroom and a funded reserve 
  w.home.room.storage.store.energy+=600;
  assert.equal(w.request().role,'pioneer');
 });
+
+test('an imported supply load cannot be counted as a local hauler delivery',()=>{
+ const w=scenario();w.h.Game.spawns[w.child.spawn.name]=w.child.spawn;
+ const hauler=w.h.addWorker(w.child.room,'haul');hauler.memory.role='hauler';
+ const carrier=w.h.addWorker(w.child.room,'freight',50);Object.assign(carrier.memory,{role:'supply',missionId:'funded',home:'W3N3'});
+ w.update();assert.equal(carrier.calls.some(c=>c.action==='transfer' && c.target===hauler),false);
+});
