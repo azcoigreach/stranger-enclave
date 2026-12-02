@@ -74,16 +74,34 @@ function update(colony,record){
   const controllerDemand=Math.min(level===8 ? 15 : Infinity,record.staffing?.requiredWorkerWork ?? Math.max(2,income-5));
   const towerDemand=colony.hostiles.length ? colony.structures.filter(s=>s.structureType===STRUCTURE_TOWER && s.my).length*TOWER_ENERGY_COST : 0;
   const desiredSpending=desiredEngineerWork*(consumption+engineerReplacement)+rampartUpkeep;
-  const remoteDemand=Math.max(0,controllerDemand+towerDemand+desiredSpending+reserveRecovery-localNetIncome);
-  const remoteTarget=Math.min(config.maxRemoteRooms,Math.max(1,Math.ceil(remoteDemand/remoteNetIncome)));
-  const remoteShortfall=Math.max(0,remoteDemand-activeRemoteIncome);
+  const observed=window && window.ticks>=ENERGY_REGEN_TIME ? window : undefined;
+  const actualUpgrade=observed ? (observed.upgradeEnergy||0)/observed.ticks : 0;
+  const actualWork=observed ? (observed.workSpent||0)/observed.ticks : 0;
+  const actualTower=observed ? (observed.towerRefill||0)/observed.ticks : 0;
+  const expansionProvision=record.claimReserve||0;
+  const demand=Math.max(controllerDemand,actualUpgrade)+Math.max(towerDemand,actualTower)+
+    Math.max(desiredSpending,actualWork)+reserveRecovery+expansionProvision/CREEP_LIFE_TIME;
+  const remoteDemand=Math.max(0,demand-localNetIncome);
+  let sampleTick=old?.sampleTick ?? Game.time,sampleStore=old?.sampleStore ?? stored,stockDeltaPerTick=old?.stockDeltaPerTick ?? 0;
+  if(Game.time-sampleTick>=500){stockDeltaPerTick=(stored-sampleStore)/(Game.time-sampleTick);sampleTick=Game.time;sampleStore=stored;}
+  // The reserve slope already includes imports and spending. Use the larger
+  // observed or forecast deficit rather than adding the two measurements.
+  const forecastBalance=demand-localNetIncome-activeRemoteIncome;
+  const balance=stockDeltaPerTick<0 && stored<reserveTarget ? Math.max(forecastBalance,-stockDeltaPerTick) : forecastBalance;
+  const remoteShortfall=Math.max(0,balance);
+  const measuredSpawnLoad=observed?.spawnTicks ? (observed.busyTicks||0)/observed.spawnTicks : 0;
   const available=Math.max(0,localNetIncome+activeRemoteIncome-controllerDemand-towerDemand-rampartUpkeep+reserveDraw);
   const affordable=Math.floor(available/(consumption+engineerReplacement));
   const engineerWork=stored>reserveFloor ? Math.min(desiredEngineerWork,Math.max(emergency?1:0,affordable)) : emergency?1:0;
   const spending=engineerWork*(consumption+engineerReplacement)+rampartUpkeep;
-  let sampleTick=old?.sampleTick ?? Game.time,sampleStore=old?.sampleStore ?? stored,stockDeltaPerTick=old?.stockDeltaPerTick ?? 0;
-  if(Game.time-sampleTick>=500){stockDeltaPerTick=(stored-sampleStore)/(Game.time-sampleTick);sampleTick=Game.time;sampleStore=stored;}
-  record.budget={stored,reserveFloor,reserveTarget,constructionEnergy,fortificationEnergy,rampartUpkeep,spending,engineerWork,
+  const count=ops.filter(op=>!op.retiring).length;
+  const weakest=Math.max(0,Math.min(...productive.map(op=>op.netIncome||0)));
+  const pressure=balance>=2 ? 'grow' : count && -balance>=weakest+1 && stockDeltaPerTick>=0 && stored>=reserveTarget ? 'retire' : 'hold';
+  const pressureSince=old?.pressure===pressure ? old.pressureSince ?? Game.time : Game.time;
+  // Target reports long-term demand. Admissions separately require sustained evidence.
+  const remoteTarget=pressure==='grow' ? Math.min(config.maxRemoteRooms,count+Math.ceil(remoteShortfall/Math.max(2,remoteNetIncome))) :
+    pressure==='retire' ? Math.max(0,count-1) : count;
+  record.budget={pressure,pressureSince,measuredSpawnLoad,expansionProvision,stored,reserveFloor,reserveTarget,constructionEnergy,fortificationEnergy,rampartUpkeep,spending,engineerWork,
     desiredEngineerWork,desiredSpending,activeRemoteIncome,remoteDemand,remoteShortfall,reserveDraw,
     remoteTarget,remoteNetIncome,localNetIncome,reserveRecovery,stockDeltaPerTick,sampleTick,sampleStore,fortificationHits,
     fortificationStage:policy.tier(colony,record,barriers),

@@ -29,7 +29,7 @@ interface MiningAssignment { source: Source; pos: {x:number; y:number} }
 interface SourceDemand { slots: number; id: Id<Source>; work: number; carry: number; travel: number; reachable: boolean; income: number }
 interface EconomyDemand { specialized: boolean; sources: SourceDemand[]; workerWork: number; income: number }
 interface SpawnRequest { defenseRoom?:string; sponsor?:string; role: string; targetRoom?: string; sourceId?: Id<Source>; body: BodyPartConstant[]; priority: number; reason: string }
-interface EconomyWindow { ticks: number; harvested: number; upgradeEnergy: number; bySource: Record<string, number> }
+interface EconomyWindow { ticks: number; harvested: number; upgradeEnergy: number; workSpent?:number; towerRefill?:number; busyTicks?:number; spawnTicks?:number; bySource: Record<string, number> }
 interface EconomyMetrics extends EconomyWindow {
   lastTick: number;
   lastWindow?: EconomyWindow;
@@ -51,7 +51,7 @@ interface RemoteCandidate {
 interface RemoteOperation {
   room: string; sourceId: Id<Source>; reason: string; travel: number; carry: number;
   grossIncome?:number; reserve?:boolean; reservationShare?:number;
-  retiring?: boolean; netIncome?: number; deliverySample?: {tick:number; delivered:number; rate:number};
+  backlogSince?:number; extraCarry?:number; retiring?: boolean; netIncome?: number; deliverySample?: {tick:number; delivered:number; rate:number};
   routeValid?: boolean; checked: number; delivered: number; spawnEnergy: number; actors?: string[]; measuredTick?: number;
 }
 interface AlertRecord { count: number; last: number; message: string }
@@ -120,7 +120,7 @@ interface PerimeterPlan {
   legacyWalls?: Array<{x:number;y:number}>; version:number; status:string; plannedAt:number; tiles:BuildingPosition[]; inside:number[]; gates:number; cutSize:number }
 interface LinkPlan { hub:{x:number;y:number}; controller:{x:number;y:number}; status:string; transfer?:{tick:number; amount:number; result:number} }
 interface ColonyBudget {
-  stored:number; reserveFloor:number; reserveTarget:number; constructionEnergy:number; fortificationEnergy:number;
+  pressureSince?:number; pressure?:"grow"|"retire"|"hold"; measuredSpawnLoad?:number; expansionProvision?:number; stored:number; reserveFloor:number; reserveTarget:number; constructionEnergy:number; fortificationEnergy:number;
   rampartUpkeep:number; spending:number; engineerWork:number; remoteTarget:number; remoteNetIncome:number;
   localNetIncome:number; reserveRecovery:number; stockDeltaPerTick:number; sampleTick:number; sampleStore:number;
   fortificationHits:number; fortificationStage:number; desiredEngineerWork:number; desiredSpending:number; activeRemoteIncome:number; remoteDemand:number; remoteShortfall:number; reserveDraw:number; reason:string;

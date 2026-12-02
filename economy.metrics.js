@@ -13,13 +13,23 @@ function record(colony, record) {
     lastTick: Game.time, ticks: 0, harvested: 0, upgradeEnergy: 0, bySource: {}, sources: {}, actors: [],
   };
   if (stats.ticks >= ENERGY_REGEN_TIME) {
-    stats.lastWindow = { ticks: stats.ticks, harvested: stats.harvested, upgradeEnergy: stats.upgradeEnergy, bySource: { ...stats.bySource } };
+    stats.lastWindow = { ticks: stats.ticks, harvested: stats.harvested, upgradeEnergy: stats.upgradeEnergy, workSpent:stats.workSpent, towerRefill:stats.towerRefill, busyTicks:stats.busyTicks, spawnTicks:stats.spawnTicks, bySource: { ...stats.bySource } };
+    stats.workSpent=stats.towerRefill=stats.busyTicks=stats.spawnTicks=0;
     stats.ticks = 0; stats.harvested = 0; stats.upgradeEnergy = 0; stats.bySource = {};
   }
+  stats.busyTicks=(stats.busyTicks||0)+colony.spawns.filter(s=>s.spawning).length;
+  stats.spawnTicks=(stats.spawnTicks||0)+colony.spawns.length;
+  /** @type {Set<string>} */ const towers=new Set(colony.structures.filter(s=>s.structureType===STRUCTURE_TOWER && s.my).map(s=>s.id));
   const actors = new Set([...stats.actors, ...colony.workers.map(c => c.id)]);
   /** @type {Record<string, number>} */
   const allHarvest = {};
   for (const event of colony.room.getEventLog()) {
+    if(actors.has(event.objectId)){
+      if(event.event===EVENT_BUILD || event.event===EVENT_REPAIR)
+        stats.workSpent=(stats.workSpent||0)+(event.event===EVENT_REPAIR ? event.data.energySpent : event.data.amount);
+      if(event.event===EVENT_TRANSFER && event.data.resourceType===RESOURCE_ENERGY && towers.has(event.data.targetId))
+        stats.towerRefill=(stats.towerRefill||0)+event.data.amount;
+    }
     if (event.event === EVENT_HARVEST) {
       allHarvest[event.data.targetId] = (allHarvest[event.data.targetId] || 0) + event.data.amount;
       if (actors.has(event.objectId)) {

@@ -193,10 +193,51 @@ test('a room reserver keeps working when its original source retires',()=>{
  assert.equal(c.calls[0].action,'reserveController');
 });
 
+test('sustained mine backlog adds transport before a new route and keeps the increment across survey',()=>{
+ const w=world();w.update(19);const op=w.record.expansion.remote, remote=w.h.Game.rooms[op.room];
+ const source=remote.find(w.h.constants.FIND_SOURCES)[0];
+ const miner=w.role('miner','remoteMiner',op,remote);miner.pos=source.pos;
+ const haul=w.role('haul','remoteHauler',op);haul.body=Array.from({length:op.carry},()=>({type:'carry',hits:100}));
+ (op.room===w.a.room.name?w.a:w.b).objects[w.h.constants.FIND_DROPPED_RESOURCES]=[{resourceType:'energy',amount:800,pos:source.pos}];
+ Object.assign(w.record.budget,{pressure:'grow',pressureSince:20});
+ w.update(20);w.update(1019);assert.equal(w.record.expansion.capacityReason,'IMPROVE_HAULING');
+ assert.equal(w.record.expansion.remotes.length,1);assert.equal(op.extraCarry,2);
+ const carry=op.carry;w.update(1120);assert.equal(op.carry,carry);
+});
+
+test('short demand spikes wait, sustained deficits reserve startup energy, and home attack freezes resizing',()=>{
+ const w=world();Object.assign(w.record.budget,{pressure:'grow',pressureSince:19});
+ w.update(19);assert.equal(w.record.expansion.capacityReason,'OBSERVING_DEMAND');
+ w.home.room.storage.store.energy=20001;w.update(519);
+ assert.equal(w.record.expansion.capacityReason,'STARTUP_SHORTFALL');
+ w.home.room.storage.store.energy=90000;w.update(544);assert.equal(w.record.expansion.remotes.length,1);
+ w.record.budget.remoteTarget=0;w.home.objects[w.h.constants.FIND_HOSTILE_CREEPS]=[{id:'raider',owner:{username:'Invader'},pos:position(20,20,w.home.room.name),body:[{type:'attack',hits:100}],hits:100,hitsMax:100}];
+ w.update(2044);assert.equal(w.record.expansion.capacityReason,'HOME_THREAT');assert.equal(w.record.expansion.remotes.length,1);
+});
+
 test('loss of the last local carrier uses available spawn energy before any remote crew',()=>{
  const w=world(),src=w.colony().sources[0];
  const miner=w.h.addWorker(w.home.room,'miner');Object.assign(miner.memory,{role:'miner',sourceId:src.id});
  w.home.room.energyAvailable=750;w.home.room.energyCapacityAvailable=800;
  const plan={sources:[{id:src.id,work:1,carry:14,travel:12,reachable:true,slots:2}],workerWork:0};
  const r=w.h.load('economy.production').request(w.colony(),plan);assert.equal(r.role,'hauler');assert.equal(r.body.length,14);
+});
+
+test('funded child spending and a falling reserve influence the residual once',()=>{
+ const w=world(),budget=w.h.load('economy.budget'),record=w.record;
+ w.home.room.storage.store.energy=100000;budget.update(w.colony(),record);const before=record.budget.remoteShortfall;
+ record.claimReserve=15000;budget.update(w.colony(),record);assert.equal(record.budget.remoteShortfall,before+10);
+ record.claimReserve=0;w.h.Game.time+=500;w.home.room.storage.store.energy-=25000;
+ budget.update(w.colony(),record);assert.equal(record.budget.stockDeltaPerTick,-50);
+ assert.equal(record.budget.remoteShortfall,50);
+});
+
+test('falling below reserve after admission defers startup but preserves an established profitable replacement',()=>{
+ const w=world();w.update(19);const op=w.record.expansion.remote;
+ const scout=w.h.addWorker(w.home.room,'scout');scout.memory.role='scout';
+ w.home.room.storage.store.energy=w.record.budget.reserveFloor-1;
+ const request=()=>w.h.load('operations.remote').request(w.colony(),w.mem,w.record);
+ assert.equal(request(),null);
+ op.delivered=1500;op.deliverySample={tick:19,delivered:1500,rate:7};
+ assert.equal(request().role,'remoteHauler');
 });
