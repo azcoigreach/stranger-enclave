@@ -222,3 +222,12 @@ test('loss of the last local carrier uses available spawn energy before any remo
  const plan={sources:[{id:src.id,work:1,carry:14,travel:12,reachable:true,slots:2}],workerWork:0};
  const r=w.h.load('economy.production').request(w.colony(),plan);assert.equal(r.role,'hauler');assert.equal(r.body.length,14);
 });
+
+test('funded child spending and a falling reserve influence the residual once',()=>{
+ const w=world(),budget=w.h.load('economy.budget'),record=w.record;
+ w.home.room.storage.store.energy=100000;budget.update(w.colony(),record);const before=record.budget.remoteShortfall;
+ record.claimReserve=15000;budget.update(w.colony(),record);assert.equal(record.budget.remoteShortfall,before+10);
+ record.claimReserve=0;w.h.Game.time+=500;w.home.room.storage.store.energy-=25000;
+ budget.update(w.colony(),record);assert.equal(record.budget.stockDeltaPerTick,-50);
+ assert.equal(record.budget.remoteShortfall,50);
+});

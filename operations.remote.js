@@ -124,7 +124,7 @@ function update(colony,memory,record) {
     return;
   }
   const startup=750+100*result.operation.carry+(result.operation.reserve && result.operation.reservationShare ? 1300 : 0);
-  if(storage.store.getUsedCapacity(RESOURCE_ENERGY)<(budget?.reserveFloor||0)+startup+(budget?.expansionProvision||0)){
+  if(storage.store.getUsedCapacity(RESOURCE_ENERGY)<(budget?.reserveFloor||0)+startup){
     state.capacityReason='STARTUP_SHORTFALL';return;
   }
   if((budget?.measuredSpawnLoad||0)>=config.maxSpawnUtilization){state.capacityReason='SPAWN_CAPACITY';return;}

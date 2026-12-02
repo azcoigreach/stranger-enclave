@@ -78,19 +78,22 @@ function update(colony,record){
   const actualUpgrade=observed ? (observed.upgradeEnergy||0)/observed.ticks : 0;
   const actualWork=observed ? (observed.workSpent||0)/observed.ticks : 0;
   const actualTower=observed ? (observed.towerRefill||0)/observed.ticks : 0;
-  const expansionProvision=record.budget?.expansionProvision||0;
+  const expansionProvision=record.claimReserve||0;
   const demand=Math.max(controllerDemand,actualUpgrade)+Math.max(towerDemand,actualTower)+
     Math.max(desiredSpending,actualWork)+reserveRecovery+expansionProvision/CREEP_LIFE_TIME;
   const remoteDemand=Math.max(0,demand-localNetIncome);
-  const balance=demand-localNetIncome-activeRemoteIncome;
+  let sampleTick=old?.sampleTick ?? Game.time,sampleStore=old?.sampleStore ?? stored,stockDeltaPerTick=old?.stockDeltaPerTick ?? 0;
+  if(Game.time-sampleTick>=500){stockDeltaPerTick=(stored-sampleStore)/(Game.time-sampleTick);sampleTick=Game.time;sampleStore=stored;}
+  // The reserve slope already includes imports and spending. Use the larger
+  // observed or forecast deficit rather than adding the two measurements.
+  const forecastBalance=demand-localNetIncome-activeRemoteIncome;
+  const balance=stockDeltaPerTick<0 && stored<reserveTarget ? Math.max(forecastBalance,-stockDeltaPerTick) : forecastBalance;
   const remoteShortfall=Math.max(0,balance);
   const measuredSpawnLoad=observed?.spawnTicks ? (observed.busyTicks||0)/observed.spawnTicks : 0;
   const available=Math.max(0,localNetIncome+activeRemoteIncome-controllerDemand-towerDemand-rampartUpkeep+reserveDraw);
   const affordable=Math.floor(available/(consumption+engineerReplacement));
   const engineerWork=stored>reserveFloor ? Math.min(desiredEngineerWork,Math.max(emergency?1:0,affordable)) : emergency?1:0;
   const spending=engineerWork*(consumption+engineerReplacement)+rampartUpkeep;
-  let sampleTick=old?.sampleTick ?? Game.time,sampleStore=old?.sampleStore ?? stored,stockDeltaPerTick=old?.stockDeltaPerTick ?? 0;
-  if(Game.time-sampleTick>=500){stockDeltaPerTick=(stored-sampleStore)/(Game.time-sampleTick);sampleTick=Game.time;sampleStore=stored;}
   const count=ops.filter(op=>!op.retiring).length;
   const weakest=Math.max(0,Math.min(...productive.map(op=>op.netIncome||0)));
   const pressure=balance>=2 ? 'grow' : count && -balance>=weakest+1 && stockDeltaPerTick>=0 && stored>=reserveTarget ? 'retire' : 'hold';

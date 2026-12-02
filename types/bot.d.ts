@@ -8,6 +8,7 @@ interface ColonyRecord {
   expansion?: { reason: string; remote?: RemoteOperation; remotes?: RemoteOperation[]; scoutRetry?: number; capacityReason?: string; capacityChanged?: number; candidate?: RemoteCandidate; ranking?: RemoteCandidate[]; surveyedAt?: number; resurvey?: string[] };
   perimeter?: PerimeterPlan;
   links?: LinkPlan;
+  claimReserve?:number;
   budget?: ColonyBudget;
   layout?: { version: number; buildings: BuildingPosition[] };
   lastSeen: number;
