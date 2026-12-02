@@ -37,7 +37,7 @@ interface EconomyMetrics extends EconomyWindow {
   sources: Record<string, { energy: number; capacity: number; regen: number; requiredPerTick: number; unusedLastCycle?: number }>;
 }
 interface IntelSource { id: Id<Source>; x: number; y: number; capacity: number; slots: {x:number; y:number}[] }
-interface IntelRecord { lastSeen: number; kind: string; owner?: string; reservation?: string;
+interface IntelRecord { claimSurvey?:{tick:number;site?:{x:number;y:number;space:number;travel:number;perimeter:number}}; lastSeen: number; kind: string; owner?: string; reservation?: string;
   reservationUntil?: number; controller?: {x:number; y:number}; sources?: IntelSource[];
   exits?: string[]; mineral?: string; hostileParts?: Record<string,number>; unsafeUntil?: number; npc?: boolean;
 }
@@ -54,6 +54,8 @@ interface RemoteOperation {
 }
 interface AlertRecord { count: number; last: number; message: string }
 interface BotMemory {
+  mineralNeeds?:string[];
+  claimRanking?:{tick:number;resurvey:string[];rooms:{name:string;status:string;energy:number;neighborhood:number;defense:number;mineral:number;score:number}[]};
   version: number;
   /** Required by schema 2; absent only in legacy schema 1 before migration. */
   home?: string;

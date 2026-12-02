@@ -3,6 +3,7 @@
 Changes are tracked by GitHub issue and summarized here for each release. Versions use MAJOR.MINOR.PATCH; the runtime source of truth is `version.js`. A version is released only when its tag and GitHub Release are published.
 
 ## [Unreleased]
+- The territory report ranks surveyed claim targets and exposes energy, neighborhood, defense and mineral contributions (#11).
 
 - [#9](https://github.com/azcoigreach/stranger-enclave/issues/9) ranks eligible adjacent remote sources by estimated net energy delivered. Multiple sources can share one room reservation. Source crews, deposits and measured losses are tracked separately.
 - Scouts and other travelers can pass an engineer waiting for defense funding or reserves ([#21](https://github.com/azcoigreach/stranger-enclave/issues/21)).

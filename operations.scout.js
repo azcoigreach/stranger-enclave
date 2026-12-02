@@ -29,6 +29,7 @@ function run(creep,memory) {
     const needsRemote=record && record.budget && record.budget.remoteTarget>ops.filter(op=>!op.retiring).length;
     const neighbors=new Set(Object.values(Game.map.describeExits(home)||{}));
     const requested=new Set(Object.values(memory.colonies).reduce((/** @type {string[]} */ names,c)=>names.concat(c.expansion?.resurvey || []),[]));
+    for(const name of memory.claimRanking?.resurvey||[])requested.add(name);
     const priority=(/** @type {string} */ name)=>(requested.has(name) || needsRemote && neighbors.has(name)) &&
       (!memory.intel[name] || Game.time-memory.intel[name].lastSeen>250) ? 0 : 1;
     const candidates=territory.rooms(memory.block).filter(name => name !== creep.room.name && !blocked[name] &&

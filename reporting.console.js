@@ -31,7 +31,7 @@ function territoryReport() {
   const memory = Memory.enclave;
   if (!memory) return { reason: 'NOT_INITIALIZED' };
   return {
-    total: 81,
+    total: 81, claimRanking:memory.claimRanking,
     rooms: territory.rooms(memory.block).map(name => ({
       name, ...(memory.intel[name] || { kind: 'unknown' }),
       observationAge: memory.intel[name] ? Game.time - memory.intel[name].lastSeen : null,

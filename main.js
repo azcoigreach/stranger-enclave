@@ -86,5 +86,7 @@ module.exports.loop = function loop() {
     if (!runtime.optionalWorkAllowed()) { record.planning = 'DEFERRED_CPU'; continue; }
     runtime.guard(memory, `planning:${colony.room.name}`, () => planning.run(colony, record, runtime.optionalWorkAllowed));
   }
+  if((!memory.claimRanking || Game.time-memory.claimRanking.tick>=50) && runtime.optionalWorkAllowed())
+    runtime.guard(memory,'claim-ranking',()=>require('expansion.ranking').update(memory));
   runtime.guard(memory, 'reporting', () => reporting.record(memory));
 };
