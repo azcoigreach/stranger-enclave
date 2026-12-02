@@ -29,7 +29,7 @@ function harness(savedMemory = {}, options = {}) {
   const logs = [];
   const violations = [];
   const constants = {
-    OK: 0, ERR_BUSY: -4, ERR_TIRED: -11, ERR_NOT_FOUND: -5, ERR_NOT_IN_RANGE: -9, ERR_NO_PATH: -2, ERR_NOT_ENOUGH_ENERGY: -6,
+    OK: 0, ERR_INVALID_TARGET:-7, ERR_GCL_NOT_ENOUGH:-15, ERR_BUSY: -4, ERR_TIRED: -11, ERR_NOT_FOUND: -5, ERR_NOT_IN_RANGE: -9, ERR_NO_PATH: -2, ERR_NOT_ENOUGH_ENERGY: -6,
     TOUGH:'tough', ATTACK_POWER:30, RANGED_ATTACK_POWER:10, HEAL_POWER:12, DISMANTLE_POWER:50, TOWER_POWER_ATTACK:600, TOWER_FALLOFF:0.75,
     BOOSTS:{attack:{XUH2O:{attack:4}},heal:{XLHO2:{heal:4}},move:{XZHO2:{fatigue:4}},tough:{XGHO2:{damage:0.3}}},
     CLAIM: 'claim', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', WORK: 'work', CARRY: 'carry', MOVE: 'move', RESOURCE_ENERGY: 'energy',
@@ -43,7 +43,7 @@ function harness(savedMemory = {}, options = {}) {
     SOURCE_ENERGY_CAPACITY: 3000, SOURCE_ENERGY_NEUTRAL_CAPACITY: 1500, CARRY_CAPACITY: 50, CREEP_LIFE_TIME: 1500, UPGRADE_CONTROLLER_POWER: 1,
     EVENT_BUILD: 4, EVENT_REPAIR: 7, EVENT_TRANSFER: 12, EVENT_HARVEST: 5, EVENT_UPGRADE_CONTROLLER: 9,
     FIND_STRUCTURES: 1, FIND_SOURCES: 2, FIND_MY_CONSTRUCTION_SITES: 3, FIND_HOSTILE_CREEPS: 4,
-    FIND_DROPPED_RESOURCES: 5, FIND_TOMBSTONES: 6, FIND_RUINS: 7, FIND_MINERALS: 8, FIND_EXIT: 9, FIND_CREEPS: 10, FIND_POWER_CREEPS: 11,
+    FIND_DROPPED_RESOURCES: 5, FIND_TOMBSTONES: 6, FIND_RUINS: 7, FIND_MINERALS: 8, FIND_EXIT: 9, FIND_CONSTRUCTION_SITES: 90, FIND_CREEPS: 10, FIND_POWER_CREEPS: 11,
     CONTROLLER_STRUCTURES: { link:{1:0,2:0,3:0,4:0,5:2,6:3,7:4,8:6}, constructedWall:{1:0,2:2500,3:2500,4:2500,5:2500}, rampart:{1:0,2:2500,3:2500,4:2500,5:2500}, storage: {1:0,2:0,3:0,4:1,5:1}, spawn: { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1 }, road: { 1: 2500, 2: 2500, 3: 2500 }, container: { 1: 5, 2: 5, 3: 5 }, extension: { 1: 0, 2: 5, 3: 10, 4: 20, 5: 30 }, tower: { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2 } },
   };
   for(const [type,count] of Object.entries({spawn:3,extension:60,tower:6,storage:1,link:6,lab:10,terminal:1,observer:1,powerSpawn:1,nuker:1,factory:1,extractor:1})) {

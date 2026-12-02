@@ -16,7 +16,7 @@ function status() {
       p95: samples[Math.ceil(samples.length * 0.95) - 1], peak: samples[samples.length - 1],
       windowTicks: samples.length,
     } : null,
-    alerts: memory.alerts, defense: memory.defense,
+    claimMission:memory.claimMission, claimDecision:memory.claimDecision, defense:memory.defense, alerts: memory.alerts,
   };
 }
 
@@ -32,7 +32,7 @@ function territoryReport() {
   const memory = Memory.enclave;
   if (!memory) return { reason: 'NOT_INITIALIZED' };
   return {
-    total: 81,
+    total: 81, claimRanking:memory.claimRanking,
     rooms: territory.rooms(memory.block).map(name => ({
       name, ...(memory.intel[name] || { kind: 'unknown' }),
       observationAge: memory.intel[name] ? Game.time - memory.intel[name].lastSeen : null,

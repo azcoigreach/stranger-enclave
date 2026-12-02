@@ -4,6 +4,9 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 - Remote crews scale against measured deposits, spending and reserve trends. Persistent mine backlogs prioritize carrying capacity and new routes must cover their startup cost (#10).
+- Claimed rooms receive pioneer construction and supply crews. Handoff records the locally funded replacement miner, controller upkeep and sponsor reserve (#13).
+- Sponsors reserve energy and spawn time for one safe claim and release the commitment on loss of capacity or route safety (#12).
+- The territory report ranks surveyed claim targets and exposes energy, neighborhood, defense and mineral contributions (#11).
 
 - Mobile defense classifies observed threats, sizes affordable melee or ranged/healing defenders, preserves critical economy spawning, and escorts or evacuates civilians along validated in-block routes. Incident budgets and fresh-vision clearance prevent repeated replacement losses and premature returns ([#14](https://github.com/azcoigreach/stranger-enclave/issues/14)).
 

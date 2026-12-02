@@ -1,0 +1,107 @@
+'use strict';
+const config=require('core.config');
+const ranking=require('expansion.ranking');
+const movement=require('movement.remote');
+const runtime=require('core.runtime');
+const CLAIM_COST=650;
+const SUPPORT=2*(2*600+600); // two generations of two pioneers and one transporter
+const SPAWN_TICKS=(2+2*(2*9+12))*CREEP_SPAWN_TIME;
+function provision(){return CLAIM_COST+SUPPORT+CONSTRUCTION_COST[STRUCTURE_SPAWN]+550;}
+
+/** @param {BotMemory} memory @param {string} home @param {string} target */
+function assess(memory,home,target){
+  const room=Game.rooms[home],storage=room?.storage,record=memory.colonies[home];
+  const floor=Math.max(config.reserveFloor,(room?.energyCapacityAvailable||0)*10,config.defenseReserveFloor[room?.controller?.level||0]||0);
+  const m=memory.claimMission,remaining=m?.home===home && m.target===target ? m.remaining : provision();
+  const shortfall=Math.max(0,floor+remaining-(storage?.store.getUsedCapacity(RESOURCE_ENERGY)||0));
+  const result=(/** @type {string} */ reason)=>({reason,shortfall});
+  if(!room?.controller?.my || !storage?.my || !storage.isActive())return result('NEED_STORAGE');
+  if(room.find(FIND_HOSTILE_CREEPS).length)return result('SPONSOR_ATTACK');
+  if(!room.find(FIND_STRUCTURES).some(s=>s.structureType===STRUCTURE_TOWER&&s.my&&s.isActive()&&s.store.energy>=500))return result('TOWER_READINESS');
+  if(!record?.staffing?.minerWork||!record.staffing.haulCarry)return result('LOCAL_WORKFORCE');
+  const spawns=Object.values(Game.spawns).filter(s=>s.room.name===home);
+  const load=Object.values(Game.creeps).filter(c=>c.memory.home===home).reduce((n,c)=>n+c.body.length*CREEP_SPAWN_TIME,0);
+  if(!spawns.length||room.energyCapacityAvailable<CLAIM_COST||SPAWN_TICKS+load>spawns.length*CREEP_LIFE_TIME*config.maxSpawnUtilization)return result('SPAWN_CAPACITY');
+  if(!runtime.optionalWorkAllowed())return result('CPU');
+  const info=memory.intel[target],user=room.controller.owner?.username||'';
+  if(!info?.claimSurvey?.site || !info.controller || Game.time-info.claimSurvey.tick>500 ||
+    !ranking.distances(memory,home,user).has(target))return result('ROUTE_OR_SURVEY');
+  const dest=new RoomPosition(info.controller.x,info.controller.y,target);
+  const reachable=spawns.some(spawn=>!PathFinder.search(spawn.pos,{pos:dest,range:1},{maxOps:12000,roomCallback:name=>{
+    if(!require('territory.policy').contains(name,memory.block)||!require('territory.intel').safe(memory.intel[name],user))return false;
+    const matrix=new PathFinder.CostMatrix(),visible=Game.rooms[name];
+    if(visible)for(const obj of visible.find(FIND_STRUCTURES)){
+      if(obj.structureType!==STRUCTURE_ROAD && obj.structureType!==STRUCTURE_CONTAINER &&
+        !(obj.structureType===STRUCTURE_RAMPART && obj.my))matrix.set(obj.pos.x,obj.pos.y,255);
+    }
+    return matrix;
+  }}).incomplete);
+  if(!reachable)return result('ROUTE_OR_SURVEY');
+  return result(shortfall?'RESERVE_SHORTFALL':'FUNDED');
+}
+/** @param {BotMemory} memory @param {string} reason */
+function release(memory,reason){
+  const m=memory.claimMission;if(!m)return;
+  if(memory.colonies[m.home])memory.colonies[m.home].claimReserve=0;
+  memory.claimDecision={home:m.home,target:m.target,reason,shortfall:0,owned:Object.values(Game.rooms).filter(r=>r.controller?.my).length,retryCondition:reason==='ENGINE_GCL'?'GCL_OR_OWNED_COUNT_CHANGE':'REASSESS_AFTER_COOLDOWN',retry:Game.time+100,gcl:Game.gcl.level};
+  delete memory.claimMission;
+}
+/** @param {BotMemory} memory */
+function update(memory){
+  if(!Game.gcl)return;
+  const owned=Object.values(Game.rooms).filter(r=>r.controller?.my).length;
+  const m=memory.claimMission;
+  if(m){
+    if(Game.rooms[m.target]?.controller?.my){m.phase='support';return;}
+    if(m.phase==='support'){release(memory,'OWNERSHIP_LOST');return;}
+    if(owned>=Game.gcl.level){release(memory,'NO_GCL');return;}
+    const check=assess(memory,m.home,m.target);
+    if(check.reason==='CPU')return;
+    if(check.reason!=='FUNDED'||Game.time-m.started>CREEP_CLAIM_LIFE_TIME || m.claimer&&!Game.creeps[m.claimer]&&!Object.values(Game.spawns).some(s=>s.spawning?.name===m.claimer)){
+      release(memory,check.reason==='FUNDED'?'CLAIMER_EXPIRED':check.reason);return;
+    }
+    return;
+  }
+  if(owned>=Game.gcl.level || !runtime.optionalWorkAllowed())return;
+  const prev=memory.claimDecision;
+  if(prev?.gcl===Game.gcl.level && (prev.reason==='ENGINE_GCL' ? prev.owned===owned : prev.retry>Game.time))return;
+  const homes=Object.keys(memory.colonies).filter(n=>Game.rooms[n]?.controller?.my).sort();
+  for(const row of memory.claimRanking?.rooms||[]){
+    if(row.status!=='eligible'||memory.intel[row.name]?.owner)continue;
+    for(const home of homes){
+      const check=assess(memory,home,row.name);
+      memory.claimDecision={home,target:row.name,...check,retry:Game.time+25,gcl:Game.gcl.level};
+      if(check.reason!=='FUNDED')continue;
+      memory.claimMission={id:home+'/'+row.name+'/'+Game.time,home,target:row.name,phase:'funded',started:Game.time,remaining:provision(),provisioned:provision(),spawnTicks:SPAWN_TICKS};
+      memory.colonies[home].claimReserve=provision();return;
+    }
+  }
+}
+/** @param {ColonySnapshot} colony @param {BotMemory} memory @returns {SpawnRequest|null} */
+function request(colony,memory){
+  const m=memory.claimMission;
+  if(!m||m.home!==colony.room.name||m.phase!=='funded'||m.claimer||assess(memory,m.home,m.target).reason!=='FUNDED')return null;
+  return {role:'claimer',targetRoom:m.target,body:[CLAIM,MOVE],priority:5,reason:'FUNDED_CLAIM'};
+}
+/** @param {Creep} c @param {BotMemory} memory @param {string} target */
+function travel(c,memory,target){
+  const user=c.owner.username;
+  const path=Game.map.findRoute(c.room.name,target,{routeCallback:n=>
+    require('territory.policy').contains(n,memory.block)&&require('territory.intel').safe(memory.intel[n],user)?1:Infinity});
+  if(!Array.isArray(path)||!path.length)return ERR_NO_PATH;
+  return movement.travel(c,path[0].room,memory);
+}
+/** @param {Creep} creep @param {BotMemory} memory */
+function run(creep,memory){
+  const m=memory.claimMission;
+  if(creep.spawning||!m||creep.name!==m.claimer||m.phase==='support'||Game.rooms[m.target]?.controller?.my)return;
+  if(assess(memory,m.home,m.target).reason!=='FUNDED')return;
+  if(creep.room.name!==m.target){travel(creep,memory,m.target);return;}
+  const controller=creep.room.controller;
+  if(!controller||controller.owner||controller.reservation&&controller.reservation.username!==creep.owner.username)return;
+  if(!creep.pos.inRangeTo(controller,1)){movement.approach(creep,controller.pos,1,memory);return;}
+  const result=creep.claimController(controller);
+  if(result===ERR_GCL_NOT_ENOUGH)release(memory,'ENGINE_GCL');
+  else if(result===OK)m.phase='awaiting ownership';
+}
+module.exports={update,request,run,assess,release,travel,provision};
