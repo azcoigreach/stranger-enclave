@@ -3,10 +3,10 @@ const territory=require('territory.policy');
 const intel=require('territory.intel');
 
 /** Survey a compact building footprint with access to controller and mining tiles.
- * @param {Room} room @param {IntelRecord} info */
-function survey(room,info){
+ * @param {Room} room @param {IntelRecord} info @param {boolean} [owned] */
+function survey(room,info,owned=false){
   const controller=room.controller;
-  if(!controller || controller.my || !info.sources?.length)return;
+  if(!controller || controller.my && !owned || !info.sources?.length)return;
   const terrain=room.getTerrain();
   const blocked=new Set([...room.find(FIND_STRUCTURES),...room.find(FIND_SOURCES),...room.find(FIND_MINERALS),...room.find(FIND_CONSTRUCTION_SITES),controller].map(o=>o.pos.y*50+o.pos.x));
   let best,score=-Infinity;

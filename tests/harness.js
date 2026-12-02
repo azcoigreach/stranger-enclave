@@ -29,7 +29,7 @@ function harness(savedMemory = {}, options = {}) {
   const logs = [];
   const violations = [];
   const constants = {
-    OK: 0, ERR_GCL_NOT_ENOUGH:-15, ERR_BUSY: -4, ERR_TIRED: -11, ERR_NOT_FOUND: -5, ERR_NOT_IN_RANGE: -9, ERR_NO_PATH: -2, ERR_NOT_ENOUGH_ENERGY: -6,
+    OK: 0, ERR_INVALID_TARGET:-7, ERR_GCL_NOT_ENOUGH:-15, ERR_BUSY: -4, ERR_TIRED: -11, ERR_NOT_FOUND: -5, ERR_NOT_IN_RANGE: -9, ERR_NO_PATH: -2, ERR_NOT_ENOUGH_ENERGY: -6,
     CLAIM: 'claim', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', WORK: 'work', CARRY: 'carry', MOVE: 'move', RESOURCE_ENERGY: 'energy',
     STRUCTURE_LINK: 'link', STRUCTURE_LAB:'lab', STRUCTURE_TERMINAL:'terminal', STRUCTURE_OBSERVER:'observer', STRUCTURE_POWER_SPAWN:'powerSpawn', STRUCTURE_NUKER:'nuker', STRUCTURE_FACTORY:'factory', STRUCTURE_EXTRACTOR:'extractor', STRUCTURE_KEEPER_LAIR: 'keeperLair', STRUCTURE_INVADER_CORE: 'invaderCore', STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower',
     STRUCTURE_WALL: 'constructedWall', STRUCTURE_CONTAINER: 'container', STRUCTURE_STORAGE: 'storage', STRUCTURE_ROAD: 'road', STRUCTURE_RAMPART: 'rampart',

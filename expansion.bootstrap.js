@@ -26,7 +26,7 @@ function update(memory){
         if(stage.haulers?.includes(e.objectId)&&spawns.some(s=>s.id===e.data.targetId))stage.localBank+=e.data.amount;
         if(stage.carriers?.includes(e.objectId))stage.delivered+=e.data.amount;
       }
-      if(e.event===EVENT_UPGRADE_CONTROLLER && participants.some(c=>c.id===e.objectId)||e.event===EVENT_UPGRADE_CONTROLLER && Object.values(Game.creeps).some(c=>c.id===e.objectId&&c.memory.home===m.target))stage.upkeep=Game.time;
+      if(e.event===EVENT_UPGRADE_CONTROLLER)stage.upkeep=Game.time; // one owned controller in this room
     }
     stage.measured=Game.time;
   }
@@ -34,10 +34,17 @@ function update(memory){
   stage.haulers=Object.values(Game.creeps).filter(c=>c.memory.home===m.target&&c.memory.role==='hauler').map(c=>c.id);
   stage.carriers=participants.filter(c=>c.memory.role==='supply').map(c=>c.id);
   if(!spawns.length){
+    for(const op of account?.expansion?.remotes||[])if(op.room===m.target)op.retiring=true;
     if(sites.length){if(sites[0].progress!==stage.progress)stage.lastProgress=Game.time;stage.progress=sites[0].progress;}
     else if(safe){
       const site=memory.intel[m.target]?.claimSurvey?.site;
-      if(site)stage.siteResult=room.createConstructionSite(site.x,site.y,STRUCTURE_SPAWN);
+      if(site){
+        stage.siteResult=room.createConstructionSite(site.x,site.y,STRUCTURE_SPAWN);
+        if(stage.siteResult===ERR_INVALID_TARGET){
+          const info=memory.intel[m.target];
+          info.claimSurvey={tick:Game.time,site:require('expansion.ranking').survey(room,info,true)};
+        }
+      }
     }
     if(Game.time-stage.lastProgress>300 && safe)stage.reason='STALLED_CONSTRUCTION';
     return;
@@ -85,7 +92,10 @@ function run(c,memory){
   const cargo=c.store.energy;
   if(stage.reason==='SUPPLY_ROUTE_BLOCKED')return;
   if(c.memory.role==='supply' && !cargo){
-    if(Object.values(Game.spawns).some(s=>s.room.name===m.target))return;
+    if(Object.values(Game.spawns).some(s=>s.room.name===m.target)){
+      if(c.room.name!==m.target)mission.travel(c,memory,m.target);
+      return;
+    }
     if(c.room.name!==m.home){mission.travel(c,memory,m.home);return;}
     if(stage.reason==='SPONSOR_RESERVE_LOW')return;
     const amount=Math.min(m.remaining,c.store.getFreeCapacity(RESOURCE_ENERGY),Math.max(0,home.storage.store.energy-Math.max(10000,home.energyCapacityAvailable*10,require('core.config').defenseReserveFloor[home.controller?.level||0]||0)));
@@ -105,7 +115,8 @@ function run(c,memory){
     const source=room.find(FIND_SOURCES).filter(s=>s.energy).sort((a,b)=>c.pos.getRangeTo(a)-c.pos.getRangeTo(b))[0];
     if(source)act(c,source,1,c.harvest(source),memory);return;
   }
-  if(!stage.upkeep||Game.time-stage.upkeep>100||room.controller.ticksToDowngrade<3000){
+  const first=Object.values(Game.creeps).filter(w=>w.room===room&&w.memory.role==='pioneer').sort((a,b)=>a.name.localeCompare(b.name))[0];
+  if((!stage.upkeep||Game.time-stage.upkeep>700||room.controller.ticksToDowngrade<3000) && first===c){
     act(c,room.controller,3,c.upgradeController(room.controller),memory);return;
   }
   const site=room.find(FIND_MY_CONSTRUCTION_SITES).find(s=>s.structureType===STRUCTURE_SPAWN);
