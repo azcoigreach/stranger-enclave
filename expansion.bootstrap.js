@@ -134,4 +134,12 @@ function run(c,memory){
   const site=room.find(FIND_MY_CONSTRUCTION_SITES).find(s=>s.structureType===STRUCTURE_SPAWN);
   if(site)act(c,site,3,c.build(site),memory);
 }
-module.exports={update,request,run};
+/** Estimated continuing import need for local replacement and observed controller work.
+ * @param {ColonySnapshot} colony @param {ColonyRecord} record */
+function supportNeeds(colony,record){
+  const handoff=record.independence,window=record.economy?.lastWindow;
+  if(!handoff || !window?.ticks)return;
+  const replacement=colony.workers.reduce((sum,c)=>sum+c.body.reduce((cost,part)=>cost+BODYPART_COST[part.type],0),0)/CREEP_LIFE_TIME;
+  handoff.importNeedPerTick=Math.max(0,replacement+(window.upgradeEnergy-window.harvested)/window.ticks);
+}
+module.exports={update,request,run,supportNeeds};

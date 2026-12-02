@@ -48,3 +48,14 @@ test('an imported supply load cannot be counted as a local hauler delivery',()=>
  const carrier=w.h.addWorker(w.child.room,'freight',50);Object.assign(carrier.memory,{role:'supply',missionId:'funded',home:'W3N3'});
  w.update();assert.equal(carrier.calls.some(c=>c.action==='transfer' && c.target===hauler),false);
 });
+
+test('a marginal independent child reports its continuing local energy deficit',()=>{
+ const w=scenario();const rec=w.m.colonies.W2N3;rec.independence={};
+ rec.economy={lastWindow:{ticks:300,harvested:300,upgradeEnergy:600}};
+ const worker=w.h.addWorker(w.child.room,'worker');
+ const colony=w.h.load('colony.snapshot').create(w.child.room);
+ w.h.load('expansion.bootstrap').supportNeeds(colony,rec);
+ assert.equal(rec.independence.importNeedPerTick,1+200/1500);
+ rec.economy.lastWindow.harvested=2000;w.h.load('expansion.bootstrap').supportNeeds(colony,rec);
+ assert.equal(rec.independence.importNeedPerTick,0);
+});

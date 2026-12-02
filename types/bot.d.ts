@@ -8,7 +8,7 @@ interface ColonyRecord {
   expansion?: { reason: string; remote?: RemoteOperation; remotes?: RemoteOperation[]; scoutRetry?: number; capacityReason?: string; capacityChanged?: number; candidate?: RemoteCandidate; ranking?: RemoteCandidate[]; surveyedAt?: number; resurvey?: string[] };
   perimeter?: PerimeterPlan;
   links?: LinkPlan;
-  independence?:{tick:number;replacement:string;cost:number;harvested:number;hauled:number;sponsorEnergy:number;sponsorFloor:number;controllerTicks:number;imports:number}; claimReserve?:number; budget?: ColonyBudget;
+  independence?:{importNeedPerTick?:number;tick:number;replacement:string;cost:number;harvested:number;hauled:number;sponsorEnergy:number;sponsorFloor:number;controllerTicks:number;imports:number}; claimReserve?:number; budget?: ColonyBudget;
   layout?: { version: number; buildings: BuildingPosition[] };
   lastSeen: number;
   level: number;

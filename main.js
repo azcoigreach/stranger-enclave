@@ -61,6 +61,8 @@ module.exports.loop = function loop() {
     runtime.guard(memory, `layout:${name}`, () => layout.observe(colony, record));
     runtime.guard(memory, `defense:${name}`, () => defense.run(colony));
     runtime.guard(memory, `economy-metrics:${name}`, () => economyMetrics.record(colony, record));
+    if(record.independence && (record.independence.importNeedPerTick===undefined || Game.time%ENERGY_REGEN_TIME===0))
+      runtime.guard(memory,'child-income:'+name,()=>require('expansion.bootstrap').supportNeeds(colony,record));
     runtime.guard(memory, `budget:${name}`, () => budget.update(colony,record));
     runtime.guard(memory, `links:${name}`, () => links.run(colony,record));
     runtime.guard(memory, `spawn:${name}`, () => spawning.run(colony, memory, record));
