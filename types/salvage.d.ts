@@ -1,0 +1,2 @@
+interface SalvageCarrier {id?:string;previous:number;resource?:ResourceConstant;pickup?:string;sink?:string;reserved?:number;intentTick?:number;cargo?:Partial<Record<ResourceConstant,number>>}
+interface Campaign {logisticsPending?:boolean;salvage?:{phase:string;reason:string;limit:number;cost:number;lastTick?:number;actors:Record<string,SalvageCarrier>;picked:Record<string,number>;delivered:Record<string,number>;lost:Record<string,number>;losses:number;resume:string}}

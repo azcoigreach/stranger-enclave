@@ -57,6 +57,7 @@ function run(colony, memory, record) {
     const support=require('expansion.bootstrap').request(colony,memory);
     if(support && (!request || request.priority>3))request=support;
     request=request || require('expansion.mission').request(colony,memory) || require('operations.keeper').request(colony,memory) || operations.request(colony,memory,record);
+    request=request||require('operations.salvage').request(colony,memory);
     if (!request) { record.reason = 'THROUGHPUT_READY'; return; }
     body = request.body;
   } else if (viable + pending >= 2 && combat) {request=combat;body=request.body;}
@@ -93,6 +94,10 @@ function run(colony, memory, record) {
   if(result===OK&&role==='campaignSkirmisher'&&memory.campaign){
     memory.campaign.members.push(name);memory.campaign.spent+=cost;
     record.campaignReserve=memory.campaign.budget-memory.campaign.spent;
+  }
+  if(result===OK&&role==='salvageHauler'&&memory.campaign?.salvage){
+    const c=memory.campaign,s=c.salvage;
+    if(s){s.actors[name]={previous:0};s.cost+=cost;c.spent+=cost;record.campaignReserve=Math.max(0,(record.campaignReserve||0)-cost);}
   }
   const child=mission?.child;
   if(result===OK && child && mission?.target===colony.room.name){
