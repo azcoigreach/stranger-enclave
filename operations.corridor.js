@@ -6,8 +6,8 @@ const intel=require('territory.intel');
  * objective can have exceptional ownership or lairs. A core closes any room.
  * @param {RoomPosition} origin @param {RoomPosition} goal @param {number} range
  * @param {BotMemory} memory @param {string} home @param {string} objective
- * @param {boolean} [occupancy] @param {boolean} [avoidEnemies] */
-function search(origin,goal,range,memory,home,objective,occupancy=true,avoidEnemies=false){
+ * @param {boolean} [occupancy] @param {boolean} [avoidEnemies] @param {string} [opening] */
+function search(origin,goal,range,memory,home,objective,occupancy=true,avoidEnemies=false,opening){
   const permit=(/** @type {string} */ name)=>{
     const record=memory.intel[name];
     if(!territory.contains(name,memory.block)||!record)return false;
@@ -23,6 +23,7 @@ function search(origin,goal,range,memory,home,objective,occupancy=true,avoidEnem
       const room=Game.rooms[name],matrix=new PathFinder.CostMatrix();
       if(!room)return matrix;
       for(const s of room.find(FIND_STRUCTURES)){
+        if(s.id===opening)continue;
         if(s.structureType===STRUCTURE_ROAD)matrix.set(s.pos.x,s.pos.y,1);
         else if(s.structureType!==STRUCTURE_CONTAINER&&!(s.structureType===STRUCTURE_RAMPART&&s.my))matrix.set(s.pos.x,s.pos.y,255);
       }

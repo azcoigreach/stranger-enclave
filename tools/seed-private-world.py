@@ -76,7 +76,13 @@ mods = {f.stem.replace('.', '$DOT$'): f.read_text() for f in root.glob('*.js')}
 mods['bot'] = mods.pop('main')
 mods['main'] = fixture.with_suffix('.js').read_text().replace('SCENARIO_VARIANT', variant)
 code.update(modules=mods, timestamp=3000000000000)
-rows('users.code')[:] = [code]
+enemy_script = dest / 'enemy.js'
+if enemy_script.exists():
+    opponent = next(r for r in rows('users.code') if r['user'] == foe)
+    opponent.update(modules={'main': enemy_script.read_text()}, timestamp=3000000000000)
+    rows('users.code')[:] = [code, opponent]
+else:
+    rows('users.code')[:] = [code]
 for c in cs.values():
     c['idIndex'] = [o['$loki'] for o in c['data']]
     c['maxId'] = max(c['idIndex'], default=0)
