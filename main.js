@@ -55,6 +55,9 @@ module.exports.loop = function loop() {
     runtime.guard(memory, `defender:${creep.name}`,()=>require('defense.roles').run(creep,memory));
     require('movement.yield').hold(creep);
   }
+  runtime.guard(memory,'keeper-outpost',()=>require('operations.keeper').update(memory));
+  for(const c of Object.values(Game.creeps))if(c.memory.role?.startsWith('keeper'))
+    runtime.guard(memory,'keeper:'+c.name,()=>require('operations.keeper').run(c,memory));
   runtime.guard(memory,'claim-funding',()=>require('expansion.mission').update(memory));
   runtime.guard(memory,'child-bootstrap',()=>require('expansion.bootstrap').update(memory));
   for(const c of Object.values(Game.creeps))if(['pioneer','supply'].includes(c.memory.role||''))

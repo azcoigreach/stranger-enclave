@@ -40,6 +40,7 @@ function observe(room, memory) {
     }).sort((a,b) => a.id.localeCompare(b.id)),
   };
   const info=memory.intel[room.name];
+  require('operations.keeper').observe(room,info,memory.block);
   if(controller && !controller.my && (!info.claimSurvey || Game.time-info.claimSurvey.tick>=500) &&
     require('core.runtime').optionalWorkAllowed())
     info.claimSurvey={tick:Game.time,site:require('expansion.ranking').survey(room,info)};

@@ -32,6 +32,7 @@ function territoryReport() {
   const memory = Memory.enclave;
   if (!memory) return { reason: 'NOT_INITIALIZED' };
   return {
+    keeper:memory.keeper,
     total: 81, claimRanking:memory.claimRanking,
     rooms: territory.rooms(memory.block).map(name => ({
       name, ...(memory.intel[name] || { kind: 'unknown' }),
