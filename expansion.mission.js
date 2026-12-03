@@ -104,4 +104,15 @@ function run(creep,memory){
   if(result===ERR_GCL_NOT_ENOUGH)release(memory,'ENGINE_GCL');
   else if(result===OK)m.phase='awaiting ownership';
 }
-module.exports={update,request,run,assess,release,travel,provision};
+/** Submit an observed neutral target to the same ranking and funding queues as any other room.
+ * @param {BotMemory} memory @param {string} target */
+function considerNeutral(memory,target){
+  ranking.update(memory);
+  const status=memory.claimRanking?.rooms.find(row=>row.name===target)?.status;
+  update(memory);
+  const full=Object.values(Game.rooms).filter(room=>room.controller?.my).length>=Game.gcl.level;
+  const funding=full?'GCL_FULL':memory.claimMission?.target===target?'FUNDED':
+    memory.claimMission?'SPONSOR_COMMITTED':memory.claimDecision?.reason||status;
+  return {ranking:status,funding};
+}
+module.exports={considerNeutral,update,request,run,assess,release,travel,provision};

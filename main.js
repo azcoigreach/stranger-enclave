@@ -61,6 +61,7 @@ module.exports.loop = function loop() {
   runtime.guard(memory,'claim-funding',()=>require('expansion.mission').update(memory));
   runtime.guard(memory,'campaign',()=>require('operations.campaign').update(memory));
   runtime.guard(memory,'child-bootstrap',()=>require('expansion.bootstrap').update(memory));
+  runtime.guard(memory,'controller-pressure',()=>require('operations.pressure').update(memory));
   for(const c of Object.values(Game.creeps))if(['pioneer','supply'].includes(c.memory.role||''))
     runtime.guard(memory,'support:'+c.name,()=>require('expansion.bootstrap').run(c,memory));
   for(const c of Object.values(Game.creeps))if(c.memory.role==='claimer')

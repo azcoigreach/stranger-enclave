@@ -102,6 +102,7 @@ function update(memory){
     }
   }
   if(!c)return;
+  if(['pressure','pressureStopped','handoff'].includes(c.phase)){recon(c,memory);return;}
   const team=c.members.map(n=>Game.creeps[n]).filter(a=>a&&!a.spawning);
   const pending=(/** @type {string} */ name)=>Object.values(Game.spawns).some(s=>s.spawning?.name===name);
   c.losses=c.members.filter(n=>!Game.creeps[n]&&!pending(n)).length;
