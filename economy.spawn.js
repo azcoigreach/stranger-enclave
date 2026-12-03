@@ -53,13 +53,11 @@ function run(colony, memory, record) {
   } else if (plan.specialized && viable + pending >= 2) {
     const local=production.request(colony, plan);
     request=local&&(!combat||local.priority<=combat.priority||colony.controller.ticksToDowngrade<5000)?local:combat;
+    if(!request&&memory.claimMission?.home!==colony.room.name)request=require('operations.campaign').request(colony,memory);
     const support=require('expansion.bootstrap').request(colony,memory);
     if(support && (!request || request.priority>3))request=support;
     request=request || require('expansion.mission').request(colony,memory) || operations.request(colony,memory,record);
-    if (!request) {
-      request=require('operations.campaign').request(colony,memory);
-      if(!request){record.reason='THROUGHPUT_READY';return;}
-    }
+    if (!request) { record.reason = 'THROUGHPUT_READY'; return; }
     body = request.body;
   } else if (viable + pending >= 2 && combat) {request=combat;body=request.body;}
   else if (viable + pending >= desired) { record.reason = 'WORKFORCE_READY'; return; }
