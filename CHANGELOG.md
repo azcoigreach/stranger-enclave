@@ -3,6 +3,9 @@
 Changes are tracked by GitHub issue and summarized here for each release. Versions use MAJOR.MINOR.PATCH; the runtime source of truth is `version.js`. A version is released only when its tag and GitHub Release are published.
 
 ## [Unreleased]
+
+## [0.2.0]
+
 - Economic crews can share a funded passage through observed abandoned walls when no ordinary route reaches their objective (#34).
 - Guarded outposts check lair windows and escape paths before releasing miners or haulers. Territory diagnostics show resource deposits, crew costs and coverage (#15).
 - Siege squads compare reachable breaches and tower exposure, coordinate dismantling and healing, and record spawn destruction from fresh vision (#17).
