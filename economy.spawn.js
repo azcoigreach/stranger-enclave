@@ -56,7 +56,7 @@ function run(colony, memory, record) {
     if(!request&&memory.claimMission?.home!==colony.room.name)request=require('operations.campaign').request(colony,memory);
     const support=require('expansion.bootstrap').request(colony,memory);
     if(support && (!request || request.priority>3))request=support;
-    request=request || require('expansion.mission').request(colony,memory) || operations.request(colony,memory,record);
+    request=request || require('expansion.mission').request(colony,memory) || require('operations.keeper').request(colony,memory) || operations.request(colony,memory,record);
     if (!request) { record.reason = 'THROUGHPUT_READY'; return; }
     body = request.body;
   } else if (viable + pending >= 2 && combat) {request=combat;body=request.body;}
@@ -72,6 +72,7 @@ function run(colony, memory, record) {
   const result = spawn.spawnCreep(body, name, {
     memory: { role, ...(['pioneer','supply'].includes(role)?{missionId:mission?.id}:{}), home: colony.room.name, working: false, ...(request?.defenseRoom ? {defenseRoom:request.defenseRoom} : {}), ...(request && request.targetRoom ? {targetRoom:request.targetRoom} : {}), ...(request && request.sourceId ? { sourceId: request.sourceId } : {}) },
   });
+  if(result===OK&&role.startsWith('keeper')&&memory.keeper)require('operations.keeper').spawned(memory.keeper,role,name,cost);
   if(result===OK&&request?.role==='defender')defense.spawned(request,name,memory);
   if (result === OK && request && request.targetRoom && record.expansion && record.expansion.remote) {
     const state=record.expansion;

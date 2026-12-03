@@ -3,6 +3,7 @@
 Changes are tracked by GitHub issue and summarized here for each release. Versions use MAJOR.MINOR.PATCH; the runtime source of truth is `version.js`. A version is released only when its tag and GitHub Release are published.
 
 ## [Unreleased]
+- Guarded outposts check lair windows and escape paths before releasing miners or haulers. Territory diagnostics show resource deposits, crew costs and coverage (#15).
 - Remote crews scale against measured deposits, spending and reserve trends. Persistent mine backlogs prioritize carrying capacity and new routes must cover their startup cost (#10).
 - Claimed rooms receive pioneer construction and supply crews. Handoff records the locally funded replacement miner, controller upkeep and sponsor reserve (#13).
 - Sponsors reserve energy and spawn time for one safe claim and release the commitment on loss of capacity or route safety (#12).
