@@ -7,6 +7,7 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 - Siege squads compare reachable breaches and tower exposure, coordinate dismantling and healing, and record spawn destruction from fresh vision (#17).
 - Remote crews scale against measured deposits, spending and reserve trends. Persistent mine backlogs prioritize carrying capacity and new routes must cover their startup cost (#10).
 - Claimed rooms receive pioneer construction and supply crews. Handoff records the locally funded replacement miner, controller upkeep and sponsor reserve (#13).
+- Funded controller campaigns pace CLAIM waves against observed blocking and downgrade timers and hand neutral rooms to expansion (#19).
 - Sponsors reserve energy and spawn time for one safe claim and release the commitment on loss of capacity or route safety (#12).
 - Player campaign squads assemble against scouted objectives with a capped sponsor budget and withdraw when the assessment changes (#16).
 - Cleared campaigns fund salvage haulers, reserve cargo and storage capacity, and reconcile resource receipts across resets (#18).

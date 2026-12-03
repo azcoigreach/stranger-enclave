@@ -1,0 +1,2 @@
+interface Campaign {logisticsPending?:boolean;pressure?:{limit:number;cost:number;initialEscorts?:Record<string,number>;claims:number;guardCost:number;spent:number;next:number;attempts:number;result?:number;lastAttempt?:number;lastSeen:number;level:number;owner?:string;deadline:number;blocked:number;transition?:{tick:number;from:number;to:number};reason:string;roster:Record<string,{role:string;expires:number}>;losses:number;neutral?:number;ranking?:string;funding?:string}}
+interface BotMemory {lastPressureCampaign?:Campaign}
