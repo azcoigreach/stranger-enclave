@@ -1,6 +1,6 @@
 'use strict';
 const movement=require('defense.movement');
-const roles=['bootstrap','miner','hauler','distributor','engineer','remoteMiner','remoteHauler','reserver'];
+const roles=['bootstrap','miner','hauler','distributor','engineer','remoteMiner','remoteHauler','reserver','passageWorker'];
 /** Own the entire civilian turn during evacuation/return. Persist the original
  * work room across resets; a fallback becoming threatened forces reassessment.
  * @param {Creep} creep @param {BotMemory} memory @returns {boolean} */

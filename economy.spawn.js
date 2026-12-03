@@ -59,6 +59,7 @@ function run(colony, memory, record) {
     request=request||require('operations.pressure').request(colony,memory);
     request=request || require('expansion.mission').request(colony,memory) || require('operations.keeper').request(colony,memory) || operations.request(colony,memory,record);
     request=request||require('operations.salvage').request(colony,memory);
+    request=request||require('operations.passage').request(colony,memory);
     if (!request) { record.reason = 'THROUGHPUT_READY'; return; }
     body = request.body;
   } else if (viable + pending >= 2 && combat) {request=combat;body=request.body;}
@@ -74,6 +75,7 @@ function run(colony, memory, record) {
   const result = spawn.spawnCreep(body, name, {
     memory: { role, ...(['pioneer','supply'].includes(role)?{missionId:mission?.id}:{}), home: colony.room.name, working: false, ...(request?.defenseRoom ? {defenseRoom:request.defenseRoom} : {}), ...(request && request.targetRoom ? {targetRoom:request.targetRoom} : {}), ...(request && request.sourceId ? { sourceId: request.sourceId } : {}) },
   });
+  if(result===OK&&role==='passageWorker'&&memory.passage){memory.passage.worker=name;memory.passage.spent+=cost;}
   if(result===OK&&request?.role.startsWith('pressure')&&memory.campaign?.pressure){
     const c=memory.campaign,p=c.pressure;
     if(p){p.roster[name]={role,expires:Game.time+body.length*3+(role==='pressureClaimer'?CREEP_CLAIM_LIFE_TIME:CREEP_LIFE_TIME)};

@@ -99,4 +99,5 @@ function survey(colony, memory, ops) {
   const best = ranking[0];
   return {ranking,resurvey,best,operation:best && proposals.get(best.sourceId)};
 }
-module.exports = {operations,sponsor,income,survey};
+/** @param {string} storage */ function invalidate(storage){pending.delete(storage);}
+module.exports = {invalidate,operations,sponsor,income,survey};
