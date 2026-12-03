@@ -13,7 +13,7 @@ function assess(memory,home,target){
   const room=Game.rooms[home],storage=room?.storage,record=memory.colonies[home];
   const floor=Math.max(config.reserveFloor,(room?.energyCapacityAvailable||0)*10,config.defenseReserveFloor[room?.controller?.level||0]||0);
   const m=memory.claimMission,remaining=m?.home===home && m.target===target ? m.remaining : provision();
-  const shortfall=Math.max(0,floor+remaining-(storage?.store.getUsedCapacity(RESOURCE_ENERGY)||0));
+  const shortfall=Math.max(0,floor+(record?.campaignReserve||0)+remaining-(storage?.store.getUsedCapacity(RESOURCE_ENERGY)||0));
   const result=(/** @type {string} */ reason)=>({reason,shortfall});
   if(!room?.controller?.my || !storage?.my || !storage.isActive())return result('NEED_STORAGE');
   if(room.find(FIND_HOSTILE_CREEPS).length)return result('SPONSOR_ATTACK');

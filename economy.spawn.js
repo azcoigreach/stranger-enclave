@@ -53,6 +53,7 @@ function run(colony, memory, record) {
   } else if (plan.specialized && viable + pending >= 2) {
     const local=production.request(colony, plan);
     request=local&&(!combat||local.priority<=combat.priority||colony.controller.ticksToDowngrade<5000)?local:combat;
+    if(!request&&memory.claimMission?.home!==colony.room.name)request=require('operations.campaign').request(colony,memory);
     const support=require('expansion.bootstrap').request(colony,memory);
     if(support && (!request || request.priority>3))request=support;
     request=request || require('expansion.mission').request(colony,memory) || operations.request(colony,memory,record);
@@ -87,6 +88,10 @@ function run(colony, memory, record) {
       mission.provisioned+=cost;mission.remaining+=cost;mission.spawnTicks=ticks;
     }
     mission.remaining-=cost;mission.spawnTicks-=ticks;record.claimReserve=mission.remaining;
+  }
+  if(result===OK&&role==='campaignSkirmisher'&&memory.campaign){
+    memory.campaign.members.push(name);memory.campaign.spent+=cost;
+    record.campaignReserve=memory.campaign.budget-memory.campaign.spent;
   }
   const child=mission?.child;
   if(result===OK && child && mission?.target===colony.room.name){

@@ -15,6 +15,12 @@ function run(creep,memory) {
     creep.memory.task='SCOUT_RETREAT';
     movement.travel(creep,home,memory,true); return;
   }
+  const campaign=memory.campaign;
+  if(campaign?.recon&&campaign.home===home&&campaign.phase!=='recovery'&&
+    Game.time-(memory.intel[campaign.recon]?.lastSeen||0)>3){
+    const result=require('operations.corridor').search(creep.pos,new RoomPosition(25,25,campaign.recon),20,memory,home,campaign.recon,true,true);
+    if(result?.path.length){creep.memory.task='CAMPAIGN_RECON';creep.moveByPath(result.path);return;}
+  }
   const blocked=creep.memory.scoutBlocked || (creep.memory.scoutBlocked={});
   for (const name of Object.keys(blocked)) if (blocked[name] <= Game.time) delete blocked[name];
   let target=creep.memory.targetRoom;
