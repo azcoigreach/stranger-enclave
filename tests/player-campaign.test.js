@@ -41,6 +41,10 @@ test('a persisted pair must rally before travel and withdraws together on reinfo
   w.tick();assert.equal(saved.phase,'withdrawal');assert.equal(saved.reason,'UNAFFORDABLE_DEFENSE');
   for(let i=0;i<4;i++){h.Game.time++;w.tick();}
   assert.equal(saved.spent,2400);assert.equal(saved.phase,'recovery');
+  enemy(w,remote,['work','carry','move'],{owner:{username:'opponent'}});
+  h.Game.time++;w.tick();
+  assert.equal(saved.phase,'travel');assert.equal(saved.spent,2400);
+  assert.deepEqual(Array.from(saved.members),['first','second']);
 });
 
 test('an exposed hauler in a different observed room can replace a protected room objective',()=>{

@@ -123,7 +123,11 @@ function update(memory){
     }
   }
   if(c.phase==='recovery'){
-    if(decision.reason==='VIABLE_DISRUPTION'&&decision.signature!==c.signature&&c.members.every(n=>!Game.creeps[n]&&!pending(n))){
+    if(decision.reason!=='VIABLE_DISRUPTION'||decision.signature===c.signature)return;
+    if(team.length===c.minimum&&team.every(a=>a.hits===a.hitsMax&&(a.ticksToLive||0)>(c.travel||0)*2+50)){
+      c.phase='assembly';c.reason=decision.reason;c.signature=decision.signature;c.progress=Game.time;c.started=Game.time;
+      c.bestHits=Number.MAX_SAFE_INTEGER;
+    }else if(c.members.every(n=>!Game.creeps[n]&&!pending(n))){
       c.phase='survey';c.members=[];c.spent=0;c.started=Game.time;c.losses=0;
     }else return;
   }
@@ -139,6 +143,7 @@ function update(memory){
   }
   if(decision.reason!=='VIABLE_DISRUPTION'||c.losses>=c.lossLimit||Game.time-c.started>700||
     team.some(a=>a.getActiveBodyparts(HEAL)<2||a.hits<a.hitsMax*0.7)){
+    if(decision.reason!=='VIABLE_DISRUPTION')c.signature=decision.signature;
     withdraw(c,decision.reason!=='VIABLE_DISRUPTION'?decision.reason:c.losses?'SQUAD_LOSS':'SQUAD_UNFIT',memory);return;
   }
   if(c.phase==='assembly'){
