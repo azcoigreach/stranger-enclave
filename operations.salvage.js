@@ -23,8 +23,8 @@ function clear(c,m){
     !room.find(FIND_STRUCTURES).some(s=>s.structureType===STRUCTURE_INVADER_CORE||s.structureType===STRUCTURE_TOWER&&!s.my&&s.store.energy>=10)&&
     c.members.some(n=>{const g=Game.creeps[n];return g&&!g.spawning&&g.room.name===c.room&&g.hits>=g.hitsMax*0.7&&g.getActiveBodyparts(RANGED_ATTACK)>0;});
 }
-/** @param {Campaign} c @param {BotMemory} m @param {RoomPosition} from @param {ResourceConstant} type @param {Map<string,number>} reserved */
-function destination(c,m,from,type,reserved){
+/** @param {Campaign} c @param {BotMemory} m @param {RoomPosition} from @param {ResourceConstant} type @param {Map<string,number>} reserved @param {boolean} [occupancy] */
+function destination(c,m,from,type,reserved,occupancy=true){
   const choices=[];
   for(const room of Object.values(Game.rooms)){
     if(!room.controller?.my||!territory.contains(room.name,m.block)||room.find(FIND_HOSTILE_CREEPS).length)continue;
@@ -32,7 +32,7 @@ function destination(c,m,from,type,reserved){
       if(!sink?.my||!sink.isActive())continue;
       const free=sink.store.getFreeCapacity(type)-(reserved.get(sink.id)||0);
       if(free<=0)continue;
-      const path=corridor.search(from,sink.pos,1,m,c.home,c.room,true,true);
+      const path=corridor.search(from,sink.pos,1,m,c.home,c.room,occupancy,true);
       if(path)choices.push({sink,free,path});
     }
   }
@@ -52,7 +52,7 @@ function update(m){
     if(!budget||home.storage.store.energy<budget.reserveFloor+800||home.energyCapacityAvailable<400)return;
     const origin=home.storage.pos;
     if(!rows.some(r=>{const path=corridor.search(origin,r.item.pos,1,m,c.home,c.room,false);
-      const out=destination(c,m,r.item.pos,r.type,new Map());
+      const out=destination(c,m,r.item.pos,r.type,new Map(),false);
       return path&&out&&r.ttl>24+path.cost+out.path.cost;}))return;
     s=c.salvage={phase:'collect',reason:'GUARD_CLEARANCE',resume:c.phase,limit:800,cost:0,losses:0,actors:{},picked:{},delivered:{},lost:{}};
     c.budget+=s.limit;c.logisticsPending=true;c.phase='salvaging';
@@ -103,7 +103,8 @@ function update(m){
       const key=row.item.id+'/'+row.type,available=row.amount-(pickups.get(key)||0);
       if(available<=0)continue;
       const path=corridor.search(creep.pos,row.item.pos,1,m,c.home,c.room,true,true);
-      const dest=destination(c,m,row.item.pos,row.type,capacity);
+      const adjacent=creep.pos.isNearTo(row.item);
+      const dest=destination(c,m,adjacent?creep.pos:row.item.pos,row.type,capacity,adjacent);
       if(!path||!dest||Math.min(row.ttl,creep.ticksToLive||0)<=path.cost+dest.path.cost+2)continue;
       const escort=c.members.map(n=>Game.creeps[n]).some(g=>g&&!g.spawning&&g.room.name===c.room&&
         g.getActiveBodyparts(RANGED_ATTACK)>0&&g.hits>=g.hitsMax*0.7&&g.pos.inRangeTo(row.item,8)&&(g.ticksToLive||0)>path.cost+dest.path.cost+2);
@@ -114,7 +115,7 @@ function update(m){
       if(sinkSpace>dest.free)continue;
       a.pickup=row.item.id;a.sink=dest.sink.id;a.reserved=qty;pickups.set(key,(pickups.get(key)||0)+qty);
       capacity.set(a.sink,(capacity.get(a.sink)||0)+sinkSpace);assigned=true;
-      if(creep.pos.isNearTo(row.item)){
+      if(adjacent){
         a.resource=row.type;a.previous=creep.store[row.type];
         const result='resourceType' in row.item?creep.pickup(row.item):creep.withdraw(row.item,row.type,qty);
         if(result===OK)a.intentTick=Game.time;

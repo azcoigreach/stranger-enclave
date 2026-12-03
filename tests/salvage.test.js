@@ -53,3 +53,14 @@ test('loaded haulers reserve a different owned store when home is full',()=>{
   alternate.room.storage={my:true,id:'other-store',pos:position(25,25,alternate.room.name),store:store({},500),isActive:()=>true};
   h.Game.creeps.a.store.energy=70;delete h.Game.creeps.guard;observe();tick();assert.equal(s.actors.a.sink,'other-store');
 });
+test('a carrier standing in the gate can finish approaching the cache it will carry home',()=>{
+  const {h,remote,s,tick}=setup(),a=h.Game.creeps.a;
+  a.pos=position(8,10,remote.room.name);a.pos.isNearTo=()=>false;
+  remote.objects[h.constants.FIND_CREEPS]=[a];
+  h.context.PathFinder.search=(origin,goal,opts)=>{
+    const grid=opts.roomCallback(remote.room.name);
+    const blocked=origin.x===11&&grid.get(8,10)===255;
+    return {incomplete:blocked,path:[goal.pos],cost:5};
+  };
+  tick();assert.equal(s.actors.a.pickup,'pile');
+});
