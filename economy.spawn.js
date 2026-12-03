@@ -90,7 +90,7 @@ function run(colony, memory, record) {
     }
     mission.remaining-=cost;mission.spawnTicks-=ticks;record.claimReserve=mission.remaining;
   }
-  if(result===OK&&role==='campaignSkirmisher'&&memory.campaign){
+  if(result===OK&&['campaignSkirmisher','campaignSapper'].includes(role)&&memory.campaign){
     memory.campaign.members.push(name);memory.campaign.spent+=cost;
     record.campaignReserve=memory.campaign.budget-memory.campaign.spent;
   }

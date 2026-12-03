@@ -112,6 +112,7 @@ function update(memory){
     return;
   }
   recon(c,memory);
+  if(require('operations.siege').update(c,memory,team))return;
   const committedObjective=c.objective;
   let decision=assess(c,memory);
   if(c.phase==='survey'&&decision.reason!=='VIABLE_DISRUPTION'){
@@ -181,7 +182,8 @@ function move(a,dest,range,c,memory){
 /** @param {ColonySnapshot} colony @param {BotMemory} memory @returns {SpawnRequest|null} */
 function request(colony,memory){
   const c=memory.campaign;
-  if(!c||c.phase!=='assembly'||c.home!==colony.room.name||c.members.length>=c.minimum||c.budget-c.spent<price||colony.hostiles.length)return null;
+  if(!c||c.phase!=='assembly'||c.home!==colony.room.name||c.members.length>=c.minimum||c.budget-c.spent<(c.assault&&c.members.length===2?750:price)||colony.hostiles.length)return null;
+  if(c.assault&&c.members.length===2)return {role:'campaignSapper',body:[...Array(5).fill(WORK),...Array(5).fill(MOVE)],targetRoom:c.room,priority:8,reason:'FUNDED_BREACH'};
   return {role:'campaignSkirmisher',body:body(),targetRoom:c.room,priority:8,reason:c.reason};
 }
-module.exports={observe,assess,update,request,move};
+module.exports={observe,assess,update,request,move,withdraw};
