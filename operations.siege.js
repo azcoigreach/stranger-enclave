@@ -119,6 +119,13 @@ function update(c,memory,team){
   }
   if(team.filter(b=>b.getActiveBodyparts(HEAL)>=2).length<2||!team.some(b=>b.getActiveBodyparts(WORK)))return retreat('SIEGE_SUPPORT_LOST');
   const target=choice.target;
+  // Over a complete repair cycle, two alternating gates may both lose progress.
+  // Score the best observed breach time over a window, including target changes.
+  if(c.phase==='engagement'&&a.lastFire!==undefined){
+    if(!a.window||a.window.objective!==objective.id||choice.total<a.window.best-2)
+      a.window={objective:objective.id,since:Game.time,best:choice.total};
+    else if(Game.time-a.window.since>=35)return retreat('BREACH_PROGRESS_STALLED');
+  }
   if(a.lastTarget===target.id&&a.lastFire===Game.time-1&&(a.repair[target.id]||0)>=(a.damage||0))a.stalled=(a.stalled||0)+1;
   else a.stalled=0;
   if(a.stalled>=3)return retreat('BREACH_REPAIRS_MATCH_DAMAGE');
