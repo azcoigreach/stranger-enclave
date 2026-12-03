@@ -36,7 +36,10 @@ function assess(memory,home,target){
     }
     return matrix;
   }}).incomplete);
-  if(!reachable)return result('ROUTE_OR_SURVEY');
+  if(!reachable){
+    if(!shortfall)require('operations.passage').propose(memory,{home,room:target,x:dest.x,y:dest.y,range:1,kind:'claim',id:'controller/'+target});
+    return result('ROUTE_OR_SURVEY');
+  }
   return result(shortfall?'RESERVE_SHORTFALL':'FUNDED');
 }
 /** @param {BotMemory} memory @param {string} reason */

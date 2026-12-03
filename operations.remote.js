@@ -63,6 +63,7 @@ function update(colony,memory,record) {
       if (Game.time-op.checked >= 100 && runtime.optionalWorkAllowed()) {
         const source = observation.sources.find(s => s.id === op.sourceId);
         const distance = source && storage && movement.distance(storage.pos,new RoomPosition(source.x,source.y,op.room),source.slots);
+        if(distance===null&&source)require('operations.passage').propose(memory,{home,room:op.room,x:source.x,y:source.y,range:1,kind:'mine',id:source.id});
         op.routeValid = distance !== null && distance !== undefined && distance <= config.maxRemoteTravel;
         if (source && op.routeValid && distance !== null && distance !== undefined) {
           op.reserve=colony.room.energyCapacityAvailable>=1300;
@@ -122,6 +123,10 @@ function update(colony,memory,record) {
   state.resurvey=result.resurvey;
   state.candidate=result.best;
   if(!result.operation || !result.best){
+    for(const row of result.ranking.filter(r=>r.travel===null&&r.reason==='NO_ECONOMIC_ROUTE')){
+      const source=memory.intel[row.room]?.sources?.find(s=>s.id===row.sourceId);
+      if(source)require('operations.passage').propose(memory,{home,room:row.room,x:source.x,y:source.y,range:1,kind:'mine',id:source.id});
+    }
     state.reason=state.capacityReason=result.best?.reason ?? 'WAIT_SAFE_ADJACENT_INTEL';
     return;
   }

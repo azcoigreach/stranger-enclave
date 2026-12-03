@@ -1,0 +1,193 @@
+'use strict';
+const runtime=require('core.runtime');
+const territory=require('territory.policy');
+const intel=require('territory.intel');
+const limit=30000;
+/** @param {BotMemory} m @param {string} name @param {string} home */
+function permitted(m,name,home){
+  const info=m.intel[name],incident=m.defense?.rooms[name];
+  return territory.contains(name,m.block)&&intel.safe(info,m.intel[home]?.owner||'')&&
+    (!incident||incident.mode==='clear')&&!Game.rooms[name]?.controller?.safeMode;
+}
+/** Only abandoned, finite-hit constructed walls outside owned rooms qualify.
+ * @param {StructureWall} wall @param {Room} room @param {BotMemory} m */
+function removable(wall,room,m){
+  if(room.controller?.owner||wall.ticksToLive!==undefined||!Number.isFinite(wall.hits)||wall.hits<=0||!Number.isFinite(wall.hitsMax)||wall.effects?.length)return false;
+  const record=m.colonies[room.name];
+  return ![...(record?.layout?.buildings||[]),...(record?.perimeter?.tiles||[]),...(record?.mature?.buildings||[]),
+    ...(record?.perimeterMigration?.legacyWalls||[]),...(record?.perimeterMigration?.conversions||[])]
+    .some(p=>p.x===wall.pos.x&&p.y===wall.pos.y);
+}
+/** @param {Creep} creep */
+function power(creep){return creep.body.reduce((n,p)=>n+(p.type===WORK&&p.hits>0?
+  DISMANTLE_POWER*(p.boost?/** @type {Record<string,{dismantle?:number}>} */(BOOSTS.work)[p.boost]?.dismantle||1:1):0),0);}
+/** @param {RoomPosition} p */
+function key(p){return p.roomName+'/'+p.x+'/'+p.y;}
+/** Terrain costs are for a mobile, loaded hauler. Ordinary searches ignore temporary traffic.
+ * @param {BotMemory} m @param {PassageGoal} g @param {RoomPosition} from @param {RoomPosition} to @param {number} range
+ * @param {number} strength @param {Set<string>} excluded @param {Set<string>} [opened] @param {boolean} [occupied] */
+function search(m,g,from,to,range,strength,excluded,opened,occupied=false){
+  const walls=new Map();
+  if(!runtime.optionalWorkAllowed())return {result:{incomplete:true,ops:limit,cost:0,path:/** @type {RoomPosition[]} */([])},barriers:[]};
+  const result=PathFinder.search(from,{pos:to,range},{maxOps:limit,maxRooms:64,heuristicWeight:1,plainCost:1,swampCost:5,
+    roomCallback:name=>{
+      if(!permitted(m,name,g.home))return false;
+      const room=Game.rooms[name],matrix=new PathFinder.CostMatrix();
+      if(!room)return matrix;
+      for(const s of room.find(FIND_STRUCTURES)){
+        if(s.structureType===STRUCTURE_ROAD){if(!matrix.get(s.pos.x,s.pos.y))matrix.set(s.pos.x,s.pos.y,1);continue;}
+        if(s.structureType===STRUCTURE_CONTAINER||s.structureType===STRUCTURE_RAMPART&&(s.my||s.isPublic))continue;
+        let cost=255;
+        if(s.structureType===STRUCTURE_WALL&&m.intel[name]?.lastSeen===Game.time&&removable(s,room,m)&&!excluded.has(s.id)){
+          walls.set(key(s.pos),s);
+          const travel=room.getTerrain().get(s.pos.x,s.pos.y)&TERRAIN_MASK_SWAMP?5:1;
+          if(opened?.has(s.id))cost=travel;
+          else if(strength>0)cost=Math.min(254,travel+Math.ceil(s.hits/strength));
+        }
+        matrix.set(s.pos.x,s.pos.y,Math.max(cost,matrix.get(s.pos.x,s.pos.y)));
+      }
+      for(const obj of [...room.find(FIND_SOURCES),...room.find(FIND_MINERALS),...(room.controller?[room.controller]:[])])
+        matrix.set(obj.pos.x,obj.pos.y,255);
+      if(occupied)for(const c of [...room.find(FIND_CREEPS),...room.find(FIND_POWER_CREEPS)])
+        if(key(c.pos)!==key(from))matrix.set(c.pos.x,c.pos.y,255);
+      return matrix;
+    }});
+  const path=result.path,barriers=path.flatMap(p=>{const wall=walls.get(key(p));return wall?[wall]:[];});
+  return {result,barriers};
+}
+/** Retry with all entrances and safe transit rooms available. The capped native tile
+ * cost orders candidate corridors. Score up to four complete alternatives with
+ * actual wall hits and the independently searched return leg.
+ * @param {BotMemory} m @param {PassageGoal} g @param {RoomPosition} origin @param {number} strength */
+function plan(m,g,origin,strength){
+  const target=new RoomPosition(g.x,g.y,g.room),empty=new Set();
+  if(!permitted(m,g.home,g.home)||!permitted(m,g.room,g.home)||!Game.rooms[g.room]||
+    m.intel[g.room]?.lastSeen!==Game.time||!runtime.optionalWorkAllowed())return {reason:'DEFERRED'};
+  const direct=search(m,g,origin,target,g.range,0,empty).result;
+  if(!direct.incomplete){
+    if(direct.path.some(p=>m.intel[p.roomName]?.lastSeen!==Game.time))return {reason:'DEFERRED'};
+    const end=direct.path[direct.path.length-1];
+    const back=g.kind==='mine'&&end?search(m,g,end,origin,1,0,empty).result:undefined;
+    if(back?.incomplete)return {reason:'DEFERRED'};
+    return {reason:'OPEN',distance:Math.max(direct.cost,direct.path.length)};
+  }
+  if(direct.ops>=limit||!strength)return {reason:'DEFERRED'};
+  const storage=Game.rooms[g.home]?.storage;
+  /** @type {Set<string>[]} */const queue=[new Set()];
+  const seen=new Set();
+  /** @type {{wall:StructureWall;ticks:number}|undefined} */let best;
+  while(queue.length&&seen.size<4){
+    if(!runtime.optionalWorkAllowed())return {reason:'DEFERRED'};
+    const exclude=queue.pop();if(!exclude)break;
+    const signature=[...exclude].sort().join('/');if(seen.has(signature))continue;seen.add(signature);
+    const factor=g.kind==='mine'?2:1;
+    const {result,barriers}=search(m,g,origin,target,g.range,strength*factor,exclude);
+    if(result.incomplete){if(result.ops>=limit)return {reason:'DEFERRED'};continue;}
+    if(!barriers.length||result.path.some(p=>!Game.rooms[p.roomName]||m.intel[p.roomName]?.lastSeen!==Game.time))return {reason:'DEFERRED'};
+
+    const opened=new Set(barriers.map(w=>w.id)),first=barriers[0];
+    const actual=search(m,g,origin,target,g.range,0,empty,opened).result;
+    const approach=search(m,g,origin,first.pos,1,0,empty).result;
+    const end=actual.path[actual.path.length-1];
+    const back=g.kind==='mine'&&storage&&end?search(m,g,end,storage.pos,1,0,empty,opened).result:null;
+    if([actual,approach,back].some(r=>r?.incomplete&&r.ops>=limit))return {reason:'DEFERRED'};
+    if(!actual.incomplete&&!approach.incomplete&&(g.kind!=='mine'||back&&!back.incomplete&&back.cost<=require('core.config').maxRemoteTravel)){
+      const ticks=actual.cost+(back?.cost||0)+barriers.reduce((n,w)=>n+Math.ceil(w.hits/strength),0);
+      if(!best||ticks<best.ticks)best={wall:first,ticks};
+    }
+    for(const w of barriers)queue.push(new Set([...exclude,w.id]));
+  }
+  return best?{reason:'WALL',...best}:{reason:'NO_PASSAGE'};
+}
+/** @param {BotMemory} m @param {PassageGoal} goal */
+function propose(m,goal){
+  const job=m.passage;
+  if(job){
+    if(job.goal.room===goal.room&&job.goal.home===goal.home&&!job.objectives.includes(goal.id))job.objectives.push(goal.id);
+    return;
+  }
+  const room=Game.rooms[goal.home],budget=m.colonies[goal.home]?.budget;
+  if(!room?.storage||!budget||room.storage.store.energy<budget.reserveFloor+750||
+    !Object.values(Game.rooms).some(r=>permitted(m,r.name,goal.home)&&r.find(FIND_STRUCTURES).some(s=>s.structureType===STRUCTURE_WALL)))return;
+  const result=plan(m,goal,room.storage.pos,5*DISMANTLE_POWER);
+  if(result.reason==='OPEN'&&result.distance!==undefined){
+    m.lastPassage={goal,objectives:[goal.id],opened:0,spent:0,started:Game.time,finished:Game.time,reason:'EXISTING_ROUTE',expected:result.distance};
+  }
+  if('wall' in result&&result.ticks<CREEP_LIFE_TIME-100)m.passage={goal,objectives:[goal.id],wall:result.wall.id,expected:result.ticks,
+    opened:0,started:Game.time,reason:'FUNDED',spent:0};
+}
+/** @param {BotMemory} m */
+function update(m){
+  const j=m.passage;if(!j)return;
+  const g=j.goal,room=Game.rooms[g.home],store=room?.storage;
+  if(!store||!permitted(m,g.home,g.home)||!permitted(m,g.room,g.home)||!runtime.optionalWorkAllowed()){j.reason='DEFERRED';return;}
+  let c=j.worker?Game.creeps[j.worker]:undefined;
+  if(!c&&!Object.values(Game.spawns).some(s=>j.worker&&s.spawning?.name===j.worker)){
+    delete j.worker;
+    const wall=j.wall&&Game.getObjectById(/** @type {Id<StructureWall>} */(j.wall));
+    const spare=Object.values(Game.creeps).filter(b=>b.memory.home===g.home&&!b.spawning&&!b.memory.evacuation&&
+      (b.memory.role==='passageWorker'||b.memory.role==='engineer'&&!m.colonies[g.home]?.perimeterMigration&&
+        (m.colonies[g.home]?.budget?.engineerWork||0)<1)&&power(b)>0&&(b.ticksToLive||0)>j.expected+50)
+      .sort((a,b)=>power(b)-power(a)||a.name.localeCompare(b.name))
+      .find(b=>{
+        if(!wall||!permitted(m,b.room.name,g.home))return false;
+        const path=search(m,g,b.pos,wall.pos,1,0,new Set()).result;
+        const work=Math.ceil(wall.hits/power(b));
+        return !path.incomplete&&path.cost+work+50<(b.ticksToLive||0)&&
+          path.cost+work<=30+j.expected+Math.ceil(wall.hits/(5*DISMANTLE_POWER));
+      });
+    if(spare){c=spare;j.worker=c.name;}
+
+  }
+  const result=plan(m,g,store.pos,c?power(c):5*DISMANTLE_POWER);
+  if(result.reason==='OPEN'){
+    if(j.wall&&!Game.getObjectById(/** @type {Id<StructureWall>} */(j.wall)))j.opened++;
+    if(c){c.memory.passageReturn=true;if(c.memory.role==='passageWorker')c.memory.role='engineer';}
+    m.lastPassage={...j,reason:'OPEN',finished:Game.time};delete m.passage;
+    require('operations.ranking').invalidate(store.id);
+    for(const op of require('operations.ranking').operations(m.colonies[g.home]))if(op.room===g.room)op.checked=Game.time-100;
+    for(const creep of Object.values(Game.creeps))if(creep.memory.scoutBlocked)delete creep.memory.scoutBlocked[g.room];
+    if(m.claimRanking)m.claimRanking.tick=Game.time-500;
+    if(m.claimDecision?.target===g.room&&m.claimDecision.reason==='ROUTE_OR_SURVEY')m.claimDecision.retry=Game.time;
+    return;
+  }
+  if(!('wall' in result)){j.reason=result.reason;if(result.reason==='NO_PASSAGE'){if(c)c.memory.passageReturn=true;delete m.passage;}return;}
+  if(j.wall!==result.wall.id&&j.wall&&!Game.getObjectById(/** @type {Id<StructureWall>} */(j.wall)))j.opened++;
+  j.wall=result.wall.id;j.expected=result.ticks;j.reason=c?'APPROACH':j.spent?'WORKER_LOST':'FUNDED';
+  if(!c||c.spawning||c.memory.evacuation)return;
+  const wall=result.wall;
+  if(!permitted(m,c.room.name,g.home)||!store.my||!m.colonies[g.home]?.budget||
+    store.store.energy<(m.colonies[g.home].budget?.reserveFloor||0)){j.reason='DEFERRED';return;}
+  if(c.pos.isNearTo(wall)){j.reason='DISMANTLE';c.dismantle(wall);return;}
+  const path=search(m,g,c.pos,wall.pos,1,0,new Set(),undefined,true).result;
+  if(!path.incomplete&&path.path.length)c.moveByPath(path.path);else j.reason='WAIT_TRAFFIC';
+}
+/** @param {ColonySnapshot} colony @param {BotMemory} m @returns {SpawnRequest|null} */
+function request(colony,m){
+  const j=m.passage,b=m.colonies[colony.room.name]?.budget;
+  if(!j||j.worker||j.spent||j.reason!=='FUNDED'||j.goal.home!==colony.room.name||colony.hostiles.length||
+    !b||b.stored<b.reserveFloor+750||colony.room.energyCapacityAvailable<750)return null;
+  return {role:'passageWorker',body:[WORK,WORK,WORK,WORK,WORK,MOVE,MOVE,MOVE,MOVE,MOVE],priority:8,reason:'OPEN_PASSAGE'};
+}
+/** Resolve an ordinary trip against its actual endpoint after a shared passage
+ * opens. This also allows an alternate entrance through other safe rooms.
+ * @param {Creep} creep @param {string} destination @param {BotMemory} m */
+function follow(creep,destination,m){
+  const g=m.lastPassage?.goal,home=creep.memory.home;
+  if(!g||g.home!==home||destination!==g.room&&!(destination===home&&creep.memory.targetRoom===g.room))return;
+  const room=Game.rooms[destination];
+  const role=creep.memory.role;
+  const source=role==='remoteHauler'||role==='remoteMiner'?room?.find(FIND_SOURCES).find(s=>s.id===creep.memory.sourceId):undefined;
+  const target=destination===home?room?.storage?.pos:source?.pos||room?.controller?.pos;
+  if(!target||!permitted(m,creep.room.name,g.home)||!permitted(m,destination,g.home))return;
+  const path=search(m,g,creep.pos,target,1,0,new Set(),undefined,true).result;
+  if(!path.incomplete&&path.path.length)return creep.moveByPath(path.path);
+}
+/** @param {RoomPosition} origin @param {RoomPosition} target */
+function detourDistance(origin,target){
+  const m=Memory.enclave,g=m?.lastPassage?.goal;
+  if(!m||!g||g.home!==origin.roomName||g.room!==target.roomName)return null;
+  const result=search(m,g,origin,target,1,0,new Set()).result;
+  return result.incomplete?null:Math.max(result.path.length,result.cost);
+}
+module.exports={propose,update,request,plan,follow,detourDistance};

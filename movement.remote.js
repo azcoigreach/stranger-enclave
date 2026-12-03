@@ -28,6 +28,8 @@ function travel(creep,destination,memory,scout = false) {
   const next = path[0].room;
   if(yielding.held(creep))return OK;
   if(creep.fatigue){creep.memory.moveReason='FATIGUE';return ERR_TIRED;}
+  const reopened=require('operations.passage').follow(creep,destination,memory);
+  if(reopened!==undefined)return reopened;
   const target=new RoomPosition(25,25,next);
   creep.memory.moveGoal={x:25,y:25,roomName:next,range:23,tick:Game.time};
   const key=`${creep.room.name}:${next}`,saved=scoutPaths.get(creep.name);
@@ -52,7 +54,10 @@ function travel(creep,destination,memory,scout = false) {
   scoutPaths.delete(creep.name);
   let result=search(creep.pos,target,23,true);
   if(result.incomplete)result=search(creep.pos,target,23);
-  if(result.incomplete || !result.path.length){creep.memory.moveReason='NO_COMPLETE_ROUTE';creep.memory.lastMove=ERR_NO_PATH;return ERR_NO_PATH;}
+  if(result.incomplete || !result.path.length){
+    if(scout&&creep.memory.role==='scout'&&Game.rooms[next])
+      require('operations.passage').propose(memory,{home:creep.memory.home||'',room:next,x:target.x,y:target.y,range:23,kind:'scout',id:'survey/'+next});
+    creep.memory.moveReason='NO_COMPLETE_ROUTE';creep.memory.lastMove=ERR_NO_PATH;return ERR_NO_PATH;}
   if(scoutPaths.size>=256)scoutPaths.clear();
   scoutPaths.set(creep.name,{tick:Game.time,key,path:result.path});
   creep.memory.lastMove=follow(result.path);return creep.memory.lastMove;
@@ -99,7 +104,7 @@ function search(origin,target,range,occupied=false,slots) {
 /** @param {RoomPosition} origin @param {RoomPosition} target @param {{x:number,y:number}[]} [slots] @returns {number|null} */
 function distance(origin,target,slots){
   const result=search(origin,target,1,false,slots);
-  return result.incomplete || !result.path.length ? null : Math.max(result.cost,result.path.length);
+  return result.incomplete || !result.path.length ? require('operations.passage').detourDistance(origin,target) : Math.max(result.cost,result.path.length);
 }
 /** Keep waiting crews off storage access and narrow work corridors. Parking is
  * disposable plain-coordinate memory; occupied or newly blocked tiles are replaced.

@@ -58,6 +58,12 @@ module.exports.loop = function loop() {
   runtime.guard(memory,'keeper-outpost',()=>require('operations.keeper').update(memory));
   for(const c of Object.values(Game.creeps))if(c.memory.role?.startsWith('keeper'))
     runtime.guard(memory,'keeper:'+c.name,()=>require('operations.keeper').run(c,memory));
+  runtime.guard(memory,'economic-passage',()=>require('operations.passage').update(memory));
+  for(const c of Object.values(Game.creeps))if(c.memory.passageReturn){
+    const home=c.memory.home;
+    if(!home||c.room.name===home)delete c.memory.passageReturn;
+    else if(!evacuated.has(c.name))runtime.guard(memory,'passage-return:'+c.name,()=>require('movement.remote').travel(c,home,memory));
+  }
   runtime.guard(memory,'claim-funding',()=>require('expansion.mission').update(memory));
   runtime.guard(memory,'campaign',()=>require('operations.campaign').update(memory));
   runtime.guard(memory,'campaign-salvage',()=>require('operations.salvage').update(memory));
@@ -82,7 +88,7 @@ module.exports.loop = function loop() {
     runtime.guard(memory, `budget:${name}`, () => budget.update(colony,record));
     runtime.guard(memory, `links:${name}`, () => links.run(colony,record));
     runtime.guard(memory, `spawn:${name}`, () => spawning.run(colony, memory, record));
-    colony.workers=colony.workers.filter(c=>!evacuated.has(c.name));
+    colony.workers=colony.workers.filter(c=>!evacuated.has(c.name)&&memory.passage?.worker!==c.name);
     const deliveries = new Map();
     runtime.guard(memory, `controller-traffic:${name}`, () => controllerTraffic.run(colony, memory.block, deliveries));
     for (const creep of colony.workers) {
