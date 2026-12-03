@@ -1,0 +1,18 @@
+'use strict';
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const rows=fs.readFileSync(process.argv[2],'utf8').trim().split('\n').map(line=>JSON.parse(line));
+const disabled=rows.find(r=>r.assault?.status==='destroyed');
+assert(disabled&&!disabled.structures.some(([type])=>type==='spawn'));
+const recovered=rows.find(r=>r.salvage?.phase==='complete');
+assert(recovered&&recovered.t>=disabled.t);
+assert.deepEqual(recovered.salvage.delivered,{H:240,energy:480});
+const attacks=rows.filter(r=>r.pressureAttempt===r.t);
+assert(attacks.length>0&&attacks[0].t>=recovered.salvage.lastTick);
+const lower=rows.find(r=>r.controller?.[1]===1);
+const neutral=rows.find(r=>r.controller?.[1]===0);
+assert(lower&&neutral&&attacks[0].t<lower.t&&lower.t<neutral.t);
+assert.equal(neutral.pressure.funding,'GCL_FULL');
+assert.equal(neutral.rank,'eligible');
+assert(rows.slice(rows.indexOf(neutral)).every(r=>!r.claim&&r.pressure?.attempts===neutral.pressure.attempts));
+assert.equal(rows[rows.length-1].activeCampaign,false);
+console.log({disabled:disabled.t,salvageComplete:recovered.salvage.lastTick,attacks:attacks.map(r=>r.t),levelOne:lower.t,neutral:neutral.t,funding:neutral.pressure.funding});

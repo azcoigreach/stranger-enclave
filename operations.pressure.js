@@ -24,14 +24,15 @@ function update(m){
   const c=m.campaign;if(!c||!territory.contains(c.room,m.block)||!territory.contains(c.home,m.block))return;
   let p=c.pressure;
   const room=Game.rooms[c.room],ctrl=room?.controller,info=m.intel[c.room],home=Game.rooms[c.home];
-  if(c.phase==='handoff'||c.phase==='pressureStopped'){
+  const observedNeutral=Boolean(ctrl&&!ctrl.owner&&ctrl.level===0&&info?.lastSeen===Game.time);
+  if(c.phase==='handoff'||c.phase==='pressureStopped'&&!observedNeutral){
     recall(c,m);
     if(c.phase==='handoff'&&[...c.members,...Object.keys(p?.roster||{})].every(n=>!Game.creeps[n]||Game.creeps[n].room.name===c.home)){
       m.lastPressureCampaign=c;delete m.campaign;
     }
     return;
   }
-  if(c.logisticsPending||!p&&!['secured','recovery'].includes(c.phase))return;
+  if(c.logisticsPending||!p&&!(['secured','recovery'].includes(c.phase)||c.phase==='withdrawal'&&c.reason==='OBJECTIVE_CLEARED'))return;
   if(!room||!ctrl||info?.lastSeen!==Game.time){if(p){p.reason='PRESSURE_RECON';c.recon=c.room;recall(c,m);}return;}
   if(!p){
     if(ctrl.owner?.username!==c.owner||ctrl.safeMode||info.hostiles?.length||!home?.storage||
@@ -52,7 +53,8 @@ function update(m){
   p.lastSeen=Game.time;p.level=ctrl.level;p.owner=ctrl.owner?.username;p.deadline=deadline;p.blocked=ctrl.upgradeBlocked||0;
   if(previous!==p.level)p.transition={tick:Game.time,from:previous,to:p.level};
   if(!ctrl.owner&&ctrl.level===0){
-    stop(c,m,'OBSERVED_NEUTRALITY');c.phase='handoff';p.neutral=Game.time;
+    if(c.phase!=='pressureStopped')stop(c,m,'OBSERVED_NEUTRALITY');
+    c.reason=p.reason='OBSERVED_NEUTRALITY';c.phase='handoff';p.neutral=Game.time;
     const handoff=require('expansion.mission').considerNeutral(m,c.room);
     p.ranking=handoff.ranking;p.funding=handoff.funding;
     recall(c,m);return;

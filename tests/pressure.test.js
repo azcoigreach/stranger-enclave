@@ -37,3 +37,13 @@ test('invalid actions, resumed upgrades, escort death and ownership changes stop
     assert.equal(h.Memory.enclave.colonies[c.home].campaignReserve,0);
   }
 });
+test('fresh safe mode cancels pressure before another attack and stale vision cannot spend',()=>{
+  const {h,home,remote,c,tick}=setup();
+  delete h.Game.rooms[c.room];h.Game.time++;
+  // A creep in an invisible room is impossible. The observer and escort are back at home.
+  h.Game.creeps.guard.room=home.room;h.Game.creeps.claim.room=home.room;
+  tick();assert.equal(c.pressure.reason,'PRESSURE_RECON');assert.equal(c.pressure.attempts,0);
+  assert.equal(h.load('operations.pressure').request(h.load('colony.snapshot').create(home.room),h.Memory.enclave),null);
+  h.Game.rooms[c.room]=remote.room;remote.controller.safeMode=50;h.Game.time++;tick();
+  assert.equal(c.phase,'pressureStopped');assert.equal(c.pressure.attempts,0);
+});
