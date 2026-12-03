@@ -15,6 +15,12 @@ function run(creep,memory) {
     creep.memory.task='SCOUT_RETREAT';
     movement.travel(creep,home,memory,true); return;
   }
+  const campaign=memory.campaign;
+  if(campaign?.recon&&campaign.home===home&&campaign.phase!=='recovery'&&
+    Game.time-(memory.intel[campaign.recon]?.lastSeen||0)>3){
+    const result=require('operations.corridor').search(creep.pos,new RoomPosition(25,25,campaign.recon),20,memory,home,campaign.recon,true,true);
+    if(result?.path.length){creep.memory.task='CAMPAIGN_RECON';creep.moveByPath(result.path);return;}
+  }
   const blocked=creep.memory.scoutBlocked || (creep.memory.scoutBlocked={});
   for (const name of Object.keys(blocked)) if (blocked[name] <= Game.time) delete blocked[name];
   let target=creep.memory.targetRoom;
@@ -28,7 +34,9 @@ function run(creep,memory) {
     const ops=state && (state.remotes || (state.remote ? [state.remote] : [])) || [];
     const needsRemote=record && record.budget && record.budget.remoteTarget>ops.filter(op=>!op.retiring).length;
     const neighbors=new Set(Object.values(Game.map.describeExits(home)||{}));
-    const priority=(/** @type {string} */ name)=>needsRemote && neighbors.has(name) && !ops.some(op=>op.room===name) &&
+    const requested=new Set(Object.values(memory.colonies).reduce((/** @type {string[]} */ names,c)=>names.concat(c.expansion?.resurvey || []),[]));
+    for(const name of memory.claimRanking?.resurvey||[])requested.add(name);
+    const priority=(/** @type {string} */ name)=>(requested.has(name) || needsRemote && neighbors.has(name)) &&
       (!memory.intel[name] || Game.time-memory.intel[name].lastSeen>250) ? 0 : 1;
     const candidates=territory.rooms(memory.block).filter(name => name !== creep.room.name && !blocked[name] &&
       (!memory.intel[name] || intel.safe(memory.intel[name],username,false)))

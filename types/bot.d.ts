@@ -5,10 +5,10 @@ interface ColonyRecord {
   perimeterProposal?: PerimeterPlan;
   mature?: MaturePlan;
   controllerStations?: Array<{x:number;y:number}>;
-  expansion?: { reason: string; remote?: RemoteOperation; remotes?: RemoteOperation[]; scoutRetry?: number; capacityReason?: string; capacityChanged?: number; candidate?: {room:string;sourceId:string;travel:number|null;netIncome?:number;spawnLoad?:number;reason:string} };
+  expansion?: { reason: string; remote?: RemoteOperation; remotes?: RemoteOperation[]; scoutRetry?: number; capacityReason?: string; capacityChanged?: number; candidate?: RemoteCandidate; ranking?: RemoteCandidate[]; surveyedAt?: number; resurvey?: string[] };
   perimeter?: PerimeterPlan;
   links?: LinkPlan;
-  budget?: ColonyBudget;
+  independence?:{importNeedPerTick?:number;tick:number;replacement:string;cost:number;harvested:number;hauled:number;sponsorEnergy:number;sponsorFloor:number;controllerTicks:number;imports:number}; claimReserve?:number; budget?: ColonyBudget;
   layout?: { version: number; buildings: BuildingPosition[] };
   lastSeen: number;
   level: number;
@@ -28,8 +28,8 @@ interface ColonyRecord {
 interface MiningAssignment { source: Source; pos: {x:number; y:number} }
 interface SourceDemand { slots: number; id: Id<Source>; work: number; carry: number; travel: number; reachable: boolean; income: number }
 interface EconomyDemand { specialized: boolean; sources: SourceDemand[]; workerWork: number; income: number }
-interface SpawnRequest { role: string; targetRoom?: string; sourceId?: Id<Source>; body: BodyPartConstant[]; priority: number; reason: string }
-interface EconomyWindow { ticks: number; harvested: number; upgradeEnergy: number; bySource: Record<string, number> }
+interface SpawnRequest { defenseRoom?:string; sponsor?:string; role: string; targetRoom?: string; sourceId?: Id<Source>; body: BodyPartConstant[]; priority: number; reason: string }
+interface EconomyWindow { ticks: number; harvested: number; upgradeEnergy: number; workSpent?:number; towerRefill?:number; busyTicks?:number; spawnTicks?:number; bySource: Record<string, number> }
 interface EconomyMetrics extends EconomyWindow {
   lastTick: number;
   lastWindow?: EconomyWindow;
@@ -37,18 +37,31 @@ interface EconomyMetrics extends EconomyWindow {
   sources: Record<string, { energy: number; capacity: number; regen: number; requiredPerTick: number; unusedLastCycle?: number }>;
 }
 interface IntelSource { id: Id<Source>; x: number; y: number; capacity: number; slots: {x:number; y:number}[] }
-interface IntelRecord { lastSeen: number; kind: string; owner?: string; reservation?: string;
+interface IntelRecord {
+  hostiles?:CombatProfile[];
+  claimSurvey?:{tick:number;site?:{x:number;y:number;space:number;travel:number;perimeter:number}}; lastSeen: number; kind: string; owner?: string; reservation?: string;
   reservationUntil?: number; controller?: {x:number; y:number}; sources?: IntelSource[];
   exits?: string[]; mineral?: string; hostileParts?: Record<string,number>; unsafeUntil?: number; npc?: boolean;
 }
+interface RemoteCandidate {
+  room: string; sourceId: Id<Source>; travel: number|null; reason: string;
+  grossIncome?: number; netIncome?: number; spawnLoad?: number;
+  costs?: { mining:number; hauling:number; reservation:number; infrastructure:number; guard:number };
+}
 interface RemoteOperation {
   room: string; sourceId: Id<Source>; reason: string; travel: number; carry: number;
-  grossIncome?:number; reserve?:boolean;
-  retiring?: boolean; netIncome?: number; deliverySample?: {tick:number; delivered:number; rate:number};
+  grossIncome?:number; reserve?:boolean; reservationShare?:number;
+  backlogSince?:number; extraCarry?:number; retiring?: boolean; netIncome?: number; deliverySample?: {tick:number; delivered:number; rate:number};
   routeValid?: boolean; checked: number; delivered: number; spawnEnergy: number; actors?: string[]; measuredTick?: number;
 }
 interface AlertRecord { count: number; last: number; message: string }
+interface ChildSupport {delivered:number;localBank:number;localHarvest:number;measured:number;lastProgress:number;sponsorEnergy?:number;reason?:string; miners?:string[];haulers?:string[];carriers?:string[];upkeep?:number;progress?:number;siteResult?:number;starter?:string;replacement?:string;replacementCost?:number;replacementBank?:number}
 interface BotMemory {
+  claimDecision?:{owned?:number;retryCondition?:string;home:string;target:string;reason:string;shortfall:number;retry:number;gcl:number};
+  claimMission?:{id:string;home:string;target:string;phase:string;started:number;remaining:number;provisioned:number;spawnTicks:number;child?:ChildSupport;claimer?:string};
+  mineralNeeds?:string[];
+  claimRanking?:{tick:number;resurvey:string[];rooms:{name:string;status:string;energy:number;neighborhood:number;defense:number;mineral:number;score:number}[]};
+  defense?: {tick:number;rooms:Record<string,DefenseIncident>};
   version: number;
   /** Required by schema 2; absent only in legacy schema 1 before migration. */
   home?: string;
@@ -60,7 +73,9 @@ interface BotMemory {
   sequence: number;
 }
 interface Memory { enclave?: BotMemory }
-interface CreepMemory {
+interface CreepMemory { missionId?:string;
+  defenseRoom?:string;
+  evacuation?:{room:string;incident:string;fallback?:string};
     feedingLink?: boolean;
     parkingSpot?: {x:number;y:number;roomName:string};
     moveGoal?: {x:number;y:number;roomName:string;range:number;tick:number};
@@ -105,7 +120,7 @@ interface PerimeterPlan {
   legacyWalls?: Array<{x:number;y:number}>; version:number; status:string; plannedAt:number; tiles:BuildingPosition[]; inside:number[]; gates:number; cutSize:number }
 interface LinkPlan { hub:{x:number;y:number}; controller:{x:number;y:number}; status:string; transfer?:{tick:number; amount:number; result:number} }
 interface ColonyBudget {
-  stored:number; reserveFloor:number; reserveTarget:number; constructionEnergy:number; fortificationEnergy:number;
+  pressureSince?:number; pressure?:"grow"|"retire"|"hold"; measuredSpawnLoad?:number; expansionProvision?:number; stored:number; reserveFloor:number; reserveTarget:number; constructionEnergy:number; fortificationEnergy:number;
   rampartUpkeep:number; spending:number; engineerWork:number; remoteTarget:number; remoteNetIncome:number;
   localNetIncome:number; reserveRecovery:number; stockDeltaPerTick:number; sampleTick:number; sampleStore:number;
   fortificationHits:number; fortificationStage:number; desiredEngineerWork:number; desiredSpending:number; activeRemoteIncome:number; remoteDemand:number; remoteShortfall:number; reserveDraw:number; reason:string;
@@ -129,4 +144,14 @@ interface PerimeterMigration {
  legacyWalls:Array<{x:number;y:number}>; conversions:Array<{x:number;y:number}>;
  guard?:{x:number;y:number;creep?:string}; completedAt?:number;
  lastAction?:{tick:number;x:number;y:number;action:string;result:number};
+}
+
+interface CombatProfile {
+ id:string;owner:string;kind:string;x:number;y:number;parts:Record<string,number>;boosts:Record<string,number>;
+ attack:number;ranged:number;heal:number;dismantle:number;move:number;weight:number;reduction:number;effectiveHits:number;maxHits:number;hits:number;ttl:number;fatigue:number;
+}
+interface DefenseIncident {
+ since:number;lastThreat:number;mode:'clear'|'evacuate'|'escort'|'intercept'|'tower';reason:string;
+ assigned:string[];roster:Array<{name:string;readyAt:number;lost?:boolean}>;spawned:number;spent:number;losses:number;
+ clearance:string;clearSince?:number;lastClear?:number;age?:number;eta?:number;contactIn?:number;request?:SpawnRequest;fallbacks:string[];
 }

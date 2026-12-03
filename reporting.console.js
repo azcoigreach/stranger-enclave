@@ -16,7 +16,9 @@ function status() {
       p95: samples[Math.ceil(samples.length * 0.95) - 1], peak: samples[samples.length - 1],
       windowTicks: samples.length,
     } : null,
-    alerts: memory.alerts,
+    passage:memory.passage,lastPassage:memory.lastPassage,
+    campaign:memory.campaign, lastPressure:memory.lastPressureCampaign?.pressure,
+    claimMission:memory.claimMission, claimDecision:memory.claimDecision, defense:memory.defense, alerts: memory.alerts,
   };
 }
 
@@ -24,14 +26,16 @@ function status() {
 function roomReport(name) {
   const memory = Memory.enclave;
   const record = memory && memory.colonies[name];
-  return record ? { room: name, ...record, observationAge: Game.time - record.lastSeen } : { room: name, reason: 'UNKNOWN_ROOM' };
+  const defense=memory?.defense?.rooms[name];
+  return record ? { room: name, defense, ...record, observationAge: Game.time - record.lastSeen } : { room: name, defense, reason: defense ? 'DEFENDED_REMOTE' : 'UNKNOWN_ROOM' };
 }
 
 function territoryReport() {
   const memory = Memory.enclave;
   if (!memory) return { reason: 'NOT_INITIALIZED' };
   return {
-    total: 81,
+    keeper:memory.keeper,
+    total: 81, claimRanking:memory.claimRanking,
     rooms: territory.rooms(memory.block).map(name => ({
       name, ...(memory.intel[name] || { kind: 'unknown' }),
       observationAge: memory.intel[name] ? Game.time - memory.intel[name].lastSeen : null,

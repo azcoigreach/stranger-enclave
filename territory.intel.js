@@ -22,7 +22,9 @@ function observe(room, memory) {
     controller: controller ? {x:controller.pos.x, y:controller.pos.y} : undefined,
     exits: Object.values(Game.map.describeExits(room.name) || {}).sort(),
     mineral: room.find(FIND_MINERALS)[0] && room.find(FIND_MINERALS)[0].mineralType,
+    claimSurvey:previous?.claimSurvey,
     hostileParts, npc,
+    hostiles: hostiles.map(c => require('defense.threat').profile(c)).sort((a,b)=>a.id.localeCompare(b.id)),
     unsafeUntil: hostiles.length || npc ? Game.time + 1500 : (previous && previous.unsafeUntil || 0),
     sources: room.find(FIND_SOURCES).map(source => {
       const slots = [];
@@ -37,6 +39,13 @@ function observe(room, memory) {
       return {id:source.id, x:source.pos.x, y:source.pos.y, capacity:source.energyCapacity, slots};
     }).sort((a,b) => a.id.localeCompare(b.id)),
   };
+  const info=memory.intel[room.name];
+  require('operations.keeper').observe(room,info,memory.block);
+  if(controller && !controller.my && (!info.claimSurvey || Game.time-info.claimSurvey.tick>=500) &&
+    require('core.runtime').optionalWorkAllowed())
+    info.claimSurvey={tick:Game.time,site:require('expansion.ranking').survey(room,info)};
+  require('operations.campaign').observe(room,info);
+
 }
 /** @param {IntelRecord | undefined} intel @param {string} username @param {boolean} fresh */
 function safe(intel, username, fresh = true) {

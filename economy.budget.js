@@ -2,27 +2,39 @@
 const config=require('core.config');
 const policy=require('defense.policy');
 /** @param {RemoteOperation} op */
-function remoteCosts(op){
-  const life=Math.max(300,CREEP_LIFE_TIME-op.travel);
-  return (750+op.carry*100)/life + (op.reserve===false ? 0 : 1300/Math.max(100,CREEP_CLAIM_LIFE_TIME-op.travel));
+function costBreakdown(op){
+  // Travel reduces the productive lifetime available to repay each replacement.
+  const life = Math.max(1, CREEP_LIFE_TIME - op.travel);
+  const claimLife = Math.max(1, CREEP_CLAIM_LIFE_TIME - op.travel);
+  const share = op.reserve === false ? 0 : op.reservationShare ?? 1;
+  return {
+    mining: 750 / life,
+    hauling: op.carry * 100 / life,
+    reservation: share * 1300 / claimLife,
+    // Drop mining uses no maintained structures. Guarded routes are ineligible.
+    infrastructure: 0, guard: 0,
+  };
 }
-/** Measured delivery minus replacement cost. No positive floor hides a loss.
- * @param {RemoteOperation} op */
+/** @param {RemoteOperation} op */
+function remoteCosts(op){
+  return Object.values(costBreakdown(op)).reduce((sum,cost)=>sum+cost,0);
+}
+/** @param {RemoteOperation} op */
 function remoteNet(op){
-  const expected=op.grossIncome===undefined ? 10 : op.grossIncome;
-  const gross=op.deliverySample && op.deliverySample.rate>=0 ? Math.min(expected,op.deliverySample.rate) : expected;
-  return Math.max(0,gross-remoteCosts(op));
+  const expected = op.grossIncome ?? 10;
+  const gross = op.deliverySample && op.deliverySample.rate >= 0 ? op.deliverySample.rate : expected;
+  return gross - remoteCosts(op);
 }
 /** Conservative fraction of one spawn needed for a remote's replacements.
  * @param {RemoteOperation} op */
 function remoteSpawnLoad(op){return (10+op.carry*2)*CREEP_SPAWN_TIME/Math.max(300,CREEP_LIFE_TIME-op.travel)+
-  (op.reserve===false ? 0 : 4*CREEP_SPAWN_TIME/Math.max(100,CREEP_CLAIM_LIFE_TIME-op.travel));}
+  (op.reserve===false ? 0 : (op.reservationShare ?? 1)*4*CREEP_SPAWN_TIME/Math.max(100,CREEP_CLAIM_LIFE_TIME-op.travel));}
 /** @param {ColonySnapshot} colony @param {ColonyRecord} record */
 function update(colony,record){
   const storage=colony.room.storage,level=colony.controller.level;
   if(!storage || !storage.my || level<config.defenseMinimumLevel)return;
   const stored=storage.store.getUsedCapacity(RESOURCE_ENERGY),old=record.budget;
-  const reserveFloor=Math.max(config.reserveFloor,colony.room.energyCapacityAvailable*10,config.defenseReserveFloor[level]||0);
+  const reserveFloor=Math.max(config.reserveFloor,colony.room.energyCapacityAvailable*10,config.defenseReserveFloor[level]||0)+(record.claimReserve||0)+(record.campaignReserve||0);
   const fortificationHits=policy.target(level,record);
   const barriers=colony.structures.filter(s=>(s.structureType===STRUCTURE_WALL || s.structureType===STRUCTURE_RAMPART && s.my) && policy.goal(colony,record,s)>0);
   const planned=policy.plan(record)?.tiles || [];
@@ -50,7 +62,11 @@ function update(colony,record){
   const replacement=colony.workers.filter(c=>c.memory.role!=='engineer').reduce((sum,c)=>sum+c.body.reduce((n,b)=>n+BODYPART_COST[b.type],0)/CREEP_LIFE_TIME,0);
   const localNetIncome=Math.max(0,income-replacement);
   const ops=record.expansion && (record.expansion.remotes || (record.expansion.remote ? [record.expansion.remote] : [])) || [];
-  for(const op of ops)op.netIncome=remoteNet(op);
+  for(const op of ops){
+    const peers=ops.filter(other=>other.room===op.room && !other.retiring && other.reason==='ACTIVE' && other.reserve!==false);
+    op.reservationShare=1/Math.max(1,peers.length);
+    op.netIncome=remoteNet(op);
+  }
   const productive=ops.filter(op=>!op.retiring && op.reason==='ACTIVE');
   const activeRemoteIncome=colony.hostiles.length ? 0 : productive.reduce((sum,op)=>sum+(op.deliverySample && op.deliverySample.rate>=0 ? op.netIncome||0 : 0),0);
   const estimates=ops.filter(op=>!op.retiring && (op.netIncome||0)>=config.minimumRemoteNet);
@@ -58,19 +74,37 @@ function update(colony,record){
   const controllerDemand=Math.min(level===8 ? 15 : Infinity,record.staffing?.requiredWorkerWork ?? Math.max(2,income-5));
   const towerDemand=colony.hostiles.length ? colony.structures.filter(s=>s.structureType===STRUCTURE_TOWER && s.my).length*TOWER_ENERGY_COST : 0;
   const desiredSpending=desiredEngineerWork*(consumption+engineerReplacement)+rampartUpkeep;
-  const remoteDemand=Math.max(0,controllerDemand+towerDemand+desiredSpending+reserveRecovery-localNetIncome);
-  const remoteTarget=Math.min(config.maxRemoteRooms,Math.max(1,Math.ceil(remoteDemand/remoteNetIncome)));
-  const remoteShortfall=Math.max(0,remoteDemand-activeRemoteIncome);
+  const observed=window && window.ticks>=ENERGY_REGEN_TIME ? window : undefined;
+  const actualUpgrade=observed ? (observed.upgradeEnergy||0)/observed.ticks : 0;
+  const actualWork=observed ? (observed.workSpent||0)/observed.ticks : 0;
+  const actualTower=observed ? (observed.towerRefill||0)/observed.ticks : 0;
+  const expansionProvision=record.claimReserve||0;
+  const demand=Math.max(controllerDemand,actualUpgrade)+Math.max(towerDemand,actualTower)+
+    Math.max(desiredSpending,actualWork)+reserveRecovery+expansionProvision/CREEP_LIFE_TIME;
+  const remoteDemand=Math.max(0,demand-localNetIncome);
+  let sampleTick=old?.sampleTick ?? Game.time,sampleStore=old?.sampleStore ?? stored,stockDeltaPerTick=old?.stockDeltaPerTick ?? 0;
+  if(Game.time-sampleTick>=500){stockDeltaPerTick=(stored-sampleStore)/(Game.time-sampleTick);sampleTick=Game.time;sampleStore=stored;}
+  // The reserve slope already includes imports and spending. Use the larger
+  // observed or forecast deficit rather than adding the two measurements.
+  const forecastBalance=demand-localNetIncome-activeRemoteIncome;
+  const balance=stockDeltaPerTick<0 && stored<reserveTarget ? Math.max(forecastBalance,-stockDeltaPerTick) : forecastBalance;
+  const remoteShortfall=Math.max(0,balance);
+  const measuredSpawnLoad=observed?.spawnTicks ? (observed.busyTicks||0)/observed.spawnTicks : 0;
   const available=Math.max(0,localNetIncome+activeRemoteIncome-controllerDemand-towerDemand-rampartUpkeep+reserveDraw);
   const affordable=Math.floor(available/(consumption+engineerReplacement));
   const engineerWork=stored>reserveFloor ? Math.min(desiredEngineerWork,Math.max(emergency?1:0,affordable)) : emergency?1:0;
   const spending=engineerWork*(consumption+engineerReplacement)+rampartUpkeep;
-  let sampleTick=old?.sampleTick ?? Game.time,sampleStore=old?.sampleStore ?? stored,stockDeltaPerTick=old?.stockDeltaPerTick ?? 0;
-  if(Game.time-sampleTick>=500){stockDeltaPerTick=(stored-sampleStore)/(Game.time-sampleTick);sampleTick=Game.time;sampleStore=stored;}
-  record.budget={stored,reserveFloor,reserveTarget,constructionEnergy,fortificationEnergy,rampartUpkeep,spending,engineerWork,
+  const count=ops.filter(op=>!op.retiring).length;
+  const weakest=Math.max(0,Math.min(...productive.map(op=>op.netIncome||0)));
+  const pressure=balance>=2 ? 'grow' : count && -balance>=weakest+1 && stockDeltaPerTick>=0 && stored>=reserveTarget ? 'retire' : 'hold';
+  const pressureSince=old?.pressure===pressure ? old.pressureSince ?? Game.time : Game.time;
+  // Target reports long-term demand. Admissions separately require sustained evidence.
+  const remoteTarget=pressure==='grow' ? Math.min(config.maxRemoteRooms,count+Math.ceil(remoteShortfall/Math.max(2,remoteNetIncome))) :
+    pressure==='retire' ? Math.max(0,count-1) : count;
+  record.budget={pressure,pressureSince,measuredSpawnLoad,expansionProvision,stored,reserveFloor,reserveTarget,constructionEnergy,fortificationEnergy,rampartUpkeep,spending,engineerWork,
     desiredEngineerWork,desiredSpending,activeRemoteIncome,remoteDemand,remoteShortfall,reserveDraw,
     remoteTarget,remoteNetIncome,localNetIncome,reserveRecovery,stockDeltaPerTick,sampleTick,sampleStore,fortificationHits,
     fortificationStage:policy.tier(colony,record,barriers),
     reason:stored<=reserveFloor ? 'RESERVE_RECOVERY' : engineerWork<desiredEngineerWork ? 'DEFENSE_INCOME_LIMITED' : needed ? 'FUND_DEFENSES' : 'MAINTAIN_RESERVES'};
 }
-module.exports={update,remoteNet,remoteCosts,remoteSpawnLoad};
+module.exports={update,costBreakdown,remoteNet,remoteCosts,remoteSpawnLoad};

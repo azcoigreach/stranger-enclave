@@ -24,7 +24,8 @@ function request(colony, plan) {
         body: [...Array(count).fill(WORK), MOVE], reason: 'SOURCE_WORK_DEFICIT' });
     }
     if (work > 0 && carry < source.carry) {
-      const count = Math.min(source.carry - carry, Math.floor(capacity / (BODYPART_COST[CARRY] + BODYPART_COST[MOVE])));
+      const available=carry===0 && colony.room.energyAvailable>=100 ? colony.room.energyAvailable : capacity;
+      const count = Math.min(source.carry - carry, Math.floor(available / (BODYPART_COST[CARRY] + BODYPART_COST[MOVE])));
       /** @type {BodyPartConstant[]} */
       const body = [];
       for (let i = 0; i < count; i++) body.push(CARRY, MOVE);
