@@ -11,7 +11,8 @@ module.exports.loop=function(){
       .map(s=>[s.structureType,s.pos.x,s.pos.y,s.hits,s.store?.energy]),
     carriers:Object.values(Game.creeps).filter(b=>b.memory.role==='salvageHauler').map(b=>[b.name,b.pos,b.store,b.memory.task]),
     salvage:c?.salvage,pressure:c?.pressure,rank:m?.claimRanking?.rooms.find(r=>r.name==='W6N6')?.status,
+    activeCampaign:Boolean(m?.campaign),claim:m?.claimMission?.id,pressureAttempt:c?.pressure?.lastAttempt,gcl:Game.gcl.level,
     controller:controller&&[controller.owner?.username,controller.level,controller.ticksToDowngrade,controller.upgradeBlocked]};
-  if(Game.time<220||Game.time%20===0||controller?.level!==Memory.previousLevel)console.log('OBS '+JSON.stringify(sample));
+  if(Game.time<220||Game.time%20===0||c?.pressure?.lastAttempt===Game.time||c?.pressure?.lastAttempt===Game.time-1||controller?.level!==Memory.previousLevel)console.log('OBS '+JSON.stringify(sample));
   Memory.previousLevel=controller?.level;
 };

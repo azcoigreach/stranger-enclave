@@ -73,7 +73,13 @@ function update(c,memory,team){
     }
   }
   a.status='present';
-  if(c.phase==='recovery')return true;
+  if(c.phase==='recovery'){
+    const depleted=a.refill!==undefined&&!structures.some(s=>s.structureType===STRUCTURE_TOWER&&s.store.energy>=10)&&
+      !room.find(FIND_HOSTILE_CREEPS).some(b=>b.store?.energy>0);
+    const opened=a.opening&&!structures.some(s=>s.id===a.opening);
+    if((!depleted&&!opened)||team.length<c.minimum||team.some(b=>b.hits!==b.hitsMax||(b.ticksToLive||0)<250))return true;
+    c.phase='assembly';c.started=Game.time;delete a.window;delete a.refill;
+  }
   const towers=structures.filter(s=>s.structureType===STRUCTURE_TOWER).filter(s=>s.owner?.username===c.owner);
   const active=team.some(b=>b.room.name===c.room);
   let refill=false;
@@ -95,19 +101,22 @@ function update(c,memory,team){
     memory.intel[c.room]?.hostiles?.some(p=>p.attack||p.ranged||p.heal)||team.some(b=>b.hits<b.hitsMax*0.4))
     return retreat('SIEGE_DEFENSE_CHANGED');
   if(active&&refill){a.refill=Game.time;return retreat('TOWER_RESUPPLIED');}
-  const objective=towers.find(t=>t.store.energy>=10)||spawn;
-  const choice=opening(c,objective,structures,memory);
+  const options=[...towers.filter(t=>t.store.energy>=10),spawn].map(objective=>({objective,choice:opening(c,objective,structures,memory)}))
+    .filter(o=>o.choice).sort((x,y)=>Number(x.objective===spawn)-Number(y.objective===spawn)||
+      (x.choice?.total||0)-(y.choice?.total||0)||x.objective.id.localeCompare(y.objective.id));
+  const plan=options[0],choice=plan?.choice;
   if(!choice){
-    if(c.phase==='survey'){c.reason='NO_SURVIVABLE_OPENING';return true;}
+    if(c.phase==='survey'){delete c.assault;return false;}
     return retreat('BREACH_UNSUSTAINABLE');
   }
+  const objective=plan.objective;
   const home=Game.rooms[c.home],record=memory.colonies[c.home];
   if(c.phase==='survey'){
     const spawns=Object.values(Game.spawns).filter(s=>s.room.name===c.home).length;
     const load=Object.values(Game.creeps).filter(b=>b.memory.home===c.home).reduce((sum,b)=>sum+b.body.length*3,0);
     if(load+90>spawns*1200||!home?.storage||!record.budget||home.storage.store.energy<record.budget.reserveFloor+cost||
-      home.energyCapacityAvailable<1200||home.find(FIND_HOSTILE_CREEPS).length){c.reason='SIEGE_SPONSOR_CAPACITY';return true;}
-    c.phase='assembly';c.minimum=3;c.budget=cost;c.started=Game.time;c.progress=Game.time;record.campaignReserve=cost;
+      home.energyCapacityAvailable<1200||home.find(FIND_HOSTILE_CREEPS).length){delete c.assault;return false;}
+    c.phase='assembly';c.reason='FUNDED_SIEGE';c.minimum=3;c.budget=cost;c.started=Game.time;c.progress=Game.time;record.campaignReserve=cost;
   }
   if(!home?.storage||!record.budget||home.storage.store.energy<record.budget.reserveFloor-(record.campaignReserve||0)+c.budget-c.spent||Game.time-c.started>700||home?.find(FIND_HOSTILE_CREEPS).length)return retreat('SIEGE_SPONSOR_OR_TIME_LIMIT');
   c.objective=objective.id;a.target=choice.target.id;a.opening=choice.target.id!==objective.id?choice.target.id:undefined;
