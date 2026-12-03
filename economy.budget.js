@@ -34,7 +34,7 @@ function update(colony,record){
   const storage=colony.room.storage,level=colony.controller.level;
   if(!storage || !storage.my || level<config.defenseMinimumLevel)return;
   const stored=storage.store.getUsedCapacity(RESOURCE_ENERGY),old=record.budget;
-  const reserveFloor=Math.max(config.reserveFloor,colony.room.energyCapacityAvailable*10,config.defenseReserveFloor[level]||0)+(record.claimReserve||0);
+  const reserveFloor=Math.max(config.reserveFloor,colony.room.energyCapacityAvailable*10,config.defenseReserveFloor[level]||0)+(record.claimReserve||0)+(record.campaignReserve||0);
   const fortificationHits=policy.target(level,record);
   const barriers=colony.structures.filter(s=>(s.structureType===STRUCTURE_WALL || s.structureType===STRUCTURE_RAMPART && s.my) && policy.goal(colony,record,s)>0);
   const planned=policy.plan(record)?.tiles || [];

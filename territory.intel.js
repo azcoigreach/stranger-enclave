@@ -43,6 +43,7 @@ function observe(room, memory) {
   if(controller && !controller.my && (!info.claimSurvey || Game.time-info.claimSurvey.tick>=500) &&
     require('core.runtime').optionalWorkAllowed())
     info.claimSurvey={tick:Game.time,site:require('expansion.ranking').survey(room,info)};
+  require('operations.campaign').observe(room,info);
 
 }
 /** @param {IntelRecord | undefined} intel @param {string} username @param {boolean} fresh */
