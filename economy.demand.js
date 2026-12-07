@@ -10,6 +10,18 @@ function specialized(colony) {
     colony.workers.some(c => c.memory.role === 'miner' || c.memory.role === 'hauler');
 }
 
+/** @param {Creep} creep */
+function canCarry(creep) {
+  return !creep.spawning && !creep.memory.evacuation &&
+    creep.getActiveBodyparts(CARRY) > 0 && creep.getActiveBodyparts(MOVE) > 0;
+}
+
+/** @param {ColonySnapshot} colony */
+function sourceHaulers(colony) {
+  return colony.workers.filter(c => c.memory.role === 'hauler' && canCarry(c) &&
+    colony.sources.some(source => source.id === c.memory.sourceId));
+}
+
 /** @param {Creep} creep @param {BodyPartConstant} type */
 function parts(creep, type) { return creep.getActiveBodyparts(type); }
 
@@ -62,4 +74,4 @@ function plan(colony, record) {
   return { specialized: true, sources, workerWork, income };
 }
 
-module.exports = { specialized, parts, plan };
+module.exports = { specialized, parts, plan, canCarry, sourceHaulers };

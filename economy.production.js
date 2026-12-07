@@ -33,7 +33,8 @@ function request(colony, plan) {
     }
   }
   const storage = colony.room.storage;
-  if (storage && storage.my && storage.store.getUsedCapacity(RESOURCE_ENERGY) > 0 &&
+  if (storage && storage.my && storage.isActive?.() !== false &&
+    (storage.store.getUsedCapacity(RESOURCE_ENERGY) > 0 || demand.sourceHaulers(colony).length > 0) &&
     !colony.workers.some(c => c.memory.role === 'distributor' && viable(c, 25))) {
     const pairs = Math.min(6, Math.floor(capacity / (BODYPART_COST[CARRY] + BODYPART_COST[MOVE])));
     /** @type {BodyPartConstant[]} */

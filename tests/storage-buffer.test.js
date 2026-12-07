@@ -120,3 +120,119 @@ test('a distributor keeps spare cargo ready between worker refills instead of re
   run();assert.ok(!hauler.calls.some(c=>c.action==='transfer'));assert.equal(hauler.memory.task,'DISTRIBUTOR_WAIT_DEMAND');
   worker.store.energy=40;hauler.calls=[];run();assert.equal(hauler.calls[0].target,worker);assert.equal(hauler.calls[0].amount,50);
 });
+
+function storageCrew() {
+  const w = setup();
+  const {h, home, hauler, worker} = w;
+  worker.store.energy = 0;
+  const distributor = h.addWorker(home.room, 'distributor', 0);
+  distributor.memory.role = 'distributor';
+  const other = h.addWorker(home.room, 'small-hauler', 50);
+  other.memory.role = 'hauler';
+  other.memory.sourceId = hauler.memory.sourceId;
+  hauler.body = ['carry','carry','move','move'].map(type => ({type,hits:100}));
+  hauler.store = store(100,100);
+  return {...w, distributor, other};
+}
+
+test('one source hauler banks a load through competing demand and the distributor refills the spawn from it', () => {
+  const {h, home, hauler, other, distributor, storage, worker, run} = storageCrew();
+  home.spawn.store.energy = 250;
+  home.room.energyAvailable = 250;
+  const jobs = new Map();
+  run(hauler, jobs);
+  assert.equal(hauler.calls[0].target.id, storage.id);
+  assert.equal(hauler.calls[0].amount, 100);
+  storage.store.energy += hauler.calls[0].amount;
+  hauler.store.energy = 0;
+  h.Game.time++;
+  h.reset();
+  run(distributor);
+  assert.equal(distributor.calls[0].action, 'withdraw');
+  assert.equal(distributor.calls[0].target.id, storage.id);
+  distributor.store.energy = distributor.calls[0].amount;
+  storage.store.energy -= distributor.store.energy;
+  h.Game.time++;
+  distributor.calls = [];
+  const next = new Map();
+  run(distributor, next);
+  assert.equal(distributor.calls[0].target.id, home.spawn.id);
+  run(other, next);
+  assert.equal(other.calls[0].target.id, worker.id);
+});
+
+test('a storage hauler waits at its source during a production gap without recycling banked energy', () => {
+  const {hauler, storage, run} = storageCrew();
+  hauler.store.energy = 0;
+  storage.store.energy = 500;
+  run();
+  assert.equal(hauler.memory.task, 'WAIT_MINER_OUTPUT');
+  assert.ok(!hauler.calls.some(c => c.action === 'withdraw'));
+});
+
+test('the surviving source hauler takes over storage supply after a global reset', () => {
+  const {h, hauler, other, storage, run} = storageCrew();
+  delete h.Game.creeps[hauler.name];
+  h.reset();
+  run(other);
+  assert.equal(other.calls[0].target.id, storage.id);
+});
+
+test('direct service resumes if the distributor cannot deliver or the room needs emergency energy', () => {
+  for (const condition of ['spawning', 'lost move', 'evacuating', 'empty spawn', 'urgent controller', 'low tower', 'hostiles', 'full storage', 'inactive storage']) {
+    const {home, h, distributor, storage, hauler, worker, run} = storageCrew();
+    let expected = worker;
+    if (condition === 'spawning') distributor.spawning = true;
+    if (condition === 'lost move') distributor.body.find(p => p.type === 'move').hits = 0;
+    if (condition === 'evacuating') distributor.memory.evacuation = {room:home.room.name};
+    if (condition === 'empty spawn') {
+      home.room.energyAvailable = home.spawn.store.energy = 0;
+      expected = home.spawn;
+    }
+    if (condition === 'urgent controller') home.controller.ticksToDowngrade = 10;
+    if (condition === 'low tower') {
+      expected = {id:'tower', my:true, structureType:'tower', store:store(200,1000), pos:position(20,22,home.room.name)};
+      home.objects[h.constants.FIND_STRUCTURES].push(expected);
+    }
+    if (condition === 'inactive storage') storage.isActive = () => false;
+    if (condition === 'hostiles') home.objects[h.constants.FIND_HOSTILE_CREEPS] = [{id:'enemy'}];
+    if (condition === 'full storage') storage.store.energy = 1000000;
+    run();
+    assert.equal(hauler.calls[0].target.id, expected.id, condition);
+  }
+});
+
+test('distributor reports empty storage when it has nothing to withdraw', () => {
+  const {distributor, run} = storageCrew();
+  run(distributor);
+  assert.equal(distributor.memory.task, 'DISTRIBUTOR_WAIT_ENERGY');
+});
+
+test('an empty storage can request a distributor while a local source carrier is working', () => {
+  const {h, home} = setup();
+  const request=h.load('economy.production').request(h.load('colony.snapshot').create(home.room), {sources:[],workerWork:0});
+  assert.equal(request?.role,'distributor');
+});
+
+test('the hauler on a staffed source supplies storage ahead of a larger carrier on an idle source', () => {
+  const {h, home, hauler, other, storage, worker, run} = storageCrew();
+  const miner = h.addWorker(home.room, 'miner', 0);
+  miner.memory.role = 'miner';
+  other.memory.sourceId = miner.memory.sourceId = home.objects[h.constants.FIND_SOURCES][1].id;
+  run(hauler);
+  assert.equal(hauler.calls[0].target.id, worker.id);
+  run(other);
+  assert.equal(other.calls[0].target.id, storage.id);
+});
+
+test('a storage delivery is capped by space left after other incoming reservations', () => {
+  const {storage, hauler, worker, run} = storageCrew();
+  storage.store.energy = 999950;
+  const jobs = new Map([[storage.id, 40]]);
+  run(hauler, jobs);
+  assert.equal(hauler.calls[0].target.id, storage.id);
+  assert.equal(hauler.calls[0].amount, 10);
+  hauler.calls = [];
+  run(hauler, jobs);
+  assert.equal(hauler.calls[0].target.id, worker.id);
+});
