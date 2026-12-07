@@ -1,4 +1,5 @@
 'use strict';
+const construction = require('economy.construction');
 const layout = require('planning.layout');
 const perimeter = require('planning.perimeter');
 const links = require('planning.links');
@@ -68,7 +69,7 @@ function run(colony, record, allowed) {
   if (layout.rebuild(colony, record, allowed)) return;
   if (!colony.spawns.length) { record.planning = 'NO_ANCHOR_SPAWN'; return; }
   const existing = [...colony.structures, ...colony.sites];
-  const type = [STRUCTURE_TOWER, STRUCTURE_STORAGE, STRUCTURE_EXTENSION].find(t =>
+  const type = construction.structureOrder(colony).find(t => t !== STRUCTURE_SPAWN &&
     existing.filter(s => s.structureType === t).length < (CONTROLLER_STRUCTURES[t][colony.controller.level] || 0));
   if (!type) {
     if(links.run(colony,record,preservesAccess,allowed)) return;
