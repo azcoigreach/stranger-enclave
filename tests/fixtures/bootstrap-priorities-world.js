@@ -1,4 +1,28 @@
 'use strict';
+// Attribute resolved transfers, including actors that expired after issuing the intent.
+function countTransfers(room) {
+  const ledger = Memory.storageTest || (Memory.storageTest = {
+    deposits:0, withdrawals:0, distributorToSpawn:0, distributorToExtensions:0, fullNetworkTicks:0, roles:{},
+  });
+  if (room.energyAvailable === room.energyCapacityAvailable) ledger.fullNetworkTicks++;
+  const bank = room.storage.id;
+  for (const e of room.getEventLog()) {
+    if (e.event !== EVENT_TRANSFER || e.data.resourceType !== RESOURCE_ENERGY) continue;
+    const target = e.data.targetId, amount = e.data.amount;
+    if (target === bank && ledger.roles[e.objectId] === 'hauler') ledger.deposits += amount;
+    if (e.objectId === bank && ledger.roles[target] === 'distributor') ledger.withdrawals += amount;
+    if (ledger.roles[e.objectId] === 'distributor') {
+      const type = Game.getObjectById(target)?.structureType;
+      if (type === STRUCTURE_SPAWN) ledger.distributorToSpawn += amount;
+      if (type === STRUCTURE_EXTENSION) ledger.distributorToExtensions += amount;
+    }
+  }
+  ledger.roles = Object.fromEntries(room.find(FIND_MY_CREEPS).map(c => [c.id, c.memory.role]));
+  return {stored:room.storage.store.energy, deposits:ledger.deposits, withdrawals:ledger.withdrawals,
+    distributorToSpawn:ledger.distributorToSpawn, distributorToExtensions:ledger.distributorToExtensions,
+    fullNetworkTicks:ledger.fullNetworkTicks};
+}
+
 module.exports.loop = function () {
   const room = Object.values(Game.rooms).find(r => r.controller && r.controller.my);
   if (!Memory.seeded) {
@@ -10,6 +34,7 @@ module.exports.loop = function () {
     Memory.seeded = true;
   }
   require('bot').loop();
+  const storageFlow = 'SCENARIO_VARIANT' === 'storage-hauler' ? countTransfers(room) : undefined;
   if (Game.time % 25 !== 0) return;
   const owned = room.find(FIND_MY_STRUCTURES);
   const towers = owned.filter(s => s.structureType === STRUCTURE_TOWER);
@@ -18,5 +43,5 @@ module.exports.loop = function () {
     storage:!!room.storage, towers:towers.map(s => s.store.energy),
     sites:room.find(FIND_MY_CONSTRUCTION_SITES).map(s => [s.structureType, s.progress]),
     dropped:room.find(FIND_DROPPED_RESOURCES).reduce((n, r) => n + r.amount, 0),
-    alerts:Memory.enclave.alerts}));
+    storageFlow, alerts:Memory.enclave.alerts}));
 };

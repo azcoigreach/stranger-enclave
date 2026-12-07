@@ -4,6 +4,10 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.1]
+
+- One source hauler supplies storage for the distributor during normal operation. Urgent spawn, tower and controller needs take precedence ([#58](https://github.com/azcoigreach/stranger-enclave/issues/58)).
+
 - Fed colonies concentrate builders and deliveries on essential sites while protecting controller upkeep. At RCL 4, the tower and 800 spawn capacity precede storage, followed by the remaining extensions ([#55](https://github.com/azcoigreach/stranger-enclave/issues/55)).
 
 ## [0.2.0]
