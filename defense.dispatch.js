@@ -17,7 +17,7 @@ function update(colonies,memory){
   for(const name of [...wanted].sort()){
     if(!territory.contains(name,memory.block))continue;
     const info=memory.intel[name],old=state.rooms[name];
-    if(info?.lastSeen===Game.time&&info.hostiles?.length){
+    if(info?.lastSeen===Game.time&&info.hostiles?.some(threat.armedProfile)){
       if(!old||old.mode==='clear')state.rooms[name]={since:Game.time,lastThreat:Game.time,mode:'evacuate',reason:'ASSESSING',
         assigned:[],roster:[],spawned:0,spent:0,losses:0,clearance:'25_CONSECUTIVE_SAFE_OBSERVATIONS',fallbacks:[]};
       const s=state.rooms[name];s.lastThreat=Game.time;delete s.clearSince;delete s.lastClear;
@@ -32,6 +32,8 @@ function update(colonies,memory){
   });
   for(const name of rooms){
     const s=state.rooms[name],info=memory.intel[name],profiles=info?.hostiles||[];
+    const owned=Game.rooms[name]?.controller?.my;
+    const waiting=owned?'hold':'escort', waitingReason=owned?'HOLD_UNTIL_COVERED':'WITHDRAW_UNTIL_COVERED';
     s.age=Game.time-s.lastThreat;s.assigned=[];s.fallbacks=[];delete s.request;delete s.eta;delete s.contactIn;
     for(const entry of s.roster){
       if(entry.lost)continue;
@@ -40,18 +42,21 @@ function update(colonies,memory){
     }
     if(s.mode==='clear')continue;
     const username=colonies[0]?.controller.owner?.username||Object.values(Game.creeps).find(c=>c.owner)?.owner.username||'';
-    if(info?.lastSeen===Game.time&&!profiles.length&&!info.npc&&(!info.owner||info.owner===username)&&
+    if(info?.lastSeen===Game.time&&!profiles.some(threat.armedProfile)&&!info.npc&&(!info.owner||info.owner===username)&&
       (!info.reservation||info.reservation===username||(info.reservationUntil||0)<=Game.time)){
       if(s.lastClear!==Game.time-1)s.clearSince=Game.time;
       s.lastClear=Game.time;
       if(Game.time-(s.clearSince??Game.time)>=CLEAR_TICKS){s.mode='clear';s.reason='FRESH_SAFE_ROUTE';info.unsafeUntil=0;continue;}
-      s.mode='escort';s.reason='VERIFYING_CLEARANCE';continue;
+      // Fighters already on scene can finish an engagement without restarting the clearance clock.
+      if(profiles.length)s.assigned=Object.values(Game.creeps).filter(c=>c.memory.role==='defender' &&
+        c.memory.defenseRoom===name && c.room.name===name && !c.spawning).map(c=>c.name).sort();
+      s.mode=waiting;s.reason='VERIFYING_CLEARANCE';continue;
     }
     delete s.clearSince;delete s.lastClear;
     if(!info||info.lastSeen!==Game.time){s.mode='evacuate';s.reason='AWAIT_FRESH_VISION';continue;}
     const colony=colonies.find(c=>c.room.name===name);
     if(colony&&threat.towersHold(colony,profiles)){s.mode='tower';s.reason='TOWERS_SUFFICIENT';continue;}
-    s.mode='evacuate';s.reason='NO_AFFORDABLE_COUNTER';
+    s.mode=owned?'hold':'evacuate';s.reason='NO_AFFORDABLE_COUNTER';
     if(info.npc||profiles.some(p=>p.kind==='keeper')){s.reason='UNSUPPORTED_NPC';continue;}
     if(info.owner&&info.owner!==username){s.reason='FOREIGN_OWNERSHIP';continue;}
     const hostiles=Game.rooms[name]?.find(FIND_HOSTILE_CREEPS)||[];
@@ -72,14 +77,14 @@ function update(colonies,memory){
       .sort((a,b)=>a.travel-b.travel||a.c.name.localeCompare(b.c.name))[0];
     if(reuse){
       reuse.c.memory.defenseRoom=name;s.assigned=[reuse.c.name];busy.add(reuse.c.name);s.eta=reuse.travel;
-      s.mode=reuse.travel<=s.contactIn?'intercept':'escort';s.reason=reuse.travel<=s.contactIn?'EXISTING_COVER':'WITHDRAW_UNTIL_COVERED';continue;
+      s.mode=reuse.travel<=s.contactIn?'intercept':waiting;s.reason=reuse.travel<=s.contactIn?'EXISTING_COVER':waitingReason;continue;
     }
     const pending=s.roster.filter(r=>!r.lost&&(Game.creeps[r.name]?.spawning||Object.values(Game.spawns).some(p=>p.spawning?.name===r.name)||!Game.creeps[r.name]&&Game.time<=r.readyAt+5));
-    if(pending.length){s.assigned=pending.map(r=>r.name);s.mode='escort';s.reason='REINFORCEMENT_SPAWNING';continue;}
+    if(pending.length){s.assigned=pending.map(r=>r.name);s.mode=waiting;s.reason='REINFORCEMENT_SPAWNING';continue;}
     if(s.spawned>=MAX_SPAWNS||Game.time-s.since>CREEP_LIFE_TIME){s.reason='INCIDENT_BUDGET_EXHAUSTED';continue;}
     for(const source of colonies.slice().sort((a,b)=>Number(b.room.name===name)-Number(a.room.name===name)||a.room.name.localeCompare(b.room.name))){
       const home=source.room.name;
-      if(home!==name&&source.hostiles.length){s.reason='HOME_DEFENSE_FIRST';continue;}
+      if(home!==name&&source.hostiles.some(threat.armed)){s.reason='HOME_DEFENSE_FIRST';continue;}
       if(busy.has(home))continue;
       const spawn=source.spawns.find(p=>!p.spawning);if(!spawn)continue;
       const path=movement.path(spawn.pos,target.pos,1,memory,username,true);if(!path)continue;
@@ -89,7 +94,7 @@ function update(colonies,memory){
       if(threat.strength(profiles).ttl<=eta+50){s.reason='TOO_LATE_TO_REINFORCE';continue;}
       if(s.spent+threat.cost(body)>source.room.energyCapacityAvailable*MAX_SPAWNS){s.reason='INCIDENT_BUDGET_EXHAUSTED';continue;}
       s.request={role:'defender',body,priority:2.5,reason:'ROOM_DEFENSE',targetRoom:name,defenseRoom:name,sponsor:home};
-      s.eta=eta;s.mode=eta<=s.contactIn?'intercept':'escort';s.reason=eta<=s.contactIn?'TIMELY_REINFORCEMENT':'WITHDRAW_UNTIL_COVERED';
+      s.eta=eta;s.mode=eta<=s.contactIn?'intercept':waiting;s.reason=eta<=s.contactIn?'TIMELY_REINFORCEMENT':waitingReason;
       busy.add(home);break;
     }
   }

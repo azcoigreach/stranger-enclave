@@ -6,6 +6,7 @@ const runtime = require('core.runtime');
 const config = require('core.config');
 const economics = require('economy.budget');
 const ranking = require('operations.ranking');
+const threat = require('defense.threat');
 
 /** @param {string} home @param {string} role @param {string} [target] @param {string} [sourceId] */
 function population(home,role,target,sourceId) {
@@ -55,7 +56,6 @@ function update(colony,memory,record) {
     else if (ranking.sponsor(memory,op.room)!==home) op.reason='OTHER_SPONSOR';
     else if (!adjacent || !territory.contains(op.room,memory.block)) op.reason = 'INVALID_REMOTE_BOUNDARY';
     else if (!storage || !storage.my) op.reason = 'WAIT_STORAGE';
-    else if (colony.hostiles.length) op.reason = 'HOME_THREAT';
     else if (!observation || Game.time-observation.lastSeen > 500) op.reason = 'STALE_INTEL';
     else if (observation.kind !== 'controller' || !intel.safe(observation,(colony.controller.owner && colony.controller.owner.username || ''))) op.reason = 'UNSAFE_REMOTE';
     else if (!observation.sources || !observation.sources.some(s => s.id === op.sourceId && s.slots.length)) op.reason = 'SOURCE_UNAVAILABLE';
@@ -87,7 +87,7 @@ function update(colony,memory,record) {
   const target=record.budget ? record.budget.remoteTarget : 1;
   const active=ops.filter(op=>!op.retiring);
   const budget=record.budget;
-  if(colony.hostiles.length){state.capacityReason='HOME_THREAT';return;}
+  if(colony.hostiles.some(threat.armed)){state.capacityReason='HOME_THREAT';return;}
   const blocked=active.find(op=>op.backlogSince!==undefined && Game.time-op.backlogSince>=100);
   if(blocked && budget?.pressure==='grow'){
     const existing=population(home,'remoteHauler',blocked.room,blocked.sourceId).reduce((sum,c)=>sum+c.getActiveBodyparts(CARRY),0);
@@ -111,7 +111,7 @@ function update(colony,memory,record) {
   if(ops.filter(op=>!op.retiring).length>=target) {state.capacityReason='TARGET_MET';return;}
   if(ops.length && Game.time-(state.capacityChanged||0)<config.remoteResizeInterval) return;
   if (!storage || !storage.my) {state.reason=state.capacityReason='WAIT_STORAGE';return;}
-  if (colony.hostiles.length) {state.reason=state.capacityReason='HOME_THREAT';return;}
+  if (colony.hostiles.some(threat.armed)) {state.reason=state.capacityReason='HOME_THREAT';return;}
   if (storage.store.getUsedCapacity(RESOURCE_ENERGY) < (record.budget ? record.budget.reserveFloor+2000 : 2000)) {state.reason=state.capacityReason='WAIT_STORAGE_RESERVE';return;}
   if (!runtime.optionalWorkAllowed()) {state.reason=state.capacityReason='DEFERRED_CPU';return;}
   // Bound expensive path searches; keep failed surveys visible without retrying every tick.
@@ -146,7 +146,7 @@ function update(colony,memory,record) {
  * @returns {SpawnRequest | null}
  */
 function request(colony,memory,record) {
-  if (!runtime.optionalWorkAllowed() || colony.hostiles.length || colony.controller.level < 2) return null;
+  if (!runtime.optionalWorkAllowed() || colony.hostiles.some(threat.armed) || colony.controller.level < 2) return null;
   if (colony.structures.some(s => s.structureType === STRUCTURE_TOWER && s.my && s.store.getFreeCapacity(RESOURCE_ENERGY) > 0)) return null;
   if (colony.controller.ticksToDowngrade < 5000) return null;
   const missingBuildings = record.layout ? record.layout.buildings.filter(b => !colony.structures.some(s =>

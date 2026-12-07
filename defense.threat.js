@@ -24,6 +24,12 @@ function profile(creep) {
     x:creep.pos.x,y:creep.pos.y,parts,boosts,attack,ranged,heal,dismantle,move,weight,reduction,effectiveHits,
     maxHits:creep.hitsMax??creep.body.length*100,hits:creep.hits??creep.body.reduce((n,p)=>n+p.hits,0),ttl:creep.ticksToLive??CREEP_LIFE_TIME,fatigue:creep.fatigue||0};
 }
+/** @param {Creep} creep */
+function armed(creep) {
+  return creep.body.some(p => p.hits > 0 && (p.type === ATTACK || p.type === RANGED_ATTACK));
+}
+/** @param {CombatProfile | undefined} profile */
+function armedProfile(profile) { return Boolean(profile && (profile.attack > 0 || profile.ranged > 0)); }
 /** @param {CombatProfile[]} profiles */
 function strength(profiles){
   const sum=(/** @type {keyof CombatProfile} */ key)=>profiles.reduce((s,p)=>s+Number(p[key]),0);
@@ -73,4 +79,4 @@ function bodyFor(energy,profiles,travel){
 }
 /** @param {BodyPartConstant[]} body */
 function cost(body){return body.reduce((sum,p)=>sum+BODYPART_COST[p],0);}
-module.exports={profile,strength,targets,towersHold,holds,bodyFor,cost};
+module.exports={armed,armedProfile,profile,strength,targets,towersHold,holds,bodyFor,cost};

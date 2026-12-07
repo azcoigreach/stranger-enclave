@@ -9,6 +9,7 @@ function world(){
   h.Game.map.describeExits=name=>name===home.room.name?{3:remote.room.name}:{7:home.room.name};
   h.Game.map.findRoute=(from,to,opts)=>opts.routeCallback(to)<Infinity?[{room:to,exit:to===home.room.name?7:3}]:-2;
   const path=()=>{h.context.PathFinder.search=(origin,goal,opts)=>{
+    if(Array.isArray(goal))goal=goal[0];
     if(opts.roomCallback(goal.pos.roomName)===false)return {incomplete:true,path:[],cost:0};
     return {incomplete:false,path:[position(goal.pos.x,goal.pos.y,goal.pos.roomName)],cost:20};
   };};path();
