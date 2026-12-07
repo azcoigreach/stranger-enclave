@@ -4,9 +4,9 @@ An autonomous Screeps bot for terrain-adaptive colonies, coordinated defense, an
 
 ## Status
 
-The v0.1.0 release candidate includes bootstrap, dedicated mining/hauling, scouting and adjacent remotes, storage/controller links, defensive planning and reserve-aware engineering. The localhost colony has reached RCL 5. Full player-raid defense, claiming, industry operation and complete sector control remain future work; plans are not milestone completion evidence.
+Version 0.2.0 adds funded expansion, guarded Source Keeper outposts, mobile defense, and player campaigns with siege, salvage and controller pressure. Industry operation and complete sector control remain future milestones.
 
-The bot discovers its starting 9×9 sector from the initial owned spawn and persists that boundary. Runtime modules contain no deployment room/account/shard configuration. `version.js` defines the software version and the Screeps console prints it once after each runtime/global restart. See [CHANGELOG.md](CHANGELOG.md), [release notes](docs/releases/0.1.0.md), and [GitHub Issues](https://github.com/azcoigreach/stranger-enclave/issues) for scope and progress.
+The bot discovers its starting 9×9 sector from the initial owned spawn and persists that boundary. Runtime modules contain no deployment room/account/shard configuration. `version.js` defines the software version and the Screeps console prints it once after each runtime/global restart. See [CHANGELOG.md](CHANGELOG.md), [release notes](docs/releases/0.2.0.md), and [GitHub Issues](https://github.com/azcoigreach/stranger-enclave/issues) for scope and progress.
 
 Read the [implementation plan](docs/IMPLEMENTATION_PLAN.md) for architecture, milestones, and acceptance criteria.
 
