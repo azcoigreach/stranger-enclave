@@ -30,3 +30,31 @@ test('release metadata matches the runtime version and rejects mismatches in eve
  }
  for(const invalid of ['v0.1.0','01.1.0','0.1','0.1.0\n',2,null])assert.throws(()=>validateVersions(invalid,make(),make()),/stable MAJOR/);
 });
+
+const {stamp,checkBuild}=require('../tools/pr-version');
+test('PR build must match GitHub and advance the target series numerically',()=>{
+  checkBuild('0.2.100',100,'0.2.99');
+  checkBuild('1.0.80',80,'0.9.99');
+  assert.throws(()=>checkBuild('0.2.3',100,'0.2.2'),/Expected build/);
+  assert.throws(()=>checkBuild('0.2.80',80,'0.2.100'),/advance/);
+  assert.throws(()=>checkBuild('0.1.110',110,'0.2.100'),/advance/);
+});
+test('stamping synchronizes metadata and retains history and authored notes on rerun',t=>{
+  const fs=require('node:fs'), path=require('node:path');
+  const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'pr-version-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.mkdirSync(path.join(root,'docs/releases'),{recursive:true});
+  for(const file of ['version.js','package.json','package-lock.json'])fs.copyFileSync(path.join(__dirname,'..',file),path.join(root,file));
+  const file=name=>path.join(root,name);
+  fs.writeFileSync(file('CHANGELOG.md'),'## [Unreleased]\n\n- Feature\n\n## [0.1.0]\n\n- History\n');
+  const pr={number:123,title:'Test',url:'https://example.com/pull/123'};
+  assert.equal(stamp(root,pr,'1.2'),'1.2.123');
+  assert.equal(require('../tools/check-version').check(root),'1.2.123');
+  const changelog=fs.readFileSync(file('CHANGELOG.md'),'utf8');
+  assert.match(changelog,/## \[1\.2\.123\]\n\n- Feature/);
+  assert.match(changelog,/- History/);
+  fs.appendFileSync(file('docs/releases/1.2.123.md'),'Reviewed.\n');
+  stamp(root,pr);
+  assert.equal(fs.readFileSync(file('CHANGELOG.md'),'utf8'),changelog);
+  assert.match(fs.readFileSync(file('docs/releases/1.2.123.md'),'utf8'),/Reviewed/);
+});

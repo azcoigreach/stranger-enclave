@@ -1,10 +1,16 @@
 # Changelog
 
-Changes are tracked by GitHub issue and summarized here for each release. Versions use MAJOR.MINOR.PATCH; the runtime source of truth is `version.js`. A version is released only when its tag and GitHub Release are published.
+Changes are tracked by GitHub issue and summarized here for each release. Versions use MAJOR.MINOR.PR; the runtime source of truth is `version.js`. A version is released only when its tag and GitHub Release are published.
 
 ## [Unreleased]
 
+## [0.2.70]
+
+- Every pull request now uses its GitHub PR number as its version build.
+
 - Source haulers weigh collectible energy against pickup distance and can collect loose energy within reach while gathering. This keeps a trickle from monopolizing a carrier beside a stockpile (#67).
+
+[PR #70](https://github.com/azcoigreach/stranger-enclave/pull/70)
 
 ## [0.2.3]
 

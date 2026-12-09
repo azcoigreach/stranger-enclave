@@ -12,3 +12,5 @@
 
 - Track new problems and planned work in GitHub Issues, link the issue in commits/PRs, and keep acceptance/progress evidence current. Update `CHANGELOG.md` with user-visible changes.
 - `version.js` is the runtime release version. Keep it consistent with `package.json`, both root entries in `package-lock.json`, changelog and release notes. Do not confuse software versions with Memory/planner schema versions. Published `v<version>` tags are immutable.
+
+- Use `MAJOR.MINOR.PR` for every PR, including docs, promotions, and back-merges. From a clean topic worktree use `npm run pr:open -- --title ... --body-file ...` to open, stamp and push. For an already-open PR use `npm run pr:stamp` and commit its metadata before pushing. See `docs/RELEASING.md` for merge order and explicit major/minor changes.
