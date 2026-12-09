@@ -64,7 +64,7 @@ test('link transfer respects cooldown, receiver capacity, and survives serialize
  hub.cooldown=0;receiver.store.energy=800;h.load('economy.links').run(colony(),record);assert.equal(hub.calls.length,0);
  h.reset();receiver.store.energy=0;h.load('economy.links').run(colony(),h.Memory.enclave.colonies[room.name]);assert.equal(hub.calls[0].amount,800);
 });
-test('distributor supplies hub after spawn and tower demand; adjacent workers withdraw receiver energy once',()=>{
+test('distributor supplies hub after spawn demand; adjacent workers withdraw receiver energy once',()=>{
  const {h,colony,record,link,room,spawn,memory,at}=world(),hub=link('hub',24,23),receiver=link('receiver',11,10,80);
  record.links={hub:{x:24,y:23},controller:{x:11,y:10},status:'BUILT'};
  const distributor=h.addWorker(room,'distributor',50);distributor.memory.role='distributor';
@@ -191,13 +191,13 @@ test('source haulers still refill the spawn while distributors share link delive
  run(carrier);assert.equal(carrier.calls[0].target,w.spawn);
 });
 
-test('below reserve, a spare controller link cannot trigger a withdrawal or absorb a source load',()=>{
+test('below reserve only the distributor withdraws for the controller link',()=>{
  const w=world(),hub=w.link('hub',24,23);
  w.link('receiver',11,10);w.bank.store.energy=3000;
  w.record.budget={reserveFloor:50000};
  const d=w.h.addWorker(w.room,'distributor');d.memory.role='distributor';
  const run=c=>w.h.load('economy.hauler').run(c,w.colony(),w.memory.block,new Map());
- run(d);assert.ok(!d.calls.some(call=>call.action==='withdraw'));
+ run(d);assert.ok(d.calls.some(call=>call.action==='withdraw' && call.target===w.bank));
  const haul=w.h.addWorker(w.room,'source-hauler',50);
  Object.assign(haul.memory,{role:'hauler',sourceId:w.colony().sources[0].id});
  run(haul);assert.equal(haul.calls[0].target,w.bank);
@@ -212,4 +212,30 @@ test('reserve recovery reduces replacement WORK and retains essential constructi
  assert.ok(plan().workerWork>4);
  w.objects[w.h.constants.FIND_MY_CONSTRUCTION_SITES].pop();w.bank.store.energy=51000;
  assert.ok(plan().workerWork>4);
+});
+
+test('below reserve the distributor uses the storage hub and ignores hungry workers on both sides of reset',()=>{
+  const w=world(), hub=w.link('hub',24,23), receiver=w.link('receiver',11,10);
+  w.bank.store.energy=7000;w.record.budget={reserveFloor:50000};
+  const worker=w.h.addWorker(w.room,'upgrader');worker.pos=w.at(11,11);
+  const d=w.h.addWorker(w.room,'distributor',50);d.memory.role='distributor';
+  const run=()=>w.h.load('economy.hauler').run(d,w.colony(),w.h.Memory.enclave.block,new Map());
+  run();assert.equal(d.calls[0].target,hub);
+  hub.store.energy=800;receiver.store.energy=0;d.calls=[];w.h.reset();run();
+  assert.equal(d.memory.task,'DISTRIBUTOR_WAIT_DEMAND');
+  assert.ok(!d.calls.some(c=>c.action==='transfer'));
+  d.store.energy=0;d.calls=[];run();assert.ok(!d.calls.some(c=>c.action==='withdraw'));
+});
+
+test('during reserve recovery only funded workers consume the controller link until a downgrade emergency',()=>{
+  const w=world();w.link('hub',24,23);const receiver=w.link('receiver',11,10,800);
+  w.bank.store.energy=7000;w.record.budget={reserveFloor:50000};
+  for(const role of ['miner','hauler'])w.h.addWorker(w.room,role).memory.role=role;
+  const first=w.h.addWorker(w.room,'a'),extra=w.h.addWorker(w.room,'b');
+  first.pos=w.at(11,11);extra.pos=w.at(12,10);
+  w.h.load('economy.stations').forWorker=()=>null;
+  const run=c=>w.h.load('economy.worker').run(c,w.colony(),w.memory.block,new Map());
+  run(first);assert.equal(first.calls[0].target,receiver);
+  run(extra);assert.ok(!extra.calls.some(c=>c.action==='withdraw'));
+  w.controller.ticksToDowngrade=10;extra.calls=[];run(extra);assert.equal(extra.calls[0].target,receiver);
 });
