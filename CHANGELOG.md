@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.76]
+
 - From RCL 5, engineers strengthen the weakest planned defenses while the colony saves for expansion. Towers handling fragile ramparts free the engineer to repair other planned barriers (#75).
+
+[PR #76](https://github.com/azcoigreach/stranger-enclave/pull/76)
 
 ## [0.2.74]
 
