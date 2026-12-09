@@ -75,7 +75,7 @@ interface BotMemory {
 interface Memory { enclave?: BotMemory }
 interface CreepMemory { missionId?:string;
   defenseRoom?:string;
-  evacuation?:{room:string;incident:string;fallback?:string};
+  evacuation?:{room:string;incident:string;fallback?:string;rallied?:boolean};
     feedingLink?: boolean;
     parkingSpot?: {x:number;y:number;roomName:string};
     moveGoal?: {x:number;y:number;roomName:string;range:number;tick:number};
@@ -151,7 +151,7 @@ interface CombatProfile {
  attack:number;ranged:number;heal:number;dismantle:number;move:number;weight:number;reduction:number;effectiveHits:number;maxHits:number;hits:number;ttl:number;fatigue:number;
 }
 interface DefenseIncident {
- since:number;lastThreat:number;mode:'clear'|'evacuate'|'escort'|'intercept'|'tower';reason:string;
+ since:number;lastThreat:number;mode:'clear'|'hold'|'evacuate'|'escort'|'intercept'|'tower';reason:string;
  assigned:string[];roster:Array<{name:string;readyAt:number;lost?:boolean}>;spawned:number;spent:number;losses:number;
  clearance:string;clearSince?:number;lastClear?:number;age?:number;eta?:number;contactIn?:number;request?:SpawnRequest;fallbacks:string[];
 }

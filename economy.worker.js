@@ -85,7 +85,7 @@ function run(creep, colony, block, deliveries) {
   const {workers: generalists, builders, focused, order} = construction.assignment(colony);
   const developed = demand.specialized(colony);
   const fed = colony.workers.some(c => !c.spawning && c.memory.role === 'miner') &&
-    colony.workers.some(c => !c.spawning && c.memory.role === 'hauler');
+    colony.workers.some(c => !c.spawning && c.memory.role === 'hauler' && (!colony.hostiles.length || demand.canCarry(c)));
   if (creep.store.getUsedCapacity(RESOURCE_ENERGY) === 0) creep.memory.working = false;
   else if (creep.store.getFreeCapacity(RESOURCE_ENERGY) === 0) creep.memory.working = true;
   if (fed && creep.store.getUsedCapacity(RESOURCE_ENERGY) > 0) creep.memory.working = true;
@@ -134,6 +134,16 @@ function run(creep, colony, block, deliveries) {
     const site = builder ? buildSite() : null;
     if (site) return perform(creep, site, 3, 'BUILD', () => creep.build(site), block);
     return perform(creep, controller, 3, 'UPGRADE', () => creep.upgradeController(controller), block);
+  }
+  if(colony.hostiles.length){
+    const target=hauler.defenseSupplies(colony,deliveries).find(s=>reachable(creep,[s],1));
+    if(target){
+      const incoming=deliveries.get(target.id)||0;
+      const amount=Math.min(creep.store.getUsedCapacity(RESOURCE_ENERGY),target.store.getFreeCapacity(RESOURCE_ENERGY)-incoming);
+      deliveries.set(target.id,incoming+amount);
+      return perform(creep,target,1,target.structureType===STRUCTURE_TOWER?'REFILL_TOWER':'REFILL',
+        ()=>creep.transfer(target,RESOURCE_ENERGY,amount),block);
+    }
   }
   // Once a colony can support dedicated mining, reserve one consumer for progress
   // while other workers/haulers fund replacements. Recovery still has two generalists.

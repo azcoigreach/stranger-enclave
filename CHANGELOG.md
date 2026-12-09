@@ -6,6 +6,10 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 - Developed RCL 3 colonies can start one profitable adjacent mine before storage. During reserve recovery, the colony reduces discretionary controller spending. A qualified RCL 5 colony can fund a claim and first-spawn support at 50,000 stored energy (#63, #64).
 
+## [0.2.2]
+
+- Owned colonies keep working through raids and prioritize tower and spawn energy. Armed contacts at a remote mine send the crew to interior rendezvous tiles near its home spawn. Visitors without active attack parts leave mining uninterrupted. [Issue #61](https://github.com/azcoigreach/stranger-enclave/issues/61)
+
 ## [0.2.1]
 
 - One source hauler supplies storage for the distributor during normal operation. Urgent spawn, tower and controller needs take precedence ([#58](https://github.com/azcoigreach/stranger-enclave/issues/58)).

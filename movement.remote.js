@@ -108,8 +108,8 @@ function distance(origin,target,slots){
 }
 /** Keep waiting crews off storage access and narrow work corridors. Parking is
  * disposable plain-coordinate memory; occupied or newly blocked tiles are replaced.
- * @param {Creep} creep @param {RoomPosition} anchor @param {BotMemory} memory */
-function park(creep,anchor,memory){
+ * @param {Creep} creep @param {RoomPosition} anchor @param {BotMemory} memory @param {boolean} rendezvous */
+function park(creep,anchor,memory,rendezvous=false){
   if(yielding.held(creep))return;
   const room=creep.room,terrain=room.getTerrain();
   const structures=[...room.find(FIND_STRUCTURES),...room.find(FIND_MY_CONSTRUCTION_SITES)];
@@ -119,8 +119,11 @@ function park(creep,anchor,memory){
   const peers=Object.values(Game.creeps).filter(c=>c!==creep&&c.room.name===room.name);
   const inside=memory.colonies[room.name]?.perimeter?.inside;
   const walk=(/** @type {number} */ x,/** @type {number} */ y)=>x>0&&x<49&&y>0&&y<49&&!(terrain.get(x,y)&TERRAIN_MASK_WALL)&&!blocked.has(`${x},${y}`);
+  const enemies=rendezvous ? room.find(FIND_HOSTILE_CREEPS).filter(require('defense.threat').armed) : [];
   const valid=(/** @type {{x:number,y:number,roomName:string}} */ p)=>{
     if(p.roomName!==room.name||!walk(p.x,p.y)||anchor.getRangeTo(p.x,p.y)<3||anchor.getRangeTo(p.x,p.y)>7)return false;
+    if(rendezvous && Math.min(p.x,p.y,49-p.x,49-p.y)<3)return false;
+    if(enemies.some(c=>c.pos.getRangeTo(p.x,p.y)<=(c.getActiveBodyparts(RANGED_ATTACK)>0?4:2)))return false;
     if(inside&&!inside.includes(p.y*50+p.x))return false;
     if(peers.some(c=>c.pos.x===p.x&&c.pos.y===p.y || c.memory.parkingSpot?.x===p.x&&c.memory.parkingSpot?.y===p.y&&c.memory.parkingSpot?.roomName===room.name))return false;
     if([...natural,...structures.filter(s=>(s.structureType===STRUCTURE_SPAWN||s.structureType===STRUCTURE_STORAGE||s.structureType===STRUCTURE_LINK||s.structureType===STRUCTURE_RAMPART))].some(s=>s.pos.getRangeTo(p.x,p.y)<=2))return false;
@@ -134,11 +137,29 @@ function park(creep,anchor,memory){
       const p={x,y,roomName:room.name};if(valid(p))choices.push(p);
     }
     choices.sort((a,b)=>creep.pos.getRangeTo(a.x,a.y)-creep.pos.getRangeTo(b.x,b.y)||a.x-b.x||a.y-b.y);
-    spot=choices.find(p=>{if(creep.pos.getRangeTo(p.x,p.y)===0)return true;
-      const path=creep.pos.findPathTo(p.x,p.y,{range:0,maxRooms:1,maxOps:10000,ignoreCreeps:true}),end=path[path.length-1];
-      return end&&end.x===p.x&&end.y===p.y;});
+    if(rendezvous && choices.length){
+      spot=choices.find(p=>creep.pos.getRangeTo(p.x,p.y)===0);
+      if(!spot){
+        const defense=require('defense.movement');
+        const goals=choices.map(p=>({pos:new RoomPosition(p.x,p.y,room.name),range:0}));
+        const route=defense.path(creep.pos,anchor,0,memory,defense.username(creep,memory),false,true,goals);
+        const end=route?.path[route.path.length-1];
+        spot=choices.find(p=>end && p.x===end.x && p.y===end.y);
+      }
+    }else{
+      spot=choices.find(p=>{if(creep.pos.getRangeTo(p.x,p.y)===0)return true;
+        const path=creep.pos.findPathTo(p.x,p.y,{range:0,maxRooms:1,maxOps:10000,ignoreCreeps:true}),end=path[path.length-1];
+        return end&&end.x===p.x&&end.y===p.y;});
+    }
     creep.memory.parkingSpot=spot;
   }
-  if(spot)approach(creep,new RoomPosition(spot.x,spot.y,spot.roomName),0,memory);
+  if(spot){
+    const target=new RoomPosition(spot.x,spot.y,spot.roomName);
+    if(rendezvous){
+      creep.memory.lastMove=require('defense.movement').move(creep,target,0,memory,false,true);
+      if(creep.memory.lastMove===ERR_NO_PATH)delete creep.memory.parkingSpot;
+    }
+    else approach(creep,target,0,memory);
+  }
 }
 module.exports = {route,travel,approach,distance,park};

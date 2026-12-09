@@ -71,6 +71,22 @@ function serviceLink(creep,colony){
   return creep.memory.feedingLink ? hub : undefined;
 }
 
+/** Shared combat refill order. Account for incoming loads so the next carrier can fund a defender.
+ * @param {ColonySnapshot} colony @param {Map<string,number>} reservations */
+function defenseSupplies(colony,reservations) {
+  /** @type {Array<StructureSpawn | StructureExtension | StructureTower>} */
+  const lowTowers=[], spawning=[], topOff=[];
+  for(const s of colony.structures){
+    if(s.structureType!==STRUCTURE_TOWER && s.structureType!==STRUCTURE_SPAWN && s.structureType!==STRUCTURE_EXTENSION)continue;
+    const incoming=reservations.get(s.id)||0;
+    if(!s.my || s.isActive?.()===false || s.store.getFreeCapacity(RESOURCE_ENERGY)<=incoming)continue;
+    if(s.structureType!==STRUCTURE_TOWER)spawning.push(s);
+    else if(s.store.getUsedCapacity(RESOURCE_ENERGY)+incoming<500)lowTowers.push(s);
+    else topOff.push(s);
+  }
+  return [...lowTowers,...spawning,...topOff];
+}
+
 /** @param {ColonySnapshot} colony @param {Creep} creep @param {Map<string,number>} reservations
  * @param {ReturnType<typeof construction.assignment>} plan
  * @returns {Array<StructureSpawn | StructureExtension | StructureTower | StructureLink | Creep>}
@@ -78,12 +94,15 @@ function serviceLink(creep,colony){
 function recipients(colony,creep,reservations,plan) {
   /** @type {Array<StructureSpawn | StructureExtension | StructureTower | StructureLink | Creep>} */
   const targets = [];
+  if(colony.hostiles.length)targets.push(...defenseSupplies(colony,reservations));
   const service=serviceLink(creep,colony);if(service)targets.push(service);
-  for (const structure of colony.structures) {
-    if ((structure.structureType === STRUCTURE_SPAWN || structure.structureType === STRUCTURE_EXTENSION) && structure.my) targets.push(structure);
-  }
-  for (const structure of colony.structures) {
-    if (structure.structureType === STRUCTURE_TOWER && structure.my) targets.push(structure);
+  if(!colony.hostiles.length){
+    for (const structure of colony.structures) {
+      if ((structure.structureType === STRUCTURE_SPAWN || structure.structureType === STRUCTURE_EXTENSION) && structure.my) targets.push(structure);
+    }
+    for (const structure of colony.structures) {
+      if (structure.structureType === STRUCTURE_TOWER && structure.my) targets.push(structure);
+    }
   }
   const network=links.network(colony);
   const recovering = demand.recovering(colony);
@@ -213,4 +232,4 @@ function deliver(creep, colony, block, reservations, bankFirst = false) {
   creep.memory.lastAction = creep.transfer(target, RESOURCE_ENERGY, amount);
   if (creep.memory.lastAction === ERR_NOT_IN_RANGE) movement.move(creep, target.pos, 1, block);
 }
-module.exports = { run, deliver };
+module.exports = { run, deliver, defenseSupplies };

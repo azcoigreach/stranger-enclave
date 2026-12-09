@@ -46,7 +46,7 @@ function run(colony, memory, record) {
   /** @type {SpawnRequest | null} */
   let request = null;
   const combat=defense.request(colony,memory);
-  const evacuated=Object.values(Game.creeps).some(c=>c.memory.home===colony.room.name&&c.memory.evacuation);
+  const evacuated=Object.values(Game.creeps).some(c=>c.memory.home===colony.room.name&&c.memory.evacuation?.room===colony.room.name);
   if(viable+pending>=2&&evacuated&&memory.defense?.rooms[colony.room.name]?.mode!=='clear'&&memory.defense?.rooms[colony.room.name]){
     if(!combat){record.reason='DEFENSE_EVACUATION';return;}
     request=combat;body=request.body;
