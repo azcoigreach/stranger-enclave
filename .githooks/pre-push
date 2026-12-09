@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Check the commits being sent, including pushes made from a different checkout.
+while read -r local_ref sha remote_ref remote_sha; do
+  [[ "$remote_ref" == refs/heads/* && "$local_ref" != '(delete)' ]] || continue
+  branch=${remote_ref#refs/heads/}
+  match=$(gh pr list --state open --head "$branch" --json number,baseRefOid,isCrossRepository --jq '.[] | select(.isCrossRepository == false) | [.number,.baseRefOid] | @tsv')
+  while read -r number base; do
+    [[ -n "$number" ]] || continue
+    node tools/pr-version.js --check-commit "$number" "$base" "$sha"
+  done <<< "$match"
+done

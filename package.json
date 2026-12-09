@@ -7,8 +7,15 @@
     "check": "node tools/check.js && tsc --noEmit",
     "test": "node --test --test-timeout=10000 tests/*.test.js",
     "test:determinism": "node tools/check-determinism.js",
-    "validate": "npm run check && npm test && npm run test:determinism"
+    "validate": "npm run check && npm test && npm run test:determinism",
+    "pr:open": "bash tools/open-pr.sh",
+    "pr:stamp": "node tools/pr-version.js"
   },
-  "engines": { "node": ">=22" },
-  "devDependencies": { "@types/screeps": "3.4.0", "typescript": "7.0.2" }
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/screeps": "3.4.0",
+    "typescript": "7.0.2"
+  }
 }

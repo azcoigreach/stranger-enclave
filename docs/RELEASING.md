@@ -1,23 +1,20 @@
 # Versioning and release procedure
 
-`version.js` is the Screeps-compatible source of the software version. Versions use stable `MAJOR.MINOR.PATCH`: patch for compatible fixes, minor for added behavior, major for incompatible changes. During 0.x development, describe compatibility changes explicitly. Software versions do not replace Memory or planner schema numbers.
+Every new PR takes the version `MAJOR.MINOR.PR`. For example, PR #123 in the 0.2 series becomes 0.2.123. This applies to game changes, documentation, tooling, release promotions, and back-merges. Published versions and tags keep their original numbers. Memory and planner schemas have their own identifiers.
 
-## Track changes
+## Open and stamp a PR
 
-Open a GitHub issue for new problems and planned work. Record reproduction/desired behavior, affected version, acceptance checkboxes, dependencies and relevant validation. Link the issue from commits and PRs; update its progress as evidence arrives. Do not mark acceptance complete merely because code exists. Issue templates support bugs and work items. Issue #5 tracks v0.1.0.
+1. Track the work in a GitHub issue and commit it in an isolated topic worktree. Add user-visible changes under `Unreleased` in `CHANGELOG.md`.
+2. Run `npm run pr:open -- --title "..." --body-file /path/to/pr.md` with authenticated GitHub CLI access. It defaults to targeting `dev`. Pass `--base main` or the release branch for other targets. The command pushes the new topic branch, opens the PR, reads its assigned number, stamps the files, commits the version, and pushes the numbered revision. GitHub assigns the PR number after the initial topic push. Rerunning the command resumes an open PR on the current branch.
+3. For a PR opened another way, run `npm run pr:stamp` in its worktree and commit the resulting changes. The stamper preserves the current major/minor series by default. Set `PR_VERSION_SERIES=0.3` for the open command, or run `npm run pr:stamp -- 0.3`, when intentionally starting that series.
+4. Review the runtime version, package metadata, both root lockfile entries, changelog section and release notes. The stamper uses pending changelog entries or the PR title and links the PR. Include deployment details, compatibility and limitations where relevant. On a promotion PR, summarize the changes since the last published release in its notes; the publisher uses that file as the release description.
+5. Run `npm run validate`. GitHub's **PR build number** check validates the proposed merge against the actual PR number and target version. Merge concurrent PRs into each target in increasing version order. If a newer same-series PR lands first, open a replacement PR for the older work on a fresh branch from the updated target and stamp its newly assigned number.
 
-Add user-visible changes under `Unreleased` in `CHANGELOG.md`. When preparing a release, assign them to the selected version and write `docs/releases/<version>.md`, including deployment, compatibility and known limitations. Keep `version.js`, `package.json`, and both root version entries in `package-lock.json` identical. `npm run validate` checks consistency and requires the changelog/release notes entry.
+Enable the local pre-push check once per clone with `git config --local core.hooksPath .githooks` (integrate it with any existing custom hooks). It checks the outgoing commit against open same-repository PRs. Fetch the current base if your clone lacks its commit. The server-side check also covers forks and other clients.
 
 ## Review and promote
 
-1. Integrate normal feature/fix PRs into `dev` and validate the intended release scope.
-2. Create `release/<version>` from that revision. Release-preparation fixes target this branch; feature work continues separately.
-3. Run deterministic validation and relevant live checks. Review the release-preparation PR before merging it into the release branch.
-4. Review a separate `release/<version> → main` promotion PR. A dependent promotion PR stays draft until preparation is merged and the resulting release revision passes checks.
-5. After the human merges promotion, the publication workflow validates that exact `main` commit again. It creates `v<version>` pointing to that commit and publishes notes, a ZIP of root `.js` modules, and its SHA-256 checksum. The workflow never merges a PR or pushes a branch.
-6. Confirm the published tag, assets and notes, then close the release tracking issue after acceptance is met. Back-merge the release changes into `dev` through a PR before starting the next version.
-
-For v0.1.0, the preparation branch is `feature/version-0.1.0` and the release branch is `release/0.1.0`. Publishing is pending until reviewed promotion lands; a startup banner does not imply the GitHub release has already been published.
+Integrate normal PRs into `dev`. Cut `release/<version>` from validated dev and target preparation PRs there. For promotion, branch from the validated release tip and open a numbered PR against `main`. For back-merging, branch from published main and open a numbered PR against `dev`. These topic branches carry the new PR metadata while humans review and merge into the shared branches. The release branch name identifies its starting version; the promotion PR supplies the published build number.
 
 ## Publication and recovery
 
