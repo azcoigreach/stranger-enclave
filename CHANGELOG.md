@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- From RCL 5, engineers strengthen the weakest planned defenses while the colony saves for expansion. Towers handling fragile ramparts free the engineer to repair other planned barriers (#75).
+
 ## [0.2.74]
 
 - Start planned perimeter construction while saving for expansion, rebuild only planned defenses, display unfinished room plans, and survey neutral walls for passages to controllers and exits (#73).

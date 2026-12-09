@@ -25,4 +25,17 @@ function tier(colony,record,barriers){
   const weakest=Math.min(...unfinished.map(s=>s.hits));
   return config.defenseTiers.find(h=>h>weakest) || Math.max(...unfinished.map(s=>goal(colony,record,s)));
 }
-module.exports={plan,target,goal,tier};
+/** @param {ColonySnapshot} colony @param {ColonyRecord} record */
+function operatingReserve(colony,record){
+  return 2*colony.room.energyCapacityAvailable+(record.claimReserve||0)+(record.campaignReserve||0);
+}
+/** Built, unfinished positions in the authorized perimeter. Historical walls do not
+ * qualify for the limited repair allowance during reserve recovery.
+ * @param {ColonySnapshot} colony @param {ColonyRecord} record @param {AnyStructure[]} barriers */
+function recoveryTargets(colony,record,barriers){
+  const approved=plan(record);
+  if(colony.controller.level<5 || !approved)return [];
+  return barriers.filter(s=>s.hits<goal(colony,record,s) &&
+    approved.tiles.some(p=>p.x===s.pos.x && p.y===s.pos.y && p.type===s.structureType));
+}
+module.exports={plan,target,goal,tier,operatingReserve,recoveryTargets};

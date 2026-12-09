@@ -92,7 +92,9 @@ function update(colony,record){
   const measuredSpawnLoad=observed?.spawnTicks ? (observed.busyTicks||0)/observed.spawnTicks : 0;
   const available=Math.max(0,localNetIncome+activeRemoteIncome-controllerDemand-towerDemand-rampartUpkeep+reserveDraw);
   const affordable=Math.floor(available/(consumption+engineerReplacement));
-  const engineerWork=stored>reserveFloor ? Math.min(desiredEngineerWork,Math.max(emergency?1:0,affordable)) : emergency?1:0;
+  const recovery=stored<=reserveFloor && stored>policy.operatingReserve(colony,record) &&
+    policy.recoveryTargets(colony,record,barriers).length>0;
+  const engineerWork=stored>reserveFloor ? Math.min(desiredEngineerWork,Math.max(emergency?1:0,affordable)) : (emergency || recovery) ? 1 : 0;
   const spending=engineerWork*(consumption+engineerReplacement)+rampartUpkeep;
   const count=ops.filter(op=>!op.retiring).length;
   const weakest=Math.max(0,Math.min(...productive.map(op=>op.netIncome||0)));

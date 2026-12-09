@@ -97,8 +97,7 @@ function build(colony,record,allowed) {
   if (!missing.length) {record.perimeter.status=record.perimeter.tiles.every(b=>colony.structures.some(s=>s.structureType===b.type && cell(s.pos)===cell(b))) ? 'ENCLOSED' : 'BUILDING';return false;}
   const bank = colony.room.storage;
   const stored = bank?.store.getUsedCapacity(RESOURCE_ENERGY) || 0;
-  const commitments = (record.claimReserve || 0) + (record.campaignReserve || 0);
-  const minimum = 2 * colony.room.energyCapacityAvailable + commitments;
+  const minimum = require('defense.policy').operatingReserve(colony,record);
   if (!bank || stored < minimum) {record.perimeter.status='WAIT_DEFENSE_RESERVE';return false;}
   if (stored < (record.budget?.reserveFloor || 10000) && colony.sites.some(s =>
     s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART)) {
