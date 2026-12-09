@@ -176,16 +176,23 @@ function run(creep, colony, block, reservations) {
   const source = colony.sources.find(s => s.id === creep.memory.sourceId);
   if (!source) { creep.memory.task = 'HAUL_SOURCE_MISSING'; return; }
   if (!creep.memory.working) {
-    const drops = colony.room.find(FIND_DROPPED_RESOURCES).filter(r => r.resourceType === RESOURCE_ENERGY &&
-      r.pos.inRangeTo(source, 2) && r.amount > (reservations.get(`pickup:${r.id}`) || 0));
-    drops.sort((a, b) => creep.pos.getRangeTo(a) - creep.pos.getRangeTo(b) || a.id.localeCompare(b.id));
-    const drop = drops[0];
-    if (drop) {
-      reservations.set(`pickup:${drop.id}`, (reservations.get(`pickup:${drop.id}`) || 0) +
-        Math.min(drop.amount - (reservations.get(`pickup:${drop.id}`) || 0), creep.store.getFreeCapacity(RESOURCE_ENERGY)));
+    const free = creep.store.getFreeCapacity(RESOURCE_ENERGY);
+    const drops = colony.room.find(FIND_DROPPED_RESOURCES)
+      .filter(drop => drop.resourceType === RESOURCE_ENERGY && (drop.pos.inRangeTo(source, 2) || creep.pos.inRangeTo(drop, 1)))
+      .map(drop => {
+        const range = creep.pos.getRangeTo(drop);
+        const key = `pickup:${drop.id}`, reserved = reservations.get(key) || 0;
+        const amount = Math.min(free, drop.amount - reserved);
+        // Pickup has range one. Compare collectible energy per approach step plus the pickup tick.
+        return {drop, key, reserved, amount, range, score: amount / Math.max(1, range)};
+      })
+      .filter(job => job.amount > 0)
+      .sort((a,b) => b.score - a.score || a.range - b.range || a.drop.id.localeCompare(b.drop.id));
+    for (const job of drops) {
       creep.memory.task = 'HAUL_PICKUP';
-      creep.memory.lastAction = creep.pickup(drop);
-      if (creep.memory.lastAction === ERR_NOT_IN_RANGE) movement.move(creep, drop.pos, 1, block);
+      creep.memory.lastAction = creep.pickup(job.drop);
+      if (creep.memory.lastAction === ERR_NOT_IN_RANGE && movement.move(creep, job.drop.pos, 1, block) === ERR_NO_PATH) continue;
+      reservations.set(job.key, job.reserved + job.amount);
       return;
     }
     const container = colony.structures.find(s => s.structureType === STRUCTURE_CONTAINER &&
