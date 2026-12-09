@@ -8,10 +8,18 @@ const SUPPORT=2*(2*600+600); // two generations of two pioneers and one transpor
 const SPAWN_TICKS=(2+2*(2*9+12))*CREEP_SPAWN_TIME;
 function provision(){return CLAIM_COST+SUPPORT+CONSTRUCTION_COST[STRUCTURE_SPAWN]+550;}
 
+// At RCL 5 the 50k reserve includes the complete first-spawn support package.
+/** @param {Room | undefined} room @param {boolean} [useProvision] */
+function sponsorFloor(room,useProvision=true){
+  const level=room?.controller?.level||0;
+  const defense=config.defenseReserveFloor[level]||0;
+  return Math.max(config.reserveFloor,(room?.energyCapacityAvailable||0)*10,level===5 && useProvision ? defense-provision() : defense);
+}
+
 /** @param {BotMemory} memory @param {string} home @param {string} target */
 function assess(memory,home,target){
   const room=Game.rooms[home],storage=room?.storage,record=memory.colonies[home];
-  const floor=Math.max(config.reserveFloor,(room?.energyCapacityAvailable||0)*10,config.defenseReserveFloor[room?.controller?.level||0]||0);
+  const floor=sponsorFloor(room);
   const m=memory.claimMission,remaining=m?.home===home && m.target===target ? m.remaining : provision();
   const shortfall=Math.max(0,floor+(record?.campaignReserve||0)+remaining-(storage?.store.getUsedCapacity(RESOURCE_ENERGY)||0));
   const result=(/** @type {string} */ reason)=>({reason,shortfall});
@@ -118,4 +126,4 @@ function considerNeutral(memory,target){
     memory.claimMission?'SPONSOR_COMMITTED':memory.claimDecision?.reason||status;
   return {ranking:status,funding};
 }
-module.exports={considerNeutral,update,request,run,assess,release,travel,provision};
+module.exports={considerNeutral,update,request,run,assess,release,travel,provision,sponsorFloor};

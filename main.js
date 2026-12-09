@@ -73,6 +73,7 @@ module.exports.loop = function loop() {
     runtime.guard(memory,'support:'+c.name,()=>require('expansion.bootstrap').run(c,memory));
   for(const c of Object.values(Game.creeps))if(c.memory.role==='claimer')
     runtime.guard(memory,'claim:'+c.name,()=>require('expansion.mission').run(c,memory));
+  const deliveries = new Map();
   for (const colony of colonies) {
     const name = colony.room.name;
     const previous = memory.colonies[name];
@@ -89,7 +90,6 @@ module.exports.loop = function loop() {
     runtime.guard(memory, `links:${name}`, () => links.run(colony,record));
     runtime.guard(memory, `spawn:${name}`, () => spawning.run(colony, memory, record));
     colony.workers=colony.workers.filter(c=>!evacuated.has(c.name)&&memory.passage?.worker!==c.name);
-    const deliveries = new Map();
     runtime.guard(memory, `controller-traffic:${name}`, () => controllerTraffic.run(colony, memory.block, deliveries));
     for (const creep of colony.workers) {
       runtime.guard(memory, `worker:${creep.name}`, () => workers.run(creep, colony, memory.block, deliveries));
@@ -98,11 +98,10 @@ module.exports.loop = function loop() {
   for (const colony of colonies) {
     runtime.guard(memory, `operations:${colony.room.name}`, () => operations.update(colony,memory,memory.colonies[colony.room.name]));
   }
-  const remoteReservations = new Map();
   for (const creep of Object.values(Game.creeps).sort((a,b) => a.name.localeCompare(b.name))) {
     if(evacuated.has(creep.name))continue;
     if (!['scout','remoteMiner','remoteHauler','reserver'].includes(creep.memory.role || '')) continue;
-    runtime.guard(memory, `traveler:${creep.name}`, () => travelers.run(creep,memory,remoteReservations));
+    runtime.guard(memory, `traveler:${creep.name}`, () => travelers.run(creep,memory,deliveries));
   }
   const spawns = colonies.reduce((sum, colony) => sum + colony.spawns.length, 0);
   if (!spawns) runtime.alert(memory, 'no-spawn', 'NO_SPAWN: bootstrap support is unavailable; setup/respawn is required if extinct');

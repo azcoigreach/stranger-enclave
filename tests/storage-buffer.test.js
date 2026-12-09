@@ -237,6 +237,14 @@ test('a storage delivery is capped by space left after other incoming reservatio
   assert.equal(hauler.calls[0].target.id, worker.id);
 });
 
+test('reserve recovery feeds one upgrader and retains energy beyond its needs',()=>{
+  const {h,home,storage,hauler,run}=setup();
+  const extra=h.addWorker(home.room,'worker2',0);
+  h.Memory.enclave.colonies[home.room.name]={budget:{reserveFloor:50000}};
+  run();assert.equal(hauler.calls[0].target,storage);
+  storage.store.energy=51000;hauler.calls=[];run();assert.equal(hauler.calls[0].target,extra);
+});
+
 test('during an incursion carriers reserve low towers first and still fund defense spawning', () => {
   const {home,h,hauler,distributor,run}=storageCrew();
   const tower={id:'guard-tower',structureType:'tower',my:true,store:store(400,1000),pos:position(24,25,home.room.name)};

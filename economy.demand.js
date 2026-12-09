@@ -10,6 +10,14 @@ function specialized(colony) {
     colony.workers.some(c => c.memory.role === 'miner' || c.memory.role === 'hauler');
 }
 
+// A working storage starts reserve recovery as soon as the room budget is sampled.
+/** @param {ColonySnapshot} colony */
+function recovering(colony) {
+  const floor = Memory.enclave?.colonies[colony.room.name]?.budget?.reserveFloor;
+  const storage = colony.room.storage;
+  return floor !== undefined && storage?.my && storage.store.getUsedCapacity(RESOURCE_ENERGY) < floor;
+}
+
 /** @param {Creep} creep */
 function canCarry(creep) {
   return !creep.spawning && !creep.memory.evacuation &&
@@ -71,7 +79,8 @@ function plan(colony, record) {
   // Generalist WORK costs 200 energy per WORK/CARRY/MOVE unit, amortized over lifespan.
   const workerWork = Math.max(2, Math.floor((income - infrastructureCost / CREEP_LIFE_TIME) /
     (UPGRADE_CONTROLLER_POWER + 200 / CREEP_LIFE_TIME)));
-  return { specialized: true, sources, workerWork, income };
+  const reserveMode = recovering(colony) && !require('economy.construction').assignment(colony).focused;
+  return { specialized: true, sources, workerWork: reserveMode ? Math.min(workerWork, 4) : workerWork, income };
 }
 
-module.exports = { specialized, parts, plan, canCarry, sourceHaulers };
+module.exports = { recovering, specialized, parts, plan, canCarry, sourceHaulers };

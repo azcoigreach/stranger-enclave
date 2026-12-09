@@ -190,3 +190,26 @@ test('source haulers still refill the spawn while distributors share link delive
  run(a);run(b);assert.equal(a.calls[0].target,hub);assert.equal(a.calls[0].amount,500);assert.equal(b.calls[0].amount,300);
  run(carrier);assert.equal(carrier.calls[0].target,w.spawn);
 });
+
+test('below reserve, a spare controller link cannot trigger a withdrawal or absorb a source load',()=>{
+ const w=world(),hub=w.link('hub',24,23);
+ w.link('receiver',11,10);w.bank.store.energy=3000;
+ w.record.budget={reserveFloor:50000};
+ const d=w.h.addWorker(w.room,'distributor');d.memory.role='distributor';
+ const run=c=>w.h.load('economy.hauler').run(c,w.colony(),w.memory.block,new Map());
+ run(d);assert.ok(!d.calls.some(call=>call.action==='withdraw'));
+ const haul=w.h.addWorker(w.room,'source-hauler',50);
+ Object.assign(haul.memory,{role:'hauler',sourceId:w.colony().sources[0].id});
+ run(haul);assert.equal(haul.calls[0].target,w.bank);
+ d.spawning=true;w.bank.store.energy=51000;haul.calls=[];run(haul);assert.equal(haul.calls[0].target,hub);
+});
+
+test('reserve recovery reduces replacement WORK and retains essential construction capacity',()=>{
+ const w=world(),plan=()=>w.h.load('economy.demand').plan(w.colony(),w.record);
+ w.record.budget={reserveFloor:50000};w.bank.store.energy=0;
+ assert.equal(plan().workerWork,4);
+ w.objects[w.h.constants.FIND_MY_CONSTRUCTION_SITES]=[{structureType:'extension',pos:w.at(33,30)}];
+ assert.ok(plan().workerWork>4);
+ w.objects[w.h.constants.FIND_MY_CONSTRUCTION_SITES].pop();w.bank.store.energy=51000;
+ assert.ok(plan().workerWork>4);
+});

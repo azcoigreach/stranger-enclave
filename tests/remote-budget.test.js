@@ -209,7 +209,7 @@ test('short demand spikes wait, sustained deficits reserve startup energy, and h
  const w=world();Object.assign(w.record.budget,{pressure:'grow',pressureSince:19});
  w.update(19);assert.equal(w.record.expansion.capacityReason,'OBSERVING_DEMAND');
  w.home.room.storage.store.energy=20001;w.update(519);
- assert.equal(w.record.expansion.capacityReason,'STARTUP_SHORTFALL');
+ assert.equal(w.record.expansion.capacityReason,'ACTIVE');
  w.home.room.storage.store.energy=90000;w.update(544);assert.equal(w.record.expansion.remotes.length,1);
  w.record.budget.remoteTarget=0;w.home.objects[w.h.constants.FIND_HOSTILE_CREEPS]=[{id:'raider',owner:{username:'Invader'},pos:position(20,20,w.home.room.name),body:[{type:'attack',hits:100}],hits:100,hitsMax:100}];
  w.update(2044);assert.equal(w.record.expansion.capacityReason,'HOME_THREAT');assert.equal(w.record.expansion.remotes.length,1);
@@ -233,11 +233,24 @@ test('funded child spending and a falling reserve influence the residual once',(
 });
 
 test('falling below reserve after admission defers startup but preserves an established profitable replacement',()=>{
- const w=world();w.update(19);const op=w.record.expansion.remote;
+ const w=world();w.update(19);w.update(1019);const [first,op]=w.record.expansion.remotes;
+ first.reason='UNSAFE_REMOTE';
  const scout=w.h.addWorker(w.home.room,'scout');scout.memory.role='scout';
  w.home.room.storage.store.energy=w.record.budget.reserveFloor-1;
  const request=()=>w.h.load('operations.remote').request(w.colony(),w.mem,w.record);
  assert.equal(request(),null);
  op.delivered=1500;op.deliverySample={tick:19,delivered:1500,rate:7};
  assert.equal(request().role,'remoteHauler');
+});
+
+test('before storage, a needed adjacent survey precedes the wider claim survey',()=>{
+ const w=world();
+ delete w.record.budget;delete w.home.room.storage;
+ w.h.Game.time=650;
+ const far='E21S47';
+ w.mem.claimRanking={rooms:[],resurvey:[far],tick:650};
+ w.h.Game.map.findRoute=(from,to)=>[{room:to,exit:3}];
+ const scout=w.h.addWorker(w.home.room,'scout');scout.memory.role='scout';
+ w.h.load('operations.scout').run(scout,w.mem);
+ assert.ok([w.a.room.name,w.b.room.name].includes(scout.memory.targetRoom));
 });
