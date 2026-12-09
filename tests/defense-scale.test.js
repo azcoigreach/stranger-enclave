@@ -62,3 +62,18 @@ test('new remote income estimates drive expansion but do not fund spending befor
  const w=world();w.barrier('wall',1);w.record.expansion={remotes:[{room:'E22S31',reason:'ACTIVE',travel:25,carry:12,deliverySample:{rate:-1}}]};w.budget();
  assert.ok(w.record.expansion.remotes[0].netIncome>0);assert.equal(w.record.budget.activeRemoteIncome,0);
 });
+
+test('RCL5 recovery funds planned repairs alongside tower upkeep and protects committed energy',()=>{
+ const w=world(),wall=w.barrier('wall',1),gate=w.barrier('gate',2700,'rampart'),legacy=w.barrier('legacy',1);
+ w.record.perimeter={version:2,tiles:[wall,gate].map(s=>({type:s.structureType,x:s.pos.x,y:s.pos.y}))};
+ w.objects[w.h.constants.FIND_STRUCTURES].push({id:'tower',structureType:'tower',my:true,store:store(800,1000),pos:w.bank.pos});
+ const c=w.h.addWorker(w.room,'engineer');c.memory.role='engineer';
+ const run=()=>{c.calls=[];w.h.load('economy.engineer').run(c,w.colony(),w.mem.block,new Map());};
+ w.bank.store.energy=18291;w.budget();run();assert.equal(c.calls[0]?.action,'withdraw');
+ c.store.energy=50;run();assert.equal(c.calls[0]?.target,wall);
+ gate.hits=5301;wall.hits=25001;w.budget();assert.equal(w.record.budget.engineerWork,1);
+ run();assert.equal(c.calls[0]?.target,gate);
+ gate.hits=wall.hits=1000000;w.budget();assert.equal(w.record.budget.engineerWork,0);assert.equal(legacy.hits,1);
+ wall.hits=1;w.record.claimReserve=12000;w.bank.store.energy=15600;c.store.energy=0;w.budget();run();
+ assert.equal(w.record.budget.engineerWork,0);assert.equal(c.calls.length,0);
+});

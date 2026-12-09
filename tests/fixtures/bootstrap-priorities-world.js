@@ -57,6 +57,6 @@ module.exports.loop = function () {
     claim: Memory.enclave.claimMission && {phase:Memory.enclave.claimMission.phase, target:Memory.enclave.claimMission.target,
       child:Memory.enclave.claimMission.child?.reason, owned:Game.rooms[Memory.enclave.claimMission.target]?.controller?.my},
     defenses:'SCENARIO_VARIANT' === 'defense-start' ? room.find(FIND_STRUCTURES)
-      .filter(s => [STRUCTURE_WALL,STRUCTURE_RAMPART].includes(s.structureType)).map(s=>[s.structureType,s.pos.x,s.pos.y]) : undefined,
+      .filter(s => [STRUCTURE_WALL,STRUCTURE_RAMPART].includes(s.structureType)).map(s=>[s.structureType,s.pos.x,s.pos.y,s.hits]) : undefined,
     stored:room.storage?.store.energy, storageFlow, alerts:Memory.enclave.alerts}));
 };
