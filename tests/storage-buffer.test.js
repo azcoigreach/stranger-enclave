@@ -236,3 +236,29 @@ test('a storage delivery is capped by space left after other incoming reservatio
   run(hauler, jobs);
   assert.equal(hauler.calls[0].target.id, worker.id);
 });
+
+test('during an incursion carriers reserve low towers first and still fund defense spawning', () => {
+  const {home,h,hauler,distributor,run}=storageCrew();
+  const tower={id:'guard-tower',structureType:'tower',my:true,store:store(400,1000),pos:position(24,25,home.room.name)};
+  home.objects[h.constants.FIND_STRUCTURES].push(tower);
+  home.objects[h.constants.FIND_HOSTILE_CREEPS]=[{id:'raider'}];
+  home.spawn.store.energy=0;distributor.store=store(200,200);
+  const jobs=new Map();run(hauler,jobs);run(distributor,jobs);
+  assert.equal(hauler.calls[0].target.id,tower.id);
+  assert.equal(distributor.calls[0].target.id,home.spawn.id);
+});
+
+test('bootstrap generalists fund tower and spawn when no source carrier is available',()=>{
+  const {home,h,hauler,worker}=setup();
+  delete h.Game.creeps[hauler.name];
+  worker.store=store(100,100);
+  const tower={id:'guard-tower',structureType:'tower',my:true,store:store(430,1000),pos:position(24,25,home.room.name)};
+  home.objects[h.constants.FIND_STRUCTURES].push(tower);
+  home.objects[h.constants.FIND_HOSTILE_CREEPS]=[{id:'visitor'}];home.spawn.store.energy=0;
+  const backup=h.addWorker(home.room,'backup',50);
+  const colony=h.load('colony.snapshot').create(home.room),jobs=new Map();
+  const run=c=>h.load('economy.worker').run(c,colony,h.Memory.enclave.block,jobs);
+  run(worker);run(backup);
+  assert.equal(worker.calls[0].target.id,tower.id);
+  assert.equal(backup.calls[0].target.id,home.spawn.id);
+});

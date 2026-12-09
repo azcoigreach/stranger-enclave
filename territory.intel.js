@@ -25,7 +25,7 @@ function observe(room, memory) {
     claimSurvey:previous?.claimSurvey,
     hostileParts, npc,
     hostiles: hostiles.map(c => require('defense.threat').profile(c)).sort((a,b)=>a.id.localeCompare(b.id)),
-    unsafeUntil: hostiles.length || npc ? Game.time + 1500 : (previous && previous.unsafeUntil || 0),
+    unsafeUntil: hostiles.some(require('defense.threat').armed) || npc ? Game.time + 1500 : (previous && previous.unsafeUntil || 0),
     sources: room.find(FIND_SOURCES).map(source => {
       const slots = [];
       for (let x = Math.max(1,source.pos.x-1); x <= Math.min(48,source.pos.x+1); x++) {

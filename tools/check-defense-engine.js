@@ -48,6 +48,11 @@ function resolve(s){
 // fire/healing. Conservative worst case: adjacent, no ramparts, no kiting credit.
 for(const [label,foeBody] of [['unarmed raider',['work','carry','move']],['melee invader',['attack','move']],['healing player',['ranged_attack','heal','move','move']]]){
   const w=world();enemy(w,w.remote,foeBody,{owner:{username:label==='healing player'?'player':'Invader'}});w.observe();
+  if(label==='unarmed raider'){
+    w.update();
+    assert.equal(w.h.Memory.enclave.defense.rooms[w.remote.room.name],undefined);
+    results.push({scenario:label,defenderRequested:false});continue;
+  }
   const profiles=w.h.Memory.enclave.intel[w.remote.room.name].hostiles;
   const body=w.h.load('defense.threat').bodyFor(1800,profiles,10);assert.ok(body,`${label}: affordable counter`);
   const guard=creep('guard',body,'friendly',21,20),foe=creep('foe',foeBody,'enemy');
