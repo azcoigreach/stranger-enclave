@@ -122,3 +122,7 @@ The disposable two-room fixture in `bootstrap-priorities-world.py` supports `ear
 | RCL 5, 47,000 starting energy, account granted a free GCL slot at the first sample | 1,800 ticks | Storage first sampled above 50,000 at tick 200. Mission visible by tick 350. Neighbor owned by tick 400. First-spawn support still active at tick 1,800. |
 
 The baseline and updated RCL 5 runs started with the same seeded structures and workforce. Over the 4,600 ticks, source-hauler deposits increased from 36,670 to 71,827. Distributor withdrawals increased from 36,189 to 44,000. Storage also received remote imports, and other withdrawals can affect its balance. These scenarios exercise resolved engine intents. The claim fixture uses a seeded workforce and tests acquisition and support startup. Child independence and sustained official-shard results require separate evidence.
+
+### Planned defenses and neutral passages (#73)
+
+In the disposable RCL 5 `defense-start` scenario, the home started with 9,900 stored energy, both links and a saved two-tile perimeter. Both the wall and the rampart existed by the tick 75 sample, with 8,550 energy still in storage. In the `passage-world.py` variant `survey-access`, the observer revealed a neutral controller behind 48 walls. The passage worker opened one wall by tick 24. The other 47 retained their initial hit points through tick 100. Both game runs recorded the launcher's initial room-status parse error and completed with empty bot alerts.

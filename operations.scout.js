@@ -15,6 +15,14 @@ function run(creep,memory) {
     creep.memory.task='SCOUT_RETREAT';
     movement.travel(creep,home,memory,true); return;
   }
+  const access=memory.passage?.goal;
+  if(access?.kind==='access' && access.home===home && intel.safe(memory.intel[access.room],username,false)){
+    creep.memory.task='SCOUT_PASSAGE';
+    if(creep.room.name!==access.room)movement.travel(creep,access.room,memory,true);
+    else if(creep.pos.x===0 || creep.pos.x===49 || creep.pos.y===0 || creep.pos.y===49)
+      movement.approach(creep,new RoomPosition(25,25,access.room),23,memory);
+    return;
+  }
   const campaign=memory.campaign;
   if(campaign?.recon&&campaign.home===home&&campaign.phase!=='recovery'&&
     Game.time-(memory.intel[campaign.recon]?.lastSeen||0)>3){

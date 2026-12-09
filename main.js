@@ -107,6 +107,7 @@ module.exports.loop = function loop() {
   if (!spawns) runtime.alert(memory, 'no-spawn', 'NO_SPAWN: bootstrap support is unavailable; setup/respawn is required if extinct');
   for (const colony of colonies) {
     const record = memory.colonies[colony.room.name];
+    runtime.guard(memory, `visual:${colony.room.name}`, () => require("planning.visual").draw(colony,record));
     if(record.perimeterMigration && record.perimeterMigration.phase!=='COMPLETE'){
       runtime.guard(memory, `perimeter-migration:${colony.room.name}`,()=>migration.run(colony,record,runtime.optionalWorkAllowed));
       continue;

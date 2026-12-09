@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Start planned perimeter construction while saving for expansion, rebuild only planned defenses, display unfinished room plans, and survey neutral walls for passages to controllers and exits (#73).
+
 ## [0.2.72]
 
 - Storage distributors refill spawns, extensions and the storage-side hub link. Controller workers draw from the receiving link, and source haulers handle direct worker and tower deliveries (#71).

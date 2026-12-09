@@ -75,3 +75,19 @@ test('serialized shared job opens only the two blocking layers and stops before 
   assert.equal(m().lastPassage.opened,2);assert.equal(m().lastPassage.objectives.length,2);
   assert.equal(objects.length,12);assert(objects.every(s=>s.hits===10000));
 });
+test('neutral wall survey distinguishes a blocked controller and exit from natural isolation',()=>{
+  const {h,remote,home,observe,reset}=world(),room=remote.room,name=room.name;
+  const intel=()=>h.Memory.enclave.intel[name];
+  h.Game.map.describeExits=n=>n===name?{7:home.room.name,3:'W3N1'}:{3:name};
+  room.getTerrain=()=>({get:(_x,y)=>y===25?0:1});
+  room.controller.pos=position(45,24,name);
+  remote.objects[h.constants.FIND_EXIT]=[position(0,25,name),position(49,25,name)];
+  const wall={id:'barrier',structureType:'constructedWall',hits:500,hitsMax:10000,pos:position(25,25,name)};
+  remote.objects[h.constants.FIND_STRUCTURES]=[wall];
+  observe();
+  assert.deepEqual(Array.from(intel().wallAccess.blocked,g=>g.id),['controller/'+name,'exit/'+name+'/W3N1']);
+  reset();assert.equal(intel().wallAccess.walls[0].x,25);
+  room.getTerrain=()=>({get:(x,y)=>y===25&&x!==35?0:1});
+  h.Game.time+=101;observe();assert.equal(intel().wallAccess.blocked.length,0);
+  remote.objects[h.constants.FIND_STRUCTURES]=[];observe();assert.equal(intel().wallAccess,undefined);
+});

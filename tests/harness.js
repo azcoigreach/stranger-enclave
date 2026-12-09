@@ -33,6 +33,7 @@ function harness(savedMemory = {}, options = {}) {
     TOUGH:'tough', ATTACK_POWER:30, RANGED_ATTACK_POWER:10, HEAL_POWER:12, DISMANTLE_POWER:50, TOWER_POWER_ATTACK:600, TOWER_FALLOFF:0.75,
     BOOSTS:{attack:{XUH2O:{attack:4}},heal:{XLHO2:{heal:4}},move:{XZHO2:{fatigue:4}},tough:{XGHO2:{damage:0.3}}},
     CLAIM: 'claim', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', WORK: 'work', CARRY: 'carry', MOVE: 'move', RESOURCE_ENERGY: 'energy',
+    OBSTACLE_OBJECT_TYPES:['constructedWall','spawn','extension','tower','storage','terminal','lab','link','factory','observer','nuker','powerSpawn','keeperLair','invaderCore'],
     STRUCTURE_LINK: 'link', STRUCTURE_LAB:'lab', STRUCTURE_TERMINAL:'terminal', STRUCTURE_OBSERVER:'observer', STRUCTURE_POWER_SPAWN:'powerSpawn', STRUCTURE_NUKER:'nuker', STRUCTURE_FACTORY:'factory', STRUCTURE_EXTRACTOR:'extractor', STRUCTURE_KEEPER_LAIR: 'keeperLair', STRUCTURE_INVADER_CORE: 'invaderCore', STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower',
     STRUCTURE_WALL: 'constructedWall', STRUCTURE_CONTAINER: 'container', STRUCTURE_STORAGE: 'storage', STRUCTURE_ROAD: 'road', STRUCTURE_RAMPART: 'rampart',
     CONTROLLER_DOWNGRADE: {1:20000,2:10000,3:20000,4:40000,5:80000,6:120000,7:150000,8:200000},

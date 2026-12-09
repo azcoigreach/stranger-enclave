@@ -96,9 +96,19 @@ function build(colony,record,allowed) {
   const missing = record.perimeter.tiles.filter(b => !existing.some(s => s.structureType === b.type && cell(s.pos) === cell(b)));
   if (!missing.length) {record.perimeter.status=record.perimeter.tiles.every(b=>colony.structures.some(s=>s.structureType===b.type && cell(s.pos)===cell(b))) ? 'ENCLOSED' : 'BUILDING';return false;}
   const bank = colony.room.storage;
-  if (!bank || bank.store.getUsedCapacity(RESOURCE_ENERGY) < (record.budget?.reserveFloor || 10000)) {record.perimeter.status='WAIT_DEFENSE_RESERVE';return false;}
+  const stored = bank?.store.getUsedCapacity(RESOURCE_ENERGY) || 0;
+  const commitments = (record.claimReserve || 0) + (record.campaignReserve || 0);
+  const minimum = 2 * colony.room.energyCapacityAvailable + commitments;
+  if (!bank || stored < minimum) {record.perimeter.status='WAIT_DEFENSE_RESERVE';return false;}
+  if (stored < (record.budget?.reserveFloor || 10000) && colony.sites.some(s =>
+    s.structureType === STRUCTURE_WALL || s.structureType === STRUCTURE_RAMPART)) {
+    record.perimeter.status='BUILDING';return false;
+  }
   missing.sort((a,b) => Number(b.type === STRUCTURE_RAMPART)-Number(a.type === STRUCTURE_RAMPART) || cell(a)-cell(b));
-  const target = missing[0], result = colony.room.createConstructionSite(target.x,target.y,target.type);
+  const target = missing.find(b => !colony.sites.some(s => cell(s.pos) === cell(b)) &&
+    !colony.structures.some(s => cell(s.pos) === cell(b) && (b.type === STRUCTURE_WALL || s.structureType === STRUCTURE_WALL)));
+  if (!target) {record.perimeter.status='BARRIER_TILE_OCCUPIED';return false;}
+  const result = colony.room.createConstructionSite(target.x,target.y,target.type);
   if (result === OK) layout.rememberSite(record,target);
   record.perimeter.status=result === OK ? 'BUILDING' : `SITE_FAILED_${result}`;
   record.planning=`PERIMETER_${record.perimeter.status}`;return true;
