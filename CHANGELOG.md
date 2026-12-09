@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.72]
+
 - Storage distributors refill spawns, extensions and the storage-side hub link. Controller workers draw from the receiving link, and source haulers handle direct worker and tower deliveries (#71).
+
+[PR #72](https://github.com/azcoigreach/stranger-enclave/pull/72)
 
 ## [0.2.70]
 
