@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.3]
+
 - Developed RCL 3 colonies can start one profitable adjacent mine before storage. During reserve recovery, the colony reduces discretionary controller spending. A qualified RCL 5 colony can fund a claim and first-spawn support at 50,000 stored energy (#63, #64).
 
 ## [0.2.2]
