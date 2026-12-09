@@ -38,6 +38,12 @@ module.exports.loop = function () {
     Memory.seeded = true;
   }
   require('bot').loop();
+  if ('SCENARIO_VARIANT' === 'defense-start' && !Memory.perimeterSeeded) {
+    const record = Memory.enclave.colonies[room.name];
+    record.perimeter = {version:2,status:'PLANNED',plannedAt:Game.time,inside:[],tiles:[
+      {type:STRUCTURE_RAMPART,x:20,y:18},{type:STRUCTURE_WALL,x:21,y:18}],cutSize:2,gates:1};
+    Memory.perimeterSeeded = true;
+  }
   const storageFlow = ['storage-hauler','reserve-recovery','claim-ready'].includes('SCENARIO_VARIANT') ? countTransfers(room) : undefined;
   if (Game.time % 25 !== 0) return;
   const owned = room.find(FIND_MY_STRUCTURES);
@@ -50,5 +56,7 @@ module.exports.loop = function () {
     remotes: Memory.enclave.colonies[room.name].expansion?.remotes?.map(op => ({room:op.room, delivered:op.delivered, reason:op.reason})),
     claim: Memory.enclave.claimMission && {phase:Memory.enclave.claimMission.phase, target:Memory.enclave.claimMission.target,
       child:Memory.enclave.claimMission.child?.reason, owned:Game.rooms[Memory.enclave.claimMission.target]?.controller?.my},
-    storageFlow, alerts:Memory.enclave.alerts}));
+    defenses:'SCENARIO_VARIANT' === 'defense-start' ? room.find(FIND_STRUCTURES)
+      .filter(s => [STRUCTURE_WALL,STRUCTURE_RAMPART].includes(s.structureType)).map(s=>[s.structureType,s.pos.x,s.pos.y]) : undefined,
+    stored:room.storage?.store.energy, storageFlow, alerts:Memory.enclave.alerts}));
 };

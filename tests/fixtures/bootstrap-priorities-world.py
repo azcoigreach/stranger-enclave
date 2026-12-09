@@ -2,7 +2,7 @@
 owner = next(o['user'] for o in objs if o['type'] == 'spawn')
 objs.clear()
 early = variant == 'early-remote'
-recovery = variant in ('reserve-recovery', 'claim-ready')
+recovery = variant in ('reserve-recovery', 'claim-ready', 'defense-start')
 banking = recovery or variant == 'storage-hauler'
 obj('controller', 20, 12 if banking else 18, user=owner, level=3 if early else 5 if recovery else 4, progress=0 if early or recovery else 310000, downgradeTime=20001 if early else 40001)
 obj('spawn', 19, 26, user=owner, name='Home', store={'energy': 300},
@@ -47,6 +47,9 @@ if recovery:
     for x, y in ((21, 23), (21, 13)):
         obj('link', x, y, user=owner, store={'energy': 0},
             storeCapacityResource={'energy': 800}, cooldown=0, hits=1000, hitsMax=1000)
+
+if variant == 'defense-start':
+    next(o for o in objs if o['type'] == 'storage')['store']['energy'] = 9900
 
 if variant == 'claim-ready':
     next(o for o in objs if o['type'] == 'storage')['store']['energy'] = 47000

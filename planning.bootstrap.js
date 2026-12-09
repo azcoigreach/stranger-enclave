@@ -74,7 +74,7 @@ function run(colony, record, allowed) {
   if (!type) {
     if(links.run(colony,record,preservesAccess,allowed)) return;
     if(perimeter.build(colony,record,allowed)) return;
-    record.planning = 'BOOTSTRAP_PHASE_COMPLETE'; return;
+    record.planning = record.perimeter && record.perimeter.status !== 'ENCLOSED' ? `PERIMETER_${record.perimeter.status}` : 'BOOTSTRAP_PHASE_COMPLETE'; return;
   }
   if(record.perimeterProposal) {record.planning='WAIT_VALIDATED_PERIMETER';return;}
   if(record.perimeter?.version===2) {

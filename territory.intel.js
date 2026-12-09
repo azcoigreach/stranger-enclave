@@ -40,6 +40,7 @@ function observe(room, memory) {
     }).sort((a,b) => a.id.localeCompare(b.id)),
   };
   const info=memory.intel[room.name];
+  require('territory.access').observe(room,memory,info,structures,previous?.wallAccess);
   require('operations.keeper').observe(room,info,memory.block);
   if(controller && !controller.my && (!info.claimSurvey || Game.time-info.claimSurvey.tick>=500) &&
     require('core.runtime').optionalWorkAllowed())

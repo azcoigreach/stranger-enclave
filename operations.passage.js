@@ -33,7 +33,10 @@ function search(m,g,from,to,range,strength,excluded,opened,occupied=false){
     roomCallback:name=>{
       if(!permitted(m,name,g.home))return false;
       const room=Game.rooms[name],matrix=new PathFinder.CostMatrix();
-      if(!room)return matrix;
+      if(!room){
+        for(const p of m.intel[name]?.wallAccess?.walls||[])matrix.set(p.x,p.y,255);
+        return matrix;
+      }
       for(const s of room.find(FIND_STRUCTURES)){
         if(s.structureType===STRUCTURE_ROAD){if(!matrix.get(s.pos.x,s.pos.y))matrix.set(s.pos.x,s.pos.y,1);continue;}
         if(s.structureType===STRUCTURE_CONTAINER||s.structureType===STRUCTURE_RAMPART&&(s.my||s.isPublic))continue;
@@ -99,6 +102,12 @@ function plan(m,g,origin,strength){
   }
   return best?{reason:'WALL',...best}:{reason:'NO_PASSAGE'};
 }
+/** @param {BotMemory} m @param {PassageGoal} g */
+function floor(m,g){
+  const record=m.colonies[g.home];
+  return g.kind==='access' ? 2*(Game.rooms[g.home]?.energyCapacityAvailable||0)+(record?.claimReserve||0)+(record?.campaignReserve||0)
+    : record?.budget?.reserveFloor||0;
+}
 /** @param {BotMemory} m @param {PassageGoal} goal */
 function propose(m,goal){
   const job=m.passage;
@@ -107,7 +116,7 @@ function propose(m,goal){
     return;
   }
   const room=Game.rooms[goal.home],budget=m.colonies[goal.home]?.budget;
-  if(!room?.storage||!budget||room.storage.store.energy<budget.reserveFloor+750||
+  if(!room?.storage||!budget||room.storage.store.energy<floor(m,goal)+750||
     !Object.values(Game.rooms).some(r=>permitted(m,r.name,goal.home)&&r.find(FIND_STRUCTURES).some(s=>s.structureType===STRUCTURE_WALL)))return;
   const result=plan(m,goal,room.storage.pos,5*DISMANTLE_POWER);
   if(result.reason==='OPEN'&&result.distance!==undefined){
@@ -118,8 +127,23 @@ function propose(m,goal){
 }
 /** @param {BotMemory} m */
 function update(m){
+  if(!m.passage && runtime.optionalWorkAllowed()){
+    for(const room of Object.values(Game.rooms)){
+      const info=m.intel[room.name], access=info?.wallAccess;
+      if(!access?.blocked.length || info.lastSeen!==Game.time || (Game.time-access.tick)%25!==0)continue;
+      for(const goal of access.blocked){
+        propose(m,goal);
+        if(m.passage)break;
+      }
+      if(m.passage)break;
+    }
+  }
   const j=m.passage;if(!j)return;
   const g=j.goal,room=Game.rooms[g.home],store=room?.storage;
+  if(g.kind==='access' && Game.rooms[g.room]?.controller?.owner){
+    const worker=j.worker && Game.creeps[j.worker];if(worker){worker.memory.passageReturn=true;if(worker.memory.role==='passageWorker')worker.memory.role='engineer';}
+    delete m.passage;return;
+  }
   if(!store||!permitted(m,g.home,g.home)||!permitted(m,g.room,g.home)||!runtime.optionalWorkAllowed()){j.reason='DEFERRED';return;}
   let c=j.worker?Game.creeps[j.worker]:undefined;
   if(!c&&!Object.values(Game.spawns).some(s=>j.worker&&s.spawning?.name===j.worker)){
@@ -157,7 +181,7 @@ function update(m){
   if(!c||c.spawning||c.memory.evacuation)return;
   const wall=result.wall;
   if(!permitted(m,c.room.name,g.home)||!store.my||!m.colonies[g.home]?.budget||
-    store.store.energy<(m.colonies[g.home].budget?.reserveFloor||0)){j.reason='DEFERRED';return;}
+    store.store.energy<floor(m,g)){j.reason='DEFERRED';return;}
   if(c.pos.isNearTo(wall)){j.reason='DISMANTLE';c.dismantle(wall);return;}
   const path=search(m,g,c.pos,wall.pos,1,0,new Set(),undefined,true).result;
   if(!path.incomplete&&path.path.length)c.moveByPath(path.path);else j.reason='WAIT_TRAFFIC';
@@ -166,7 +190,7 @@ function update(m){
 function request(colony,m){
   const j=m.passage,b=m.colonies[colony.room.name]?.budget;
   if(!j||j.worker||j.spent||j.reason!=='FUNDED'||j.goal.home!==colony.room.name||colony.hostiles.length||
-    !b||b.stored<b.reserveFloor+750||colony.room.energyCapacityAvailable<750)return null;
+    !b||b.stored<floor(m,j.goal)+750||colony.room.energyCapacityAvailable<750)return null;
   return {role:'passageWorker',body:[WORK,WORK,WORK,WORK,WORK,MOVE,MOVE,MOVE,MOVE,MOVE],priority:8,reason:'OPEN_PASSAGE'};
 }
 /** Resolve an ordinary trip against its actual endpoint after a shared passage
@@ -190,4 +214,4 @@ function detourDistance(origin,target){
   const result=search(m,g,origin,target,1,0,new Set()).result;
   return result.incomplete?null:Math.max(result.path.length,result.cost);
 }
-module.exports={propose,update,request,plan,follow,detourDistance};
+module.exports={removable,propose,update,request,plan,follow,detourDistance};

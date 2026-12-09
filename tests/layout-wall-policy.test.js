@@ -7,6 +7,9 @@ function world(type='constructedWall'){
  const outer={id:'outer',my:true,structureType:type,pos:position(30,20,home.room.name),hits:5000,hitsMax:300000000};
  home.objects[h.constants.FIND_STRUCTURES].push(inner,outer);
  const colony=()=>h.load('colony.snapshot').create(home.room),getRecord=()=>h.Memory.enclave.colonies[home.room.name];
+ // Existing legacy memory already contains both observed positions.
+ record.layout={version:1,buildings:[inner,outer].map(s=>({type:s.structureType,x:s.pos.x,y:s.pos.y}))};
+ record.perimeter={version:1,tiles:[{type,x:20,y:20}]};
  h.load('planning.layout').observe(colony(),record);
  const proposal={version:2,status:'MIGRATION_REVIEW',plannedAt:50,tiles:[{type,x:30,y:20},{type:'rampart',x:31,y:20}],inside:[],gates:1,cutSize:2};
  const approve=()=>{record.perimeterProposal=proposal;record.perimeterMigration={plannedAt:50,approvedAt:1,phase:'BUILD_OUTER',legacyWalls:[{x:20,y:20}],conversions:[]};};
@@ -66,4 +69,9 @@ test('planned ramparts and ramparts without a matching approved replacement reta
 });
 test('obsolete ramparts cannot override a planned wall at the same position',()=>{
  const w=world();w.approve();w.record.layout.buildings.push({type:'rampart',x:30,y:20});w.rebuild();assert.equal(w.room.siteCalls.length,0);
+});
+
+test('legacy records cannot resurrect an off-plan barrier before a perimeter exists',()=>{
+  const w=world();delete w.record.perimeter;w.record.layout.buildings.push({type:'constructedWall',x:20,y:20});
+  w.remove(w.inner);w.h.reset();w.rebuild();assert.equal(w.room.siteCalls.length,0);
 });
