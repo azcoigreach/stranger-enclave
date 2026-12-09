@@ -82,7 +82,7 @@ function run(creep, colony, block, deliveries) {
   if (creep.memory.role === 'miner') return miner.run(creep, colony, block);
   if (creep.memory.role === 'hauler' || creep.memory.role === 'distributor') return hauler.run(creep, colony, block, deliveries);
   if (creep.memory.role === 'engineer') return engineer.run(creep,colony,block,deliveries);
-  const {workers: generalists, builders, focused, order} = construction.assignment(colony);
+  const {workers: generalists, builders, focused, urgent, order} = construction.assignment(colony);
   const developed = demand.specialized(colony);
   const fed = colony.workers.some(c => !c.spawning && c.memory.role === 'miner') &&
     colony.workers.some(c => !c.spawning && c.memory.role === 'hauler' && (!colony.hostiles.length || demand.canCarry(c)));
@@ -98,7 +98,9 @@ function run(creep, colony, block, deliveries) {
     ? (a, b) => rank(a) - rank(b) || (b.progress || 0) - (a.progress || 0)
     : undefined);
   const station = fed && !builder ? stations.forWorker(creep, colony) : null;
-  const receiver=fed ? links.network(colony).controller : undefined;
+  const funded = builder || creep === generalists[0] || urgent ||
+    !demand.recovering(colony);
+  const receiver=fed && funded ? links.network(colony).controller : undefined;
   const seekingLink=!creep.memory.working && receiver && receiver.store.getUsedCapacity(RESOURCE_ENERGY)>(deliveries.get(`pickup:${receiver.id}`)||0);
   if (station && !seekingLink && !(creep.memory.yieldUntil && creep.memory.yieldUntil>=Game.time && creep.pos.inRangeTo(colony.controller,3)) && !creep.pos.inRangeTo(station, 0)) {
     creep.memory.task = 'MOVE_UPGRADE_STATION';

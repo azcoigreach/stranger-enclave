@@ -76,14 +76,16 @@ test('multiple carriers reserve only the worker buffer and bank the next load',(
 });
 
 
-test('a distributor withdraws storage for workers even while both sources have dropped energy',()=>{
+test('a distributor withdraws storage for extensions even while a worker is empty and source drops are available',()=>{
   const {h,home,storage,worker,hauler}=setup();
   hauler.memory.role='distributor';delete hauler.memory.sourceId;hauler.store.energy=0;storage.store.energy=3000;worker.store.energy=0;
   home.objects[h.constants.FIND_DROPPED_RESOURCES]=[{id:'source-drop',resourceType:'energy',amount:500,pos:position(20,20,home.room.name)}];
+  const extension={id:'extension',structureType:'extension',my:true,store:store(0,50),pos:position(25,24,home.room.name)};
+  home.objects[h.constants.FIND_STRUCTURES].push(extension);
   const run=()=>h.load('economy.worker').run(hauler,h.load('colony.snapshot').create(home.room),h.Memory.enclave.block,new Map());
   run();assert.equal(hauler.calls[0].action,'withdraw');assert.equal(hauler.calls[0].target,storage);
   hauler.store.energy=hauler.calls[0].amount;hauler.calls=[];h.reset();run();
-  assert.equal(hauler.calls[0].action,'transfer');assert.equal(hauler.calls[0].target,worker);assert.equal(hauler.calls[0].amount,90);
+  assert.equal(hauler.calls[0].action,'transfer');assert.equal(hauler.calls[0].target,extension);assert.equal(hauler.calls[0].amount,50);
 });
 
 test('owned storage requests one distributor and counts pending replacements',()=>{
@@ -102,23 +104,23 @@ test('a distributor idles safely after storage loss and never harvests a source'
 });
 
 
-test('storage distributors refill spawn and tower before workers and avoid duplicate withdrawals',()=>{
+test('storage distributors ignore tower and worker demand and avoid duplicate withdrawals',()=>{
   const {h,home,storage,worker,hauler,run}=setup();hauler.memory.role='distributor';delete hauler.memory.sourceId;
   home.spawn.store.energy=250;run();assert.equal(hauler.calls[0].target,home.spawn);
   home.spawn.store.energy=300;hauler.calls=[];
   const tower={id:'tower',structureType:'tower',my:true,pos:position(26,26,home.room.name),store:store(900,1000)};
-  home.objects[h.constants.FIND_STRUCTURES].push(tower);run();assert.equal(hauler.calls[0].target,tower);
-  tower.store.energy=1000;worker.store.energy=0;storage.store.energy=1000;hauler.store.energy=0;hauler.calls=[];
+  home.objects[h.constants.FIND_STRUCTURES].push(tower);run();assert.equal(hauler.memory.task,'DISTRIBUTOR_WAIT_DEMAND');
+  home.spawn.store.energy=250;worker.store.energy=0;storage.store.energy=1000;hauler.store.energy=0;hauler.calls=[];
   const other=h.addWorker(home.room,'distributor2',0);other.memory.role='distributor';
   const jobs=new Map();run(hauler,jobs);run(other,jobs);
   assert.equal(hauler.calls[0].amount,550);assert.ok(!other.calls.some(c=>c.action==='withdraw'));
 });
 
 
-test('a distributor keeps spare cargo ready between worker refills instead of returning it to storage',()=>{
+test('a distributor keeps spare cargo ready while workers wait for other carriers instead of returning it to storage',()=>{
   const {worker,hauler,run}=setup();hauler.memory.role='distributor';delete hauler.memory.sourceId;
   run();assert.ok(!hauler.calls.some(c=>c.action==='transfer'));assert.equal(hauler.memory.task,'DISTRIBUTOR_WAIT_DEMAND');
-  worker.store.energy=40;hauler.calls=[];run();assert.equal(hauler.calls[0].target,worker);assert.equal(hauler.calls[0].amount,50);
+  worker.store.energy=40;hauler.calls=[];run();assert.ok(!hauler.calls.some(c=>c.action==='transfer'));assert.equal(hauler.memory.task,'DISTRIBUTOR_WAIT_DEMAND');
 });
 
 function storageCrew() {
@@ -170,12 +172,12 @@ test('a storage hauler waits at its source during a production gap without recyc
   assert.ok(!hauler.calls.some(c => c.action === 'withdraw'));
 });
 
-test('the surviving source hauler takes over storage supply after a global reset', () => {
-  const {h, hauler, other, storage, run} = storageCrew();
+test('the surviving source hauler continues feeding workers after a global reset', () => {
+  const {h, hauler, other, worker, run} = storageCrew();
   delete h.Game.creeps[hauler.name];
   h.reset();
   run(other);
-  assert.equal(other.calls[0].target.id, storage.id);
+  assert.equal(other.calls[0].target.id, worker.id);
 });
 
 test('direct service resumes if the distributor cannot deliver or the room needs emergency energy', () => {

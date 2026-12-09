@@ -26,7 +26,7 @@ function assignment(colony) {
     const firstBuilder = focused && workers.length > 1 ? 1 : Math.max(0, workers.length - 1);
     for (const worker of workers.slice(firstBuilder)) builders.add(worker.name);
   }
-  return {workers, builders, focused: focused && !urgent, order};
+  return {workers, builders, urgent, focused: focused && !urgent, order};
 }
 
 module.exports = {structureOrder, assignment};

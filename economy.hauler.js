@@ -26,7 +26,7 @@ function suppliesStorage(colony, creep) {
   const carriers = demand.sourceHaulers(colony);
   carriers.sort((a, b) => Number(mined.has(b.memory.sourceId)) - Number(mined.has(a.memory.sourceId)) ||
     b.getActiveBodyparts(CARRY) - a.getActiveBodyparts(CARRY));
-  return carriers[0] === creep;
+  return carriers.length > 1 && carriers[0] === creep;
 }
 
 /** Consumer refill hysteresis leaves time to bank cargo between worker deliveries.
@@ -94,9 +94,23 @@ function defenseSupplies(colony,reservations) {
 function recipients(colony,creep,reservations,plan) {
   /** @type {Array<StructureSpawn | StructureExtension | StructureTower | StructureLink | Creep>} */
   const targets = [];
+  const network=links.network(colony);
+  if (creep.memory.role === 'distributor') {
+    const service = serviceLink(creep,colony);
+    if (service) targets.push(service);
+    for (const structure of colony.structures) {
+      if ((structure.structureType === STRUCTURE_SPAWN || structure.structureType === STRUCTURE_EXTENSION) &&
+          structure.my && structure.isActive?.() !== false) targets.push(structure);
+    }
+    // A lone controller link is never a distributor destination. An established hub
+    // can still buffer one load while its receiver is under construction.
+    const hub = network.hub;
+    if (hub && !service && ownedStorage(colony) && (network.controller ||
+        colony.room.storage?.pos.inRangeTo(hub,2) || Memory.enclave?.colonies[colony.room.name]?.links)) targets.push(hub);
+    return targets;
+  }
   if(colony.hostiles.length)targets.push(...defenseSupplies(colony,reservations));
-  const service=serviceLink(creep,colony);if(service)targets.push(service);
-  if(!colony.hostiles.length){
+  else {
     for (const structure of colony.structures) {
       if ((structure.structureType === STRUCTURE_SPAWN || structure.structureType === STRUCTURE_EXTENSION) && structure.my) targets.push(structure);
     }
@@ -104,9 +118,8 @@ function recipients(colony,creep,reservations,plan) {
       if (structure.structureType === STRUCTURE_TOWER && structure.my) targets.push(structure);
     }
   }
-  const network=links.network(colony);
   const recovering = demand.recovering(colony);
-  if(!recovering && network.hub && network.controller && network.hub!==service) targets.push(network.hub);
+  if(!recovering && network.hub && network.controller) targets.push(network.hub);
   // Compare ticks of useful work left, including cargo reserved by earlier haulers.
   const buffer = (/** @type {Creep} */ worker) => {
     const energy = worker.store.getUsedCapacity(RESOURCE_ENERGY);
@@ -119,7 +132,7 @@ function recipients(colony,creep,reservations,plan) {
   const missedUpkeep = CONTROLLER_DOWNGRADE[controller.level] - controller.ticksToDowngrade >= CONTROLLER_DOWNGRADE_RESTORE;
   const refillUpgrader = plan.focused && upgrader && !plan.builders.has(upgrader.name) &&
     missedUpkeep && buffer(upgrader) < config.storageWorkerRefillTicks;
-  const consumers = recovering && controller.ticksToDowngrade >= config.downgradeUrgency
+  const consumers = recovering && !plan.urgent
     ? plan.workers.filter(worker => worker === upgrader || plan.builders.has(worker.name)) : plan.workers;
   targets.push(...consumers.slice().sort((a, b) =>
     (refillUpgrader ? Number(b === upgrader) - Number(a === upgrader) : 0) || buffer(a) - buffer(b) ||

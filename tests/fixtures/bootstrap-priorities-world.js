@@ -2,7 +2,7 @@
 // Attribute resolved transfers, including actors that expired after issuing the intent.
 function countTransfers(room) {
   const ledger = Memory.storageTest || (Memory.storageTest = {
-    deposits:0, withdrawals:0, distributorToSpawn:0, distributorToExtensions:0, fullNetworkTicks:0, roles:{},
+    deposits:0, withdrawals:0, distributorToSpawn:0, distributorToExtensions:0, distributorToHub:0, distributorToWorkers:0, fullNetworkTicks:0, roles:{},
   });
   if (room.energyAvailable === room.energyCapacityAvailable) ledger.fullNetworkTicks++;
   const bank = room.storage.id;
@@ -12,7 +12,10 @@ function countTransfers(room) {
     if (target === bank && ledger.roles[e.objectId] === 'hauler') ledger.deposits += amount;
     if (e.objectId === bank && ledger.roles[target] === 'distributor') ledger.withdrawals += amount;
     if (ledger.roles[e.objectId] === 'distributor') {
-      const type = Game.getObjectById(target)?.structureType;
+      const recipient = Game.getObjectById(target);
+      const type = recipient?.structureType;
+      if (type === STRUCTURE_LINK && recipient.pos.inRangeTo(room.storage,2)) ledger.distributorToHub += amount;
+      if (ledger.roles[target] === 'bootstrap') ledger.distributorToWorkers += amount;
       if (type === STRUCTURE_SPAWN) ledger.distributorToSpawn += amount;
       if (type === STRUCTURE_EXTENSION) ledger.distributorToExtensions += amount;
     }
@@ -20,6 +23,7 @@ function countTransfers(room) {
   ledger.roles = Object.fromEntries(room.find(FIND_MY_CREEPS).map(c => [c.id, c.memory.role]));
   return {stored:room.storage.store.energy, deposits:ledger.deposits, withdrawals:ledger.withdrawals,
     distributorToSpawn:ledger.distributorToSpawn, distributorToExtensions:ledger.distributorToExtensions,
+    distributorToHub:ledger.distributorToHub, distributorToWorkers:ledger.distributorToWorkers,
     fullNetworkTicks:ledger.fullNetworkTicks};
 }
 
