@@ -24,6 +24,11 @@ function run(creep,memory,reservations) {
   if (!active || returning) {
     creep.memory.task=active ? 'REMOTE_RETURN' : 'REMOTE_RETREAT';
     if (creep.room.name !== home) {movement.travel(creep,home,memory);return;}
+    if (energy && !storage?.my && creep.memory.role==='remoteHauler') {
+      const colony=require('colony.snapshot').create(homeRoom);
+      require('economy.hauler').deliver(creep,colony,memory.block,reservations);
+      return;
+    }
     if (energy && storage && storage.my) {
       const amount=Math.min(energy,storage.store.getFreeCapacity(RESOURCE_ENERGY)-(reservations.get(storage.id)||0));
       if (amount <= 0) {creep.memory.task='REMOTE_STORAGE_FULL';return;}

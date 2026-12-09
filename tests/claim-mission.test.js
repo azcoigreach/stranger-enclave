@@ -20,7 +20,7 @@ function world(){
 test('GCL and storage funding gates release exactly one mission across reset and engine rejection',()=>{
  const w=world(),{h,a,b,m}=w;const bank=a.room.storage;delete a.room.storage;w.update();
  assert.equal(m.claimDecision.reason,'NEED_STORAGE');a.room.storage=bank;h.Game.time+=25;
- bank.store.energy=50000+w.api().provision()-1;w.update();assert.equal(m.claimDecision.shortfall,1);
+ bank.store.energy=49999;w.update();assert.equal(m.claimDecision.shortfall,1);
  bank.store.energy++;h.Game.time+=25;w.update();const id=m.claimMission.id;h.reset();h.context.PathFinder.search=()=>({incomplete:false,path:[a.spawn.pos]});w.update();
  const mem=h.Memory.enclave;assert.equal(mem.claimMission.id,id);const c=h.addWorker(b.room,'claim');
  mem.claimMission.claimer=c.name;mem.claimMission.phase='travel';c.pos=position(10,11,b.room.name);c.owner={username:'test'};c.claimController=()=>-15;

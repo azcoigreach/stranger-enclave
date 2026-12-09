@@ -86,7 +86,8 @@ function recipients(colony,creep,reservations,plan) {
     if (structure.structureType === STRUCTURE_TOWER && structure.my) targets.push(structure);
   }
   const network=links.network(colony);
-  if(network.hub && network.controller && network.hub!==service) targets.push(network.hub);
+  const recovering = demand.recovering(colony);
+  if(!recovering && network.hub && network.controller && network.hub!==service) targets.push(network.hub);
   // Compare ticks of useful work left, including cargo reserved by earlier haulers.
   const buffer = (/** @type {Creep} */ worker) => {
     const energy = worker.store.getUsedCapacity(RESOURCE_ENERGY);
@@ -99,7 +100,9 @@ function recipients(colony,creep,reservations,plan) {
   const missedUpkeep = CONTROLLER_DOWNGRADE[controller.level] - controller.ticksToDowngrade >= CONTROLLER_DOWNGRADE_RESTORE;
   const refillUpgrader = plan.focused && upgrader && !plan.builders.has(upgrader.name) &&
     missedUpkeep && buffer(upgrader) < config.storageWorkerRefillTicks;
-  targets.push(...plan.workers.slice().sort((a, b) =>
+  const consumers = recovering && controller.ticksToDowngrade >= config.downgradeUrgency
+    ? plan.workers.filter(worker => worker === upgrader || plan.builders.has(worker.name)) : plan.workers;
+  targets.push(...consumers.slice().sort((a, b) =>
     (refillUpgrader ? Number(b === upgrader) - Number(a === upgrader) : 0) || buffer(a) - buffer(b) ||
     (plan.focused ? Number(plan.builders.has(b.name)) - Number(plan.builders.has(a.name)) : 0) ||
     a.name.localeCompare(b.name)));
@@ -210,4 +213,4 @@ function deliver(creep, colony, block, reservations, bankFirst = false) {
   creep.memory.lastAction = creep.transfer(target, RESOURCE_ENERGY, amount);
   if (creep.memory.lastAction === ERR_NOT_IN_RANGE) movement.move(creep, target.pos, 1, block);
 }
-module.exports = { run };
+module.exports = { run, deliver };

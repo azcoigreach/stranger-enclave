@@ -34,7 +34,7 @@ module.exports.loop = function () {
     Memory.seeded = true;
   }
   require('bot').loop();
-  const storageFlow = 'SCENARIO_VARIANT' === 'storage-hauler' ? countTransfers(room) : undefined;
+  const storageFlow = ['storage-hauler','reserve-recovery','claim-ready'].includes('SCENARIO_VARIANT') ? countTransfers(room) : undefined;
   if (Game.time % 25 !== 0) return;
   const owned = room.find(FIND_MY_STRUCTURES);
   const towers = owned.filter(s => s.structureType === STRUCTURE_TOWER);
@@ -43,5 +43,8 @@ module.exports.loop = function () {
     storage:!!room.storage, towers:towers.map(s => s.store.energy),
     sites:room.find(FIND_MY_CONSTRUCTION_SITES).map(s => [s.structureType, s.progress]),
     dropped:room.find(FIND_DROPPED_RESOURCES).reduce((n, r) => n + r.amount, 0),
+    remotes: Memory.enclave.colonies[room.name].expansion?.remotes?.map(op => ({room:op.room, delivered:op.delivered, reason:op.reason})),
+    claim: Memory.enclave.claimMission && {phase:Memory.enclave.claimMission.phase, target:Memory.enclave.claimMission.target,
+      child:Memory.enclave.claimMission.child?.reason, owned:Game.rooms[Memory.enclave.claimMission.target]?.controller?.my},
     storageFlow, alerts:Memory.enclave.alerts}));
 };

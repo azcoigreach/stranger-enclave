@@ -80,10 +80,10 @@ test('intel records actual slots, exits, reservation expiry and hostile capabili
 });
 function homeName(){return 'E23S47';}
 
-test('remote commitment waits for storage reserves and accepts only complete bounded routes',()=> {
-  const {h,home,colony,record,activate}=setup();home.room.storage.store.energy=1999;
-  assert.equal(activate(),undefined);assert.equal(record.expansion.reason,'WAIT_STORAGE_RESERVE');
-  home.room.storage.store.energy=5000;h.context.PathFinder.search=()=>({incomplete:true,path:[],cost:10});
+test('remote commitment waits for miner body capacity and accepts only complete bounded routes',()=> {
+  const {h,home,colony,record,activate}=setup();home.room.energyCapacityAvailable=700;
+  assert.equal(activate(),undefined);assert.equal(record.expansion.reason,'WAIT_HOME_CAPACITY');
+  home.room.energyCapacityAvailable=1300;h.context.PathFinder.search=()=>({incomplete:true,path:[],cost:10});
   assert.equal(activate(),undefined);assert.equal(record.expansion.reason,'NO_ECONOMIC_ROUTE');
   h.context.PathFinder.search=()=>({incomplete:false,path:[{}],cost:201});assert.equal(activate(),undefined);
   h.context.PathFinder.search=()=>({incomplete:false,path:[{}],cost:45});const op=activate();
@@ -137,7 +137,7 @@ test('spawn requests fund first transport, mining, reservation, then extra trans
   const reserver=role('reserve','reserver');assert.equal(req().body.length,16);
   const second=role('haul2','remoteHauler');second.body=Array.from({length:8},()=>({type:'carry',hits:100}));
   assert.equal(req(),null);reserver.ticksToLive=60;assert.equal(req().role,'reserver');
-  home.room.storage.store.energy=1999;assert.equal(req(),null);
+  home.room.energyCapacityAvailable=700;assert.equal(req(),null);
 });
 
 test('home recovery wins spawn arbitration even with an active funded remote',()=> {
@@ -146,12 +146,12 @@ test('home recovery wins spawn arbitration even with an active funded remote',()
   assert.equal(h.Memory.enclave.colonies[home.room.name].expansion.remote.spawnEnergy,0);
 });
 
-test('threat, stale vision and storage loss pause the operation without losing its source',()=> {
+test('threat and stale vision pause mining while storage loss preserves the home delivery route',()=> {
   const {h,home,away,memory,colony,record,activate}=setup();const op=activate();
   memory.intel[away.room.name].unsafeUntil=2000;h.load('operations.remote').update(colony(),memory,record);assert.equal(op.reason,'UNSAFE_REMOTE');
   h.Game.time=2001;h.load('operations.remote').update(colony(),memory,record);assert.equal(op.reason,'STALE_INTEL');
   h.load('territory.intel').observe(away.room,memory);h.load('operations.remote').update(colony(),memory,record);assert.equal(op.reason,'ACTIVE');
-  delete home.room.storage;h.load('operations.remote').update(colony(),memory,record);assert.equal(op.reason,'WAIT_STORAGE');assert.equal(op.room,away.room.name);
+  delete home.room.storage;h.load('operations.remote').update(colony(),memory,record);assert.equal(op.reason,'ACTIVE');assert.equal(op.room,away.room.name);
 });
 
 test('remote roles harvest, collect, deliver and reserve without claiming',()=> {
@@ -293,4 +293,22 @@ test('scouts do not follow an incomplete route into a cul-de-sac while refreshin
  const {h,memory,role}=setup(),c=role('scout','scout');
  h.context.PathFinder.search=()=>({incomplete:true,cost:25,path:[position(5,18,c.room.name)]});
  assert.equal(h.load('movement.remote').travel(c,'E24S47',memory,true),-2);assert.equal(c.calls.length,0);
+});
+
+test('a developed RCL3 spawn funds one adjacent mine and receives its first delivery before storage',()=>{
+  const {h,home,colony,memory,record,activate,role}=setup();
+  delete home.room.storage;
+  home.controller.level=3;
+  home.room.energyAvailable=home.room.energyCapacityAvailable=800;
+  const op=activate();
+  assert.ok(op);
+  role('survey','scout');
+  const request=h.load('operations.remote').request(colony(),memory,record);
+  assert.equal(request.role,'remoteHauler');
+  const haul=role('importer','remoteHauler',home.room,50);
+  haul.memory.sourceId=op.sourceId;
+  home.spawn.store.energy=150;
+  h.reset();
+  h.load('operations.roles').run(haul,h.Memory.enclave,new Map());
+  assert.equal(haul.calls[0].target,home.spawn);
 });

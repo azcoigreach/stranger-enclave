@@ -32,10 +32,10 @@ const pending = new Map();
 
 /** @param {ColonySnapshot} colony @param {BotMemory} memory @param {RemoteOperation[]} ops */
 function survey(colony, memory, ops) {
-  const storage = colony.room.storage;
-  if (!storage) return;
+  const anchor = colony.room.storage?.my ? colony.room.storage : colony.spawns[0];
+  if (!anchor) return;
   const home = colony.room.name;
-  const key = storage.id;
+  const key = anchor.id;
   let cache = pending.get(key);
   if (!cache || Game.time-cache.tick>150) {
     cache = {tick:Game.time, distances:new Map()};
@@ -67,7 +67,7 @@ function survey(colony, memory, ops) {
       let travel = cache.distances.get(routeKey);
       if (travel === undefined) {
         if (!runtime.optionalWorkAllowed()) return;
-        travel = movement.distance(storage.pos,new RoomPosition(source.x,source.y,room),source.slots);
+        travel = movement.distance(anchor.pos,new RoomPosition(source.x,source.y,room),source.slots);
         cache.distances.set(routeKey,travel);
       }
       result.travel = travel;

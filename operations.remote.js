@@ -32,6 +32,8 @@ function startupCost(op){return 750+100*op.carry+(op.reserve && op.reservationSh
 function update(colony,memory,record) {
   const state = record.expansion || (record.expansion = {reason:'WAIT_STORAGE'});
   const home = colony.room.name, storage = colony.room.storage;
+  const anchor = storage?.my ? storage : colony.spawns[0];
+  const canMine = anchor && colony.controller.level >= 3 && colony.room.energyCapacityAvailable >= 750;
   const ops=state.remotes || (state.remotes=state.remote ? [state.remote] : []);
   // Restore the compatibility alias after JSON serialization; never duplicate operation state.
   state.remote=ops[0];
@@ -39,7 +41,7 @@ function update(colony,memory,record) {
     if (op.measuredTick !== Game.time) {
       const actors = new Set(op.actors || []);
       for (const event of colony.room.getEventLog()) {
-        if (event.event === EVENT_TRANSFER && actors.has(event.objectId) && storage && event.data.targetId === storage.id &&
+        if (event.event === EVENT_TRANSFER && actors.has(event.objectId) &&
           event.data.resourceType === RESOURCE_ENERGY) op.delivered += event.data.amount;
       }
       op.measuredTick = Game.time;
@@ -54,7 +56,7 @@ function update(colony,memory,record) {
     if(op.retiring) op.reason='RETIRING_SURPLUS';
     else if (ranking.sponsor(memory,op.room)!==home) op.reason='OTHER_SPONSOR';
     else if (!adjacent || !territory.contains(op.room,memory.block)) op.reason = 'INVALID_REMOTE_BOUNDARY';
-    else if (!storage || !storage.my) op.reason = 'WAIT_STORAGE';
+    else if (!canMine) op.reason = 'WAIT_HOME_CAPACITY';
     else if (colony.hostiles.length) op.reason = 'HOME_THREAT';
     else if (!observation || Game.time-observation.lastSeen > 500) op.reason = 'STALE_INTEL';
     else if (observation.kind !== 'controller' || !intel.safe(observation,(colony.controller.owner && colony.controller.owner.username || ''))) op.reason = 'UNSAFE_REMOTE';
@@ -62,7 +64,7 @@ function update(colony,memory,record) {
     else {
       if (Game.time-op.checked >= 100 && runtime.optionalWorkAllowed()) {
         const source = observation.sources.find(s => s.id === op.sourceId);
-        const distance = source && storage && movement.distance(storage.pos,new RoomPosition(source.x,source.y,op.room),source.slots);
+        const distance = source && anchor && movement.distance(anchor.pos,new RoomPosition(source.x,source.y,op.room),source.slots);
         if(distance===null&&source)require('operations.passage').propose(memory,{home,room:op.room,x:source.x,y:source.y,range:1,kind:'mine',id:source.id});
         op.routeValid = distance !== null && distance !== undefined && distance <= config.maxRemoteTravel;
         if (source && op.routeValid && distance !== null && distance !== undefined) {
@@ -110,9 +112,9 @@ function update(colony,memory,record) {
   state.remote=ops[0];
   if(ops.filter(op=>!op.retiring).length>=target) {state.capacityReason='TARGET_MET';return;}
   if(ops.length && Game.time-(state.capacityChanged||0)<config.remoteResizeInterval) return;
-  if (!storage || !storage.my) {state.reason=state.capacityReason='WAIT_STORAGE';return;}
+  if (!canMine) {state.reason=state.capacityReason='WAIT_HOME_CAPACITY';return;}
   if (colony.hostiles.length) {state.reason=state.capacityReason='HOME_THREAT';return;}
-  if (storage.store.getUsedCapacity(RESOURCE_ENERGY) < (record.budget ? record.budget.reserveFloor+2000 : 2000)) {state.reason=state.capacityReason='WAIT_STORAGE_RESERVE';return;}
+  if (ops.length && (storage?.store.getUsedCapacity(RESOURCE_ENERGY) || 0) < (record.budget ? record.budget.reserveFloor+2000 : 2000)) {state.reason=state.capacityReason='WAIT_STORAGE_RESERVE';return;}
   if (!runtime.optionalWorkAllowed()) {state.reason=state.capacityReason='DEFERRED_CPU';return;}
   // Bound expensive path searches; keep failed surveys visible without retrying every tick.
   if ((Game.time + home.length) % 25 !== 0) return;
@@ -131,7 +133,7 @@ function update(colony,memory,record) {
     return;
   }
   const startup=startupCost(result.operation);
-  if(storage.store.getUsedCapacity(RESOURCE_ENERGY)<(budget?.reserveFloor||0)+startup){
+  if(ops.length && (storage?.store.getUsedCapacity(RESOURCE_ENERGY)||0)<(budget?.reserveFloor||0)+startup){
     state.capacityReason='STARTUP_SHORTFALL';return;
   }
   if((budget?.measuredSpawnLoad||0)>=config.maxSpawnUtilization){state.capacityReason='SPAWN_CAPACITY';return;}
@@ -161,14 +163,14 @@ function request(colony,memory,record) {
   }
   const ops=state && (state.remotes || (state.remote ? [state.remote] : [])) || [];
   const storage=colony.room.storage;
-  if(!storage || !storage.my || storage.store.getUsedCapacity(RESOURCE_ENERGY)<2000) return null;
+  if(colony.room.energyCapacityAvailable<750 || !colony.spawns.length) return null;
   /** @type {SpawnRequest[]} */
   const requests=[];
   for(const op of ops) {
   if(op.reason!=='ACTIVE' || op.retiring || ranking.sponsor(memory,op.room)!==home) continue;
   // Existing income must survive lengthy barricade work. A new operation still waits for ordinary buildings.
   const established=op.delivered>0 || population(home,'remoteMiner',op.room,op.sourceId).length>0;
-  if(!established && record.budget && storage.store.getUsedCapacity(RESOURCE_ENERGY)<record.budget.reserveFloor+startupCost(op))continue;
+  if(op!==ops[0] && !established && record.budget && (storage?.store.getUsedCapacity(RESOURCE_ENERGY)||0)<record.budget.reserveFloor+startupCost(op))continue;
   if(!established && missingBuildings.some(b=>b.type!==STRUCTURE_WALL && b.type!==STRUCTURE_RAMPART)) continue;
   // Spawn arbitration precedes optional state updates; validate today's safety observations directly.
   const observation=memory.intel[op.room];
