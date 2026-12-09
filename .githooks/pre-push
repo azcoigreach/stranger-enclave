@@ -4,9 +4,10 @@ set -euo pipefail
 while read -r local_ref sha remote_ref remote_sha; do
   [[ "$remote_ref" == refs/heads/* && "$local_ref" != '(delete)' ]] || continue
   branch=${remote_ref#refs/heads/}
-  match=$(gh pr list --state open --head "$branch" --json number,baseRefOid,isCrossRepository --jq '.[] | select(.isCrossRepository == false) | [.number,.baseRefOid] | @tsv')
-  while read -r number base; do
+  match=$(gh pr list --state open --head "$branch" --json number,isCrossRepository --jq '.[] | select(.isCrossRepository == false) | .number')
+  while read -r number; do
     [[ -n "$number" ]] || continue
+    base=$(gh api "repos/{owner}/{repo}/pulls/$number" --jq .base.sha)
     node tools/pr-version.js --check-commit "$number" "$base" "$sha"
   done <<< "$match"
 done
