@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.78]
+
 - Bootstrap construction rechecks tiles near the spawn when room obstacles change and preserves routes to reachable exits even in partially sealed rooms (#77).
+
+[PR #78](https://github.com/azcoigreach/stranger-enclave/pull/78)
 
 ## [0.2.76]
 
