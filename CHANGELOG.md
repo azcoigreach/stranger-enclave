@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Bootstrap construction rechecks tiles near the spawn when room obstacles change and preserves routes to reachable exits even in partially sealed rooms (#77).
+
 ## [0.2.76]
 
 - From RCL 5, engineers strengthen the weakest planned defenses while the colony saves for expansion. Towers handling fragile ramparts free the engineer to repair other planned barriers (#75).

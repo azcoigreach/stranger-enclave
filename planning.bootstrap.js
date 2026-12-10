@@ -1,4 +1,5 @@
 'use strict';
+const grid = require('planning.grid');
 const construction = require('economy.construction');
 const layout = require('planning.layout');
 const perimeter = require('planning.perimeter');
@@ -10,52 +11,42 @@ const mature = require('planning.mature');
  * per scheduled run. Preserves reachable tiles around all critical objects/exits.
  */
 
+/** @param {{x:number,y:number}} pos */
+const cell = pos => pos.y * 50 + pos.x;
+
+/** Capture the routes available before adding an obstacle. A sealed exit or an
+ * isolated wall can already be unreachable when a colony starts building.
+ * @param {ColonySnapshot} colony */
+function placementAccess(colony) {
+  const terrain = colony.room.getTerrain();
+  const walk = Array.from({length: 2500}, (_, i) => !(terrain.get(i % 50, Math.floor(i / 50)) & TERRAIN_MASK_WALL));
+  const existing = [...colony.structures, ...colony.sites];
+  for (const item of existing) {
+    if (item.structureType !== STRUCTURE_ROAD && item.structureType !== STRUCTURE_CONTAINER &&
+        !(item.structureType === STRUCTURE_RAMPART && 'my' in item && item.my)) walk[cell(item.pos)] = false;
+  }
+  for (const item of [...colony.sources, colony.controller, ...colony.room.find(FIND_MINERALS)]) walk[cell(item.pos)] = false;
+
+  const spawnNeighbors = grid.neighbors(cell(colony.spawns[0].pos));
+  const start = spawnNeighbors.find(i => walk[i]);
+  const before = grid.flood(walk, start === undefined ? [] : [start]);
+  const exits = colony.room.find(FIND_EXIT).map(cell).filter(i => before.has(i));
+  const targets = existing.map(s => grid.neighbors(cell(s.pos))).filter(tiles => tiles.some(i => before.has(i)));
+  for (const obj of [...colony.sources, colony.controller, ...colony.spawns]) targets.push(grid.neighbors(cell(obj.pos)));
+
+  return (/** @type {number} */ x, /** @type {number} */ y) => {
+    const candidate = y * 50 + x;
+    const origin = spawnNeighbors.find(i => before.has(i) && i !== candidate);
+    if (origin === undefined || !before.has(candidate)) return false;
+    const after = grid.flood(walk, [origin], new Set([candidate]));
+    return grid.neighbors(candidate).some(i => after.has(i)) && exits.every(i => after.has(i)) &&
+      targets.every(tiles => tiles.some(i => after.has(i)));
+  };
+}
+
 /** @param {ColonySnapshot} colony @param {number} x @param {number} y */
 function preservesAccess(colony, x, y) {
-  const terrain = colony.room.getTerrain();
-  const blocked = new Set([`${x},${y}`]);
-  for (const item of [...colony.structures, ...colony.sites]) {
-    if (item.structureType !== STRUCTURE_ROAD && item.structureType !== STRUCTURE_CONTAINER &&
-        !(item.structureType === STRUCTURE_RAMPART && 'my' in item && item.my)) blocked.add(`${item.pos.x},${item.pos.y}`);
-  }
-  for (const item of [...colony.sources, colony.controller, ...colony.room.find(FIND_MINERALS)]) blocked.add(`${item.pos.x},${item.pos.y}`);
-  const walkable = (/** @type {number} */ px, /** @type {number} */ py) => px >= 0 && py >= 0 && px < 50 && py < 50 &&
-    !(terrain.get(px, py) & TERRAIN_MASK_WALL) && !blocked.has(`${px},${py}`);
-  const anchor = colony.spawns[0].pos;
-  /** @type {Array<[number, number]>} */
-  const starts = [];
-  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-    if (walkable(anchor.x + dx, anchor.y + dy)) starts.push([anchor.x + dx, anchor.y + dy]);
-  }
-  if (!starts.length) return false;
-  const seen = new Set([starts[0].join(',')]);
-  const queue = [starts[0]];
-  for (let i = 0; i < queue.length; i++) {
-    const [px, py] = queue[i];
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-      const nx = px + dx, ny = py + dy, key = `${nx},${ny}`;
-      if (walkable(nx, ny) && !seen.has(key)) { seen.add(key); queue.push([nx, ny]); }
-    }
-  }
-  const critical = [...colony.sources, colony.controller, ...colony.spawns];
-  for (const object of critical) {
-    let reachable = false;
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-      if (seen.has(`${object.pos.x + dx},${object.pos.y + dy}`)) reachable = true;
-    }
-    if (!reachable) return false;
-  }
-  // Conservatively preserve all naturally walkable exits, including fragmented terrain.
-  for (const exit of colony.room.find(FIND_EXIT)) if (!seen.has(`${exit.x},${exit.y}`)) return false;
-  // New and existing planned structures must have an accessible interaction tile.
-  for (const position of [{ x, y }, ...colony.structures.map(s => s.pos), ...colony.sites.map(s => s.pos)]) {
-    let reachable = false;
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-      if (seen.has(`${position.x + dx},${position.y + dy}`)) reachable = true;
-    }
-    if (!reachable) return false;
-  }
-  return true;
+  return placementAccess(colony)(x, y);
 }
 
 /** @param {ColonySnapshot} colony @param {ColonyRecord} record @param {() => boolean} allowed */
@@ -87,6 +78,15 @@ function run(colony, record, allowed) {
   }
   const anchor = colony.spawns[0].pos;
   const terrain = colony.room.getTerrain();
+  // A resume point is valid only for the same anchor and occupied tiles. Old
+  // records lack this key and start a fresh nearest-first search once.
+  const occupancy = existing.map(s => cell(s.pos) + '/' + s.structureType +
+    (s.structureType === STRUCTURE_RAMPART && 'my' in s && s.my ? '/owned' : '')).sort();
+  const searchKey = [cell(anchor), ...occupancy].join('|');
+  if (record.plannerSearchKey !== searchKey) {
+    record.plannerCursor = 0;
+    record.plannerSearchKey = searchKey;
+  }
   // Parity spacing leaves walkways; ordered by distance without assuming a fixed footprint.
   const candidates = [];
   for (let x = 3; x <= 46; x++) for (let y = 3; y <= 46; y++) {
@@ -94,6 +94,8 @@ function run(colony, record, allowed) {
   }
   candidates.sort((a, b) => Math.max(Math.abs(a.x - anchor.x), Math.abs(a.y - anchor.y)) -
     Math.max(Math.abs(b.x - anchor.x), Math.abs(b.y - anchor.y)) || a.x - b.x || a.y - b.y);
+  /** @type {ReturnType<typeof placementAccess> | undefined} */
+  let accessible;
   for (let attempt = 0; attempt < 12 && allowed(); attempt++) {
     const index = (record.plannerCursor || 0) % candidates.length;
     record.plannerCursor = index + 1;
@@ -103,7 +105,8 @@ function run(colony, record, allowed) {
     if (existing.some(s => s.pos.x === x && s.pos.y === y)) continue;
     if ([...colony.sources, colony.controller, ...colony.room.find(FIND_MINERALS), ...colony.spawns].some(s =>
       Math.max(Math.abs(s.pos.x - x), Math.abs(s.pos.y - y)) <= 2)) continue;
-    if (!preservesAccess(colony, x, y)) continue;
+    accessible ??= placementAccess(colony);
+    if (!accessible(x, y)) continue;
     const result = colony.room.createConstructionSite(x, y, type);
     if (result === OK) layout.rememberSite(record, { type, x, y });
     record.planning = result === OK ? `PLACED_${type}_${x}_${y}` : `SITE_FAILED_${result}`;

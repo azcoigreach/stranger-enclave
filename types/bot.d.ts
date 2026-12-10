@@ -20,6 +20,7 @@ interface ColonyRecord {
   spawnResult?: number;
   planning?: string;
   plannerCursor?: number;
+  plannerSearchKey?: string;
   routes?: Record<string, { tick: number; roundTrip: number; minerTravel: number; reachable: boolean }>;
   staffing?: { minerWork: number; haulCarry: number; workerWork: number; requiredMinerWork: number; requiredHaulCarry: number; requiredWorkerWork: number };
   economy?: EconomyMetrics;
