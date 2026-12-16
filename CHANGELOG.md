@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.80]
+
 - Post a ranged guard beside a claimed room’s first spawn site and renew coverage until construction finishes (#79).
+
+[PR #80](https://github.com/azcoigreach/stranger-enclave/pull/80)
 
 ## [0.2.76]
 
