@@ -51,6 +51,11 @@ module.exports.loop = function loop() {
     runtime.guard(memory, `evacuation:${creep.name}`,()=>{if(require('defense.civilian').run(creep,memory)){evacuated.add(creep.name);require('movement.yield').hold(creep);}});
   }
   for(const creep of Object.values(Game.creeps).sort((a,b)=>a.name.localeCompare(b.name))){
+    if(creep.memory.role==='spawnGuard'){
+      runtime.guard(memory, `spawn-guard:${creep.name}`,()=>require('defense.guard').run(creep,memory));
+      require('movement.yield').hold(creep);
+      continue;
+    }
     if(creep.memory.role!=='defender')continue;
     runtime.guard(memory, `defender:${creep.name}`,()=>require('defense.roles').run(creep,memory));
     require('movement.yield').hold(creep);

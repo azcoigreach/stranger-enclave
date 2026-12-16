@@ -21,8 +21,8 @@ function safe(name,memory,username){
  * route across unknown rooms or unobserved hostile structures is admitted.
  * @param {RoomPosition} origin @param {RoomPosition} target @param {number} range
  * @param {BotMemory} memory @param {string} username @param {boolean} combat @param {boolean} homeRally
- * @param {Array<{pos:RoomPosition,range:number}>} [rallyGoals] */
-function path(origin,target,range,memory,username,combat=false,homeRally=false,rallyGoals){
+ * @param {Array<{pos:RoomPosition,range:number}>} [rallyGoals] @param {RoomPosition} [blockedTile] */
+function path(origin,target,range,memory,username,combat=false,homeRally=false,rallyGoals,blockedTile){
   if(!territory.contains(origin.roomName,memory.block)||!territory.contains(target.roomName,memory.block))return null;
   if(origin.roomName!==target.roomName && !Object.values(Game.map.describeExits(origin.roomName)||{}).includes(target.roomName))return null;
   const ownedRally=homeRally && Game.rooms[target.roomName]?.controller?.my;
@@ -49,6 +49,7 @@ function path(origin,target,range,memory,username,combat=false,homeRally=false,r
             for(let y=Math.max(0,hostile.pos.y-reach);y<=Math.min(49,hostile.pos.y+reach);y++)matrix.set(x,y,255);
         }
       }
+      if(blockedTile?.roomName===name)matrix.set(blockedTile.x,blockedTile.y,255);
       return matrix;
     }});
   return result.incomplete?null:result;

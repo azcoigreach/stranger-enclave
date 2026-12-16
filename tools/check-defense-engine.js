@@ -87,6 +87,49 @@ for(const [label,foeBody] of [['unarmed raider',['work','carry','move']],['melee
   assert.deepEqual(raw.interRoom,{room:w.home.room.name,x:49,y:25});
   results.push({scenario:'unguarded remote withdrawal',fallback:c.memory.evacuation.fallback,resolvedExit:raw.interRoom,civilianWorkIntents:0});
 }
+// A MOVE-only scout advances toward an occupied colony's first spawn site.
+// Compare the same approach with and without the standing guard.
+for(const protectedSite of [false,true]){
+  const w=world(),{h,home,remote}=w,room=remote.room.name;
+  remote.controller.my=true;remote.controller.owner=home.controller.owner;
+  const site={_id:'site',type:'constructionSite',user:'friendly',structureType:'spawn',
+    name:'First',room,x:20,y:20,progress:14960,progressTotal:15000};
+  remote.objects[h.constants.FIND_MY_CONSTRUCTION_SITES]=[{structureType:'spawn',pos:position(20,20,room)}];
+  h.Memory.enclave.claimMission={home:home.room.name,target:room,phase:'support'};
+  w.observe();
+  const colonies=[home,remote].map(r=>h.load('colony.snapshot').create(r.room));
+  h.load('defense.dispatch').update(colonies,h.Memory.enclave);
+  const request=h.load('defense.dispatch').request(colonies[0],h.Memory.enclave);
+  assert.equal(request.role,'spawnGuard');
+  const guard=creep('guard',request.body,'friendly',20,19),scout=creep('scout',['move'],'visitor',24,20);
+  const pioneer=creep('builder',['work','carry','move'],'friendly',19,20);
+  pioneer.store.energy=50;
+  const actor=h.addWorker(remote.room,'guard');
+  Object.assign(actor.memory,{role:request.role,targetRoom:room});
+  actor.pos=position(guard.x,guard.y,room);
+  const observed=enemy(w,remote,['move'],{owner:{username:'visitor'}});
+  const s=scope([site,pioneer,scout,...(protectedSite?[guard]:[])]);
+  s.stats={inc(){}};
+  s.roomController={user:'friendly',level:1};
+  for(let tick=0;tick<10&&s.roomObjects.site;tick++){
+    begin(s);
+    if(s.roomObjects.scout){
+      observed.pos=position(scout.x,scout.y,room);actor.calls=[];
+      if(protectedSite){
+        h.load('defense.guard').run(actor,h.Memory.enclave);
+        if(actor.calls.some(c=>c.action==='rangedAttack'&&c.target===observed))
+          intent('creeps/rangedAttack')(guard,{id:'scout'},s);
+      }
+      if(scout.x>site.x)intent('creeps/move')(scout,{direction:7},s);
+    }
+    intent('creeps/build')(pioneer,{id:'site'},s);
+    resolve(s);
+  }
+  assert.equal(Object.values(s.roomObjects).some(o=>o.type==='spawn'),protectedSite);
+  assert.equal(Boolean(s.roomObjects.scout),!protectedSite);
+  assert.equal(s.roomObjects.site,undefined);
+  results.push({scenario:'scout approaches first spawn',guard:protectedSite,spawnCompleted:protectedSite,ticks:s.gameTime-1});
+}
 console.log(JSON.stringify({engine:require(path.join(engine,'package.json')).version,node:process.version,
   isolation:'in-memory engine processors; no server connection, database, world reset, or activation',
   limits:'Supplied paths and hostiles, fixed positions during combat; not a live-server raid, full-world simulation, or CPU benchmark.',results},null,2));
