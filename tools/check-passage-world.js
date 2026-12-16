@@ -1,6 +1,19 @@
 'use strict';
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const rows=fs.readFileSync(process.argv[2],'utf8').trim().split('\n').map(line=>JSON.parse(line));
+if(process.argv[3]==='open-entrance'){
+  const at=(row,name)=>row.crew.find(c=>c[0]===name)?.[2];
+  const minerAt=(row)=>at(row,'route-miner');
+  const escaped=rows.find(r=>minerAt(r)?.roomName==='W7N6');
+  const mining=rows.find(r=>escaped&&r.t>escaped.t&&minerAt(r)?.roomName==='W6N6'&&
+    Math.max(Math.abs(minerAt(r).x-12),Math.abs(minerAt(r).y-25))===1);
+  const receipt=rows.find(r=>mining&&r.t>mining.t&&r.deposit>0);
+  assert.ok(escaped&&mining&&receipt,'stranded miner escapes, reaches source and hauler delivers');
+  assert.ok(rows.some(r=>r.reserved>0),'controller reservation succeeds');
+  assert.ok(rows.every(r=>r.count===30&&r.otherIntact&&r.chosen===250000&&!Object.keys(r.alerts).length));
+  console.log({escaped:escaped.t,mining:mining.t,firstDeposit:receipt.deposit,depositTick:receipt.t});
+  process.exit(0);
+}
 assert.equal(rows[0].count,48);
 const opened=rows.find(r=>r.count===47);
 assert(opened&&opened.chosen===undefined);

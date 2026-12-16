@@ -126,3 +126,7 @@ The baseline and updated RCL 5 runs started with the same seeded structures and 
 ### Planned defenses and neutral passages (#73)
 
 In the disposable RCL 5 `defense-start` scenario, the home started with 9,900 stored energy, both links and a saved two-tile perimeter. Both the wall and the rampart existed by the tick 75 sample, with 8,550 energy still in storage. In the `passage-world.py` variant `survey-access`, the observer revealed a neutral controller behind 48 walls. The passage worker opened one wall by tick 24. The other 47 retained their initial hit points through tick 100. Both game runs recorded the launcher's initial room-status parse error and completed with empty bot alerts.
+
+### Walled remote entrances (#81)
+
+In the disposable `passage-world.py` variant `open-entrance`, a miner starts inside a disconnected border pocket. The hauler and reserver start in the sponsor room. Run through tick 160, then run `node tools/check-passage-world.js <samples.jsonl> open-entrance` to verify escape, arrival at the source, a resolved storage transfer, controller reservation and intact walls. The sealed-wall variant separately checks a single dismantle and reuse of the opening.

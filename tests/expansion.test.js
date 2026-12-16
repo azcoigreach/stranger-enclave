@@ -312,3 +312,20 @@ test('a developed RCL3 spawn funds one adjacent mine and receives its first deli
   h.load('operations.roles').run(haul,h.Memory.enclave,new Map());
   assert.equal(haul.calls[0].target,home.spawn);
 });
+
+test('after a reset remote crews path toward the work tile and respect remembered walls without vision',()=>{
+  const {h,away,home,role,memory,activate}=setup();activate();
+  const miner=role('miner','remoteMiner'),reserver=role('reserver','reserver');
+  const info=memory.intel[away.room.name];
+  info.wallAccess={home:home.room.name,tick:1,signature:'wall',walls:[{x:2,y:25}],blocked:[]};
+  delete h.Game.rooms[away.room.name];h.reset();
+  const goals=[];
+  h.context.PathFinder.search=(origin,goal,opts)=>{
+    assert.equal(opts.roomCallback(away.room.name).get(2,25),255);
+    goals.push([goal.pos.x,goal.pos.y,goal.range]);
+    return {incomplete:false,cost:45,path:[position(19,20,away.room.name)]};
+  };
+  for(const c of [miner,reserver])h.load('operations.roles').run(c,h.Memory.enclave,new Map());
+  const source=info.sources.find(s=>s.id===miner.memory.sourceId);
+  assert.deepEqual(goals,[[source.x,source.y,1],[info.controller.x,info.controller.y,1]]);
+});
