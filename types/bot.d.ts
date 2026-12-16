@@ -61,7 +61,7 @@ interface BotMemory {
   claimMission?:{id:string;home:string;target:string;phase:string;started:number;remaining:number;provisioned:number;spawnTicks:number;child?:ChildSupport;claimer?:string};
   mineralNeeds?:string[];
   claimRanking?:{tick:number;resurvey:string[];rooms:{name:string;status:string;energy:number;neighborhood:number;defense:number;mineral:number;score:number}[]};
-  defense?: {tick:number;rooms:Record<string,DefenseIncident>};
+  defense?: {guardRequest?:SpawnRequest;tick:number;rooms:Record<string,DefenseIncident>};
   version: number;
   /** Required by schema 2; absent only in legacy schema 1 before migration. */
   home?: string;

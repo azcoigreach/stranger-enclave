@@ -30,7 +30,7 @@ function run(colony, memory, record) {
   let body = bodyFor(colony.room.energyAvailable, active.length);
   const leadTime = config.maxWorkerUnits * 3 * CREEP_SPAWN_TIME + 50;
   const viable = generalists.filter(c => c.spawning || (c.ticksToLive || 0) > leadTime).length;
-  const pending = colony.spawns.filter(s => s.spawning && !Game.creeps[s.spawning.name] && Memory.creeps[s.spawning.name]?.role!=='defender').length;
+  const pending = colony.spawns.filter(s => s.spawning && !Game.creeps[s.spawning.name] && !['defender','spawnGuard'].includes(Memory.creeps[s.spawning.name]?.role||'')).length;
   record.workers = colony.workers.filter(c => !c.spawning).length;
   record.desired = plan.specialized ? undefined : desired;
   record.staffing = plan.specialized ? {

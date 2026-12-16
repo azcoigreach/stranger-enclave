@@ -98,13 +98,14 @@ function update(colonies,memory){
       busy.add(home);break;
     }
   }
+  state.guardRequest=require('defense.guard').plan(colonies,memory);
 }
 /** All intents still pass through economy.spawn. Critical miners and first
  * transport win, followed by defense before optional consumers/expansion.
  * @param {ColonySnapshot} colony @param {BotMemory} memory @returns {SpawnRequest|null} */
 function request(colony,memory){
   if(memory.defense?.tick!==Game.time)return null;
-  return Object.values(memory.defense.rooms).map(s=>s.request).find(r=>r?.sponsor===colony.room.name)||null;
+  return Object.values(memory.defense.rooms).map(s=>s.request).find(r=>r?.sponsor===colony.room.name)||(memory.defense.guardRequest?.sponsor===colony.room.name?memory.defense.guardRequest:null);
 }
 /** Account only accepted spawn intents, never failed attempts. @param {SpawnRequest} request @param {string} name @param {BotMemory} memory */
 function spawned(request,name,memory){
