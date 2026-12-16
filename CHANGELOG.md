@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.82]
+
 - Remote miners, haulers and reservers use entrances that reach their work in walled rooms and can backtrack out of isolated border pockets (#81).
+
+[PR #82](https://github.com/azcoigreach/stranger-enclave/pull/82)
 
 ## [0.2.80]
 
