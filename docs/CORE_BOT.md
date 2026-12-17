@@ -212,6 +212,20 @@ After home production and survey requests, remote spawn selection compares eligi
 A viable or spawning reserver covers its operation. When none is viable, a new reserver is requested only if owned reservation has at most `max(reservationLeadTicks, sourceTravel + spawnTime + 20)` ticks remaining; `reservationLeadTicks` defaults to 1,000. An unreserved room has zero remaining. This uses observed reservation expiry rather than replacing every dead reserver despite a large banked reservation. Safety, affordability, storage and home-recovery gates remain; the lead window is a scheduling policy, not guaranteed reservation continuity under prolonged spawn contention.
 
 
+### Controller signs
+
+Colony upgraders write `Colony of the Stranger Enclave | 🟢 🔷`. The assigned reserver writes `Mining grounds of the Stranger Enclave | 🟡 🔶` at an active mining room once its own reservation is visible.
+
+| Field | Operator key |
+| --- | --- |
+| Workforce and room health | 🟢 healthy · 🟡 strained · 🔴 critical · ⚪ unknown |
+| Room quotas | 🔷 met · 🔶 below target · ◇ insufficient observations |
+
+- **Colony health.** A missing spawn, no working generalist, or an urgent downgrade is critical. One working generalist is strained. A specialized room is also strained if any reachable source lacks an assigned miner or hauler, or no source is reachable. Two working generalists and coverage of the applicable sources are healthy. If the demand plan is unavailable and no critical condition is visible, health is unknown. A working crew member must be out of spawn and evacuation, with active MOVE and the parts its role needs.
+- **Colony quota.** A bootstrap room compares its working generalists with its workforce target. A specialized room compares the confirmed harvest at each reachable source with that source’s sustainable production over a completed 300-tick window. Each source must meet its own target. A missing comparable window, an empty set of reachable sources, a change of targets, or an observation gap gives ◇ until a comparable window is available.
+- **Mining-room health and quota.** A source has coverage when its assigned miner and hauler are available, including normal travel. Coverage at every active source is healthy, partial crews are strained, and loss of all mining and hauling crews is critical. Each active source’s measured delivery rate at home must meet its own planned gross income over a completed 500-tick sample. If any source lacks a full sample observed continuously under its current target, the quota reads ◇.
+- **Timing.** An upgrader already next to the controller can sign while upgrading. When the sign needs changing, one nearby upgrader may take up to two steps during a two-tick opportunity every 50 ticks. The approach respects station reservations, supply lanes, traffic yields, hostiles and urgent downgrade work. A reserver signs during its regular visit. Both use the latest status at contact and skip matching text. A room can keep an older sign until its next visit.
+
 ### Software version and startup
 
 Root `version.js` exports the software release version, independent of Memory schema 2 and planner schema versions. `core.runtime.startup()` prints `[enclave:startup] Stranger Enclave v0.1.0 (tick …)` on the first loop of every loaded runtime, before Memory initialization. A module-local flag suppresses later ticks; global reset or a new runtime permits a fresh banner even when the version is unchanged. No persistent Memory marker suppresses startup messages. The build-free game module set includes `version.js`.

@@ -136,3 +136,9 @@ In the disposable `passage-world.py` variant `open-entrance`, a miner starts ins
 Run `python3 tools/run-private-world.py <server> scout-exit-world.py <new-directory> survey <unused-port> 60` with two free consecutive ports. The scout starts at (0,25) in a neutral neighbor with the owned room visible and all other targets blocked for 500 ticks. Check `samples.jsonl` for an interior position by tick 2, continued residence in the neutral room and empty alerts. The fixture sets the initial assignment once and runs the full bot each tick.
 
 With stock engine 4.3.0 and no mods, baseline `3d18565` crossed the exit on all 29 transitions through tick 30. The repair moved to (1,26) by tick 2 and stayed there through tick 60. The deterministic suite covers CPU deferral, all four edges, retreat, path rejection, retry expiry and resuming surveys after a global reset.
+
+### Territorial controller signs (#84)
+
+Run `python3 tools/run-private-world.py <server> room-signs-world.py <new-directory> signs <unused-port> 1100`. The fixture starts with empty signs, an upgrader near the owned controller and a reserver next to an unreserved mining controller. It seeds a single active remote assignment and runs the full bot. The console observer samples the resolved controller signs, reservation and bot alerts.
+
+With stock engine 4.3.0 and no mods, the colony wrote 🟢 ◇ at tick 1, 🟢 🔶 at tick 301, and 🟢 🔷 at tick 619. The remote gained a reservation, wrote 🟢 ◇ at tick 2, then 🟢 🔶 at tick 1001. Both sign timestamps held through tick 1100. The final sample still showed an active reservation and all sampled bot alert maps were empty. A browser rendering of the installed Steam client’s controller-properties template using the resolved sign samples showed legible circles and all three quota diamonds at the normal sidebar width. [Controller panel captures](validation/room-signs-84.png)

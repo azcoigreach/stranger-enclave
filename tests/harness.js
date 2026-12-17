@@ -115,7 +115,7 @@ function harness(savedMemory = {}, options = {}) {
       moveByPath(path) { this.calls.push({ action: 'path', path }); return 0; },
       move(direction) { this.calls.push({ action: 'step', direction }); return 0; },
       moveTo(target, opts) { this.calls.push({ action: 'move', target, opts }); return 0; } };
-    for (const action of ['attack','rangedAttack','heal','rangedHeal','repair', 'reserveController', 'pickup', 'withdraw', 'harvest', 'upgradeController', 'transfer', 'build']) {
+    for (const action of ['attack','rangedAttack','heal','rangedHeal','repair', 'reserveController', 'signController', 'pickup', 'withdraw', 'harvest', 'upgradeController', 'transfer', 'build']) {
       creep[action] = function(target, resource, amount) { this.calls.push({ action, target, resource, amount }); return this.actionResults[action] ?? 0; };
     }
     Object.defineProperty(creep, 'memory', { get: () => savedMemory.creeps[name], set: value => { savedMemory.creeps[name] = value; } });

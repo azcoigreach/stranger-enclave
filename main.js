@@ -99,6 +99,7 @@ module.exports.loop = function loop() {
     for (const creep of colony.workers) {
       runtime.guard(memory, `worker:${creep.name}`, () => workers.run(creep, colony, memory.block, deliveries));
     }
+    runtime.guard(memory, `sign:${name}`, () => require('reporting.signs').owned(colony, record));
   }
   for (const colony of colonies) {
     runtime.guard(memory, `operations:${colony.room.name}`, () => operations.update(colony,memory,memory.colonies[colony.room.name]));

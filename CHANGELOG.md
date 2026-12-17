@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.89]
+
+- Colony upgraders and mining-room reservers mark their territory with a health circle and a quota diamond (#84).
+
+[PR #89](https://github.com/azcoigreach/stranger-enclave/pull/89)
+
 ## [0.2.88]
 
 - Scouts step inside safe rooms before choosing another survey and wait when all reachable reports are fresh. Remote movement now reports rejected paths accurately (#85, recurrence of #57).

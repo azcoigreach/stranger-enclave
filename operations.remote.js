@@ -49,7 +49,7 @@ function update(colony,memory,record) {
       op.actors = population(home,'remoteHauler',op.room,op.sourceId).map(c => c.id);
       const sample=op.deliverySample;
       if(!sample) op.deliverySample={tick:Game.time,delivered:op.delivered,rate:-1};
-      else if(Game.time-sample.tick>=500) op.deliverySample={tick:Game.time,delivered:op.delivered,
+      else if(Game.time-sample.tick>=500) op.deliverySample={tick:Game.time,from:sample.tick,delivered:op.delivered,
         rate:(op.delivered-sample.delivered)/(Game.time-sample.tick)};
     }
     const observation = memory.intel[op.room];
@@ -84,6 +84,9 @@ function update(colony,memory,record) {
       n+(r.resourceType===RESOURCE_ENERGY && r.pos.inRangeTo(source,2) ? r.amount : 0),0);
     if(op.reason==='ACTIVE' && miner && (pile||0)>=500)op.backlogSince ??= Game.time;
     else delete op.backlogSince;
+    if (op.reason === 'ACTIVE' && source && op.grossIncome)
+      require('reporting.signs').track(op, String(op.grossIncome));
+    else delete op.signTarget;
     state.reason = op.reason;
   }
   const target=record.budget ? record.budget.remoteTarget : 1;
