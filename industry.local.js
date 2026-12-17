@@ -15,7 +15,7 @@ function run(colony, record, memory, evacuated) {
   const labs = colony.structures.filter((/** @type {AnyStructure} */ s) => s.structureType === STRUCTURE_LAB && s.my && s.isActive());
   const activeLabs = /** @type {StructureLab[]} */ (labs);
   for (const s of [bank,room.terminal,...activeLabs.filter(l=>!state.boostLabs?.includes(l.id))]) if (s?.isActive()) stock.count(state.stock,s.store);
-  for (const c of crew) stock.count(state.transit,c.store);
+  for (const c of crew) if (stock.canHaul(c)) stock.count(state.transit,c.store);
   const miners = crew.filter(c=>c.memory.role==='mineralMiner');
   if (state.observedTick !== Game.time) {
     /** @type {Set<string>} */
@@ -26,8 +26,13 @@ function run(colony, record, memory, evacuated) {
     }
     state.miners=miners.map(c=>c.id); state.observedTick=Game.time;
   }
-  if (!bank?.isActive() || colony.hostiles.length || colony.controller.level < 6) {
-    state.reaction = state.mining = 'WAIT_SAFE_ACTIVE_STORAGE'; delete state.batch; return;
+  if (!bank?.isActive() || colony.hostiles.length) {
+    state.reaction = state.mining = 'WAIT_SAFE_ACTIVE_STORAGE'; return;
+  }
+  if (colony.controller.level < 6) {
+    state.reaction = state.mining = 'WAIT_RCL6';
+    runMiners(miners,bank,memory,evacuated);
+    return;
   }
   const mineral = room.find(FIND_MINERALS)[0];
   const extractor = colony.structures.find(s=>s.structureType === STRUCTURE_EXTRACTOR && s.my && s.isActive() && mineral && s.pos.isEqualTo(mineral.pos));
@@ -47,16 +52,22 @@ function run(colony, record, memory, evacuated) {
     stock.total(state,mineral.mineralType) >= target ? 'TARGET_MET' : !bank.store.getFreeCapacity() ? 'STORAGE_FULL' :
     !funded ? 'WAIT_RESERVE' : !optional ? 'DEFERRED_CPU' : 'MINING';
   state.minerNeeded = state.mining === 'MINING';
+  runMiners(miners,bank,memory,evacuated,mineral,state.minerNeeded && extractor?.structureType===STRUCTURE_EXTRACTOR ? extractor : undefined);
+}
+/** @param {Creep[]} miners @param {StructureStorage} bank @param {BotMemory} memory @param {Set<string>} evacuated
+ * @param {Mineral} [mineral] @param {StructureExtractor} [extractor] */
+function runMiners(miners,bank,memory,evacuated,mineral,extractor) {
   for (const c of miners) {
-    if (c.spawning || evacuated.has(c.name) || c.room.name !== room.name || !mineral) continue;
-    const resource = mineral.mineralType;
-    if (c.store[resource] && (!state.minerNeeded || c.store.getFreeCapacity() === 0 || (c.ticksToLive || 0) < 75)) c.memory.mineralReturning = true;
-    if (!c.store[resource]) delete c.memory.mineralReturning;
-    if (c.memory.mineralReturning) {
-      c.memory.task = 'DELIVER_' + resource;
-      if (c.transfer(bank,resource) === ERR_NOT_IN_RANGE) movement.move(c,bank.pos,1,memory.block);
-    } else if (state.minerNeeded && extractor?.structureType === STRUCTURE_EXTRACTOR) {
-      c.memory.task = 'MINE_' + resource;
+    if (c.spawning || evacuated.has(c.name) || c.room.name!==bank.room.name || !stock.canHaul(c)) continue;
+    const mining = mineral && extractor && c.getActiveBodyparts(WORK)>0;
+    const cargo = /** @type {ResourceConstant|undefined} */ (Object.keys(c.store).find(k=>c.store[/** @type {ResourceConstant} */ (k)]>0));
+    if (!cargo) delete c.memory.mineralReturning;
+    else if (!mining || c.store.getFreeCapacity()===0 || (c.ticksToLive || 0)<75) c.memory.mineralReturning=true;
+    if (cargo && c.memory.mineralReturning) {
+      c.memory.task = 'DELIVER_' + cargo;
+      if (c.transfer(bank,cargo)===ERR_NOT_IN_RANGE) movement.move(c,bank.pos,1,memory.block);
+    } else if (mining) {
+      c.memory.task = 'MINE_' + mineral.mineralType;
       if (!c.pos.isNearTo(mineral)) movement.move(c,mineral.pos,1,memory.block);
       else if (!extractor.cooldown) c.harvest(mineral);
     }
@@ -72,7 +83,7 @@ function recoveryHeadroom(room) {
 function haul(colony,record,memory,evacuated,reservations = new Map()) {
   const state = record.industry, bank = colony.room.storage;
   if (!state || !bank?.isActive() || colony.hostiles.length) return;
-  const haulers = stock.crew(colony.room).filter(c=>c.memory.role==='industryHauler' && !c.spawning &&
+  const haulers = stock.crew(colony.room).filter(c=>c.memory.role==='industryHauler' && !c.spawning && stock.canHaul(c) &&
     !evacuated.has(c.name) && c.room.name===colony.room.name);
   const terminal = colony.room.terminal;
   const spendable = stock.spendable(record,colony.room);
@@ -119,17 +130,22 @@ function haul(colony,record,memory,evacuated,reservations = new Map()) {
 function request(colony,record) {
   const state = record.industry;
   if (!state || colony.controller.level < 6 || colony.hostiles.length) return null;
-  const recovery = state.haul?.resource===RESOURCE_ENERGY && state.haul.from===colony.room.terminal?.id &&
-    state.haul.to===colony.room.storage?.id;
-  const budget = recovery ? state.haul?.amount || 0 : stock.spendable(record,colony.room);
-  const crew = stock.crew(colony.room);
-  const role = state.haul && !crew.some(c=>c.memory.role==='industryHauler') ? 'industryHauler' :
-    state.minerNeeded && !crew.some(c=>c.memory.role==='mineralMiner') ? 'mineralMiner' : null;
+  const room = colony.room, crew = stock.crew(room);
+  const staffed = /** @param {'industryHauler'|'mineralMiner'} role */ role => crew.some(c=>c.memory.role===role &&
+    (c.spawning || (stock.canHaul(c) && (role!=='mineralMiner' || c.getActiveBodyparts(WORK)>0))));
+  const role = state.haul && !staffed('industryHauler') ? 'industryHauler' :
+    state.minerNeeded && !staffed('mineralMiner') ? 'mineralMiner' : null;
   if (!role) return null;
+  const task = state.haul;
+  let budget = Math.max(0,stock.spendable(record,room));
+  if (role==='industryHauler' && task?.resource===RESOURCE_ENERGY && room.terminal?.isActive() && room.storage?.isActive() &&
+      task.from===room.terminal.id && task.to===room.storage.id) {
+    budget = Math.max(budget,Math.min(task.amount,room.terminal.store.energy,room.storage.store.getFreeCapacity()));
+  }
   const unit = role === 'industryHauler' ? [CARRY,MOVE] : [WORK,WORK,CARRY,MOVE,MOVE];
   const cost = unit.reduce((sum,p)=>sum+BODYPART_COST[p],0);
   const count = Math.min(role==='industryHauler'?8:4,Math.floor(colony.room.energyCapacityAvailable/cost),
     Math.floor(budget/cost));
-  return count ? {role,body:Array.from({length:count},()=>unit).flat(),priority:10,reason:'INDUSTRY_DEMAND'} : null;
+  return count>0 ? {role,body:Array.from({length:count},()=>unit).flat(),priority:10,reason:'INDUSTRY_DEMAND'} : null;
 }
 module.exports = {run,haul,request};

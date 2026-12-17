@@ -38,6 +38,21 @@ function makeSpace(terminal,bank,keep,amount) {
     (keep!==RESOURCE_ENERGY && terminal.store[keep]>0 ? keep : undefined);
   return resource ? job(terminal,bank,resource,Math.min(amount,resource===RESOURCE_ENERGY ? terminal.store.energy-1000 : terminal.store[resource])) : undefined;
 }
+/** Both payload and fee must be fundable before requesting a pickup.
+ * @param {number} limit @param {ResourceConstant} resource @param {number} budget @param {string} from @param {string} to */
+function affordableAmount(limit,resource,budget,from,to) {
+  const cost = (/** @type {number} */ n) => Game.market.calcTransactionCost(n,from,to) + (resource===RESOURCE_ENERGY ? n : 0);
+  let high = Math.floor(limit);
+  if (high<=0) return 0;
+  if (cost(high)<=budget) return high;
+  let low = 0;
+  while (low+1<high) {
+    const mid = Math.floor((low+high)/2);
+    if (cost(mid)<=budget) low=mid;
+    else high=mid;
+  }
+  return low;
+}
 /** @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {Map<string,number>} [reservations] */
 function run(colonies,memory,reservations) {
   const rooms = colonies.map(c=>c.room);
@@ -73,13 +88,12 @@ function run(colonies,memory,reservations) {
       if (!connected(room.name,dest.name)) { state.terminal = 'DISCONNECTED_' + dest.name; continue; }
       // Local deliveries reserve first claim on their destination and source.
       const receiverState = /** @type {IndustryRoom} */ (memory.colonies[dest.name].industry);
-      const inCarrier = stock.crew(dest).filter(c=>c.memory.industryJob?.to===receiver.id)
+      const inCarrier = stock.crew(dest).filter(c=>c.memory.role==='industryHauler' && stock.canHaul(c) && c.memory.industryJob?.to===receiver.id)
         .reduce((sum,c)=>sum+(c.memory.industryJob?.amount || 0),0);
       const incoming = Math.max(inCarrier,receiverState.haul?.to===receiver.id ? receiverState.haul.amount : 0);
-      let amount = Math.min(1000,missing,surplus,receiver.store.getFreeCapacity()-incoming);
-      if (resource === RESOURCE_ENERGY) {
-        while (amount > 0 && amount+Game.market.calcTransactionCost(amount,room.name,dest.name)>surplus) amount=Math.floor(amount/2);
-      }
+      const limit = Math.min(1000,missing,surplus,receiver.store.getFreeCapacity()-incoming);
+      const energyBudget = resource===RESOURCE_ENERGY ? surplus : (terminal.store.energy || 0)+spendable;
+      const amount = affordableAmount(limit,resource,energyBudget,room.name,dest.name);
       if (amount <= 0) {
         state.terminal = receiver.store.getFreeCapacity()<=incoming ? 'DESTINATION_FULL' : 'WAIT_FEE_ENERGY';
         if (receiver.store.getFreeCapacity()<=incoming) receiverState.haul ||= makeSpace(receiver,/** @type {StructureStorage} */ (dest.storage),resource,Math.min(missing,surplus));

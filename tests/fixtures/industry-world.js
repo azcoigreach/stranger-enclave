@@ -29,7 +29,10 @@ module.exports.loop = function(){
     buildings:structures.map(s=>s.structureType).filter(t=>['lab','terminal','extractor',...(variant==='progression'?['factory','observer','powerSpawn']:[])].includes(t)),
     sites:room.find(FIND_MY_CONSTRUCTION_SITES).map(s=>({id:s.id,type:s.structureType,total:s.progressTotal,left:s.progressTotal-s.progress})),
     mineral:room.find(FIND_MINERALS)[0].mineralAmount,storage:room.storage.store,
+    carriedO:Game.creeps['oxygen-miner']?.store.O,
     reaction:state.reaction,batch:state.batch,delivered:state.delivered,mining:state.mining,
     labs:structures.filter(l=>l.structureType==='lab').map(l=>l.store),
+    feeFunding:variant==='fees' ? {terminal:Game.rooms.W6N6.terminal.store.energy,storage:Game.rooms.W6N6.storage.store.energy,
+      floor:memory.colonies.W6N6.budget?.reserveFloor,haul:supplier.haul} : undefined,
     supplier:supplier.terminal,shipment:supplier.shipment,receipts:supplier.receipts,alerts:memory.alerts}));
 };

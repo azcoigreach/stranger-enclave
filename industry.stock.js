@@ -23,4 +23,8 @@ function crew(room) {
   return Object.values(Game.creeps).filter(c => c.memory.home === room.name &&
     (c.memory.role === 'industryHauler' || c.memory.role === 'mineralMiner'));
 }
-module.exports = {add,count,total,spendable,initialize,crew};
+/** @param {Creep} creep */
+function canHaul(creep) {
+  return creep.getActiveBodyparts(CARRY)>0 && creep.getActiveBodyparts(MOVE)>0;
+}
+module.exports = {add,count,total,spendable,initialize,crew,canHaul};

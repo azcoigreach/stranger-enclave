@@ -311,6 +311,9 @@ test('fee staging and actual withdrawals respect earlier storage pickups',()=>{
   const cols=rooms.map(room=>({room,controller:room.controller,hostiles:[]}));
   const rec=memory.colonies.W5N1, reservations=new Map([['pickup:bank0',80]]);
   h.load('industry.terminal').run(cols,memory,reservations);
+  assert.equal(rec.industry.haul,undefined,'a flat fee of 100 cannot be funded');
+  h.Game.market.calcTransactionCost=n=>n;
+  h.load('industry.terminal').run(cols,memory,reservations);
   assert.equal(rec.industry.haul?.amount,20);
   const c=h.addWorker(rooms[0],'courier');c.memory.role='industryHauler';
   h.Game.getObjectById=()=>rooms[0].storage;
@@ -380,4 +383,83 @@ test('a carrier can spend the last available fee and dispatch from the floor bef
   courier.store.energy=0;courier.calls.length=0;origin.terminal.store.energy=7;h.Game.time++;
   run();assert.equal(sends.length,1);assert.deepEqual(sends[0].slice(0,3),['H',20,rooms[1].name]);
   assert.equal(donor.industry.haul,undefined);assert.equal(courier.calls.length,0);
+});
+
+test('a loaded miner delivers after a downgrade and yields to evacuation',()=>{
+  const h=harness(),{room}=h.addRoom('W5N1',{level:5}),col=h.load('colony.snapshot').create(room);
+  const bank=room.storage={id:'bank',room,store:typedStore({},10000),isActive:()=>true};
+  const rec={industry:{}}, miner=h.addWorker(room,'miner');
+  miner.memory.role='mineralMiner';miner.store=typedStore({O:12},50);
+  const run=evacuated=>h.load('industry.local').run(col,rec,{},evacuated);
+  run(new Set(['miner']));assert.equal(miner.calls.length,0);
+  run(new Set());assert.deepEqual(miner.calls.map(c=>[c.action,c.target.id,c.resource]),[['transfer','bank','O']]);
+  assert.equal(rec.industry.minerNeeded,false);assert.equal(bank.store.O,undefined);
+});
+
+test('a hostile interruption retains the partially consumed parent batch across reset',()=>{
+  const {h,s,labs,room}=reviewLabs({UH2O:1000},{energy:200000,H:1000,U:500,O:500});
+  for(const [i,r] of ['UH','OH','UH2O'].entries()){
+    Object.assign(labs[i],{mineralType:r,my:true,structureType:'lab',isActive:()=>true,
+      store:typedStore({[r]:i===2?5:495},3000)});
+  }
+  const col={room,structures:labs,controller:room.controller,hostiles:[{}]};
+  let rec={budget:{reserveFloor:100000},industry:{...s,batch:{product:'UH2O',reagents:['UH','OH'],finishStock:500,quantity:500}}};
+  const run=()=>h.load('industry.local').run(col,rec,{},new Set());
+  run();assert.equal(rec.industry.batch?.product,'UH2O');assert.equal(rec.industry.haul,undefined);
+  h.reset();rec=JSON.parse(JSON.stringify(rec));h.Game.time++;col.hostiles=[];
+  run();assert.equal(rec.industry.batch?.quantity,495);assert.equal(rec.industry.reaction,'REACTING');
+});
+
+test('cleanup can use normal courier funding and stale jobs cannot create empty or unfunded bodies',()=>{
+  const h=harness(),{room}=h.addRoom('W5N1',{level:6}),col=h.load('colony.snapshot').create(room);
+  room.energyCapacityAvailable=800;
+  room.storage={id:'bank',store:typedStore({energy:101000},1000000),isActive:()=>true};
+  room.terminal={id:'term',store:typedStore({energy:50},300000),isActive:()=>true};
+  const rec={budget:{reserveFloor:100000},industry:{haul:{from:'term',to:'bank',resource:'energy',amount:50}}};
+  const request=()=>h.load('industry.local').request(col,rec);
+  assert.equal(request()?.body.length,16);
+  room.storage.store.energy=99900;rec.industry.haul.amount=800;assert.equal(request(),null);
+  room.terminal.store.energy=800;assert.equal(request()?.role,'industryHauler');
+  h.addWorker(room,'courier').memory.role='industryHauler';rec.industry.minerNeeded=true;
+  assert.equal(request(),null);
+  delete h.Game.creeps.courier;rec.industry.haul.resource='H';assert.equal(request(),null);
+});
+
+test('disabled industry workers release jobs and functional miners can still unload after losing WORK',()=>{
+  const h=harness(),{room,objects}=h.addRoom('W5N1',{level:6}),col=h.load('colony.snapshot').create(room);
+  const bank=room.storage={id:'bank',room,store:typedStore({energy:110000,H:50},1000000),isActive:()=>true};
+  room.energyCapacityAvailable=800;
+  const pos=position(14,20);pos.isEqualTo=p=>p===pos;
+  objects[h.constants.FIND_MINERALS]=[{mineralAmount:500,mineralType:'O',pos}];
+  col.structures.push({my:true,isActive:()=>true,structureType:'extractor',pos,cooldown:0});
+  const rec={budget:{reserveFloor:100000}},sys=h.load('industry.local');
+  const miner=h.addWorker(room,'miner');miner.memory.role='mineralMiner';miner.body[0].hits=0;miner.store=typedStore({O:12},50);
+  const stuck=h.addWorker(room,'stuck');stuck.memory.role='industryHauler';stuck.body[2].hits=0;
+  stuck.store={H:10,getUsedCapacity:()=>10};
+  sys.run(col,rec,{},new Set());
+  assert.equal(sys.request(col,rec)?.role,'mineralMiner');
+  assert.equal(miner.calls[0]?.action,'transfer');assert.equal(rec.industry.transit.O,12);
+  assert.equal(rec.industry.transit.H,undefined);
+  rec.industry.haul={from:'bank',to:'term',resource:'H',amount:50};
+  assert.equal(sys.request(col,rec)?.role,'industryHauler');
+  const runner=h.addWorker(room,'runner');runner.memory.role='industryHauler';runner.spawning=true;
+  assert.equal(sys.request(col,rec)?.role,'mineralMiner');runner.spawning=false;
+  h.Game.getObjectById=()=>bank;
+  sys.haul(col,rec,{},new Set());assert.equal(stuck.calls.length,0);assert.equal(runner.calls[0]?.action,'withdraw');
+});
+
+test('a donor at the reserve floor sends the largest mineral shipment its terminal fee can fund',()=>{
+  const h=harness(),rooms=['W5N1','W6N1'].map(n=>h.addRoom(n,{level:6}).room);
+  const memory={colonies:{}},sends=[];
+  h.Game.market={incomingTransactions:[],calcTransactionCost:n=>Math.ceil(n/4)};
+  for(const [i,room] of rooms.entries()){
+    room.storage={id:'bank'+i,room,isActive:()=>true,store:typedStore({energy:100000},1000000)};
+    room.terminal={id:'term'+i,room,isActive:()=>true,store:typedStore(i?{}:{energy:3,H:50},300000),
+      send:(...args)=>{sends.push(args);return 0;}};
+    memory.colonies[room.name]={budget:{reserveFloor:100000},industry:{stock:{H:i?0:50},demand:i?{H:50}:{},transit:{}}};
+  }
+  const stranded=h.addWorker(rooms[1],'stranded');stranded.memory.role='industryHauler';stranded.body[1].hits=0;
+  stranded.memory.industryJob={to:'term1',amount:300000};
+  h.load('industry.terminal').run(rooms.map(room=>({room,controller:room.controller,hostiles:[]})),memory);
+  assert.deepEqual(sends[0]?.slice(0,3),['H',12,rooms[1].name]);
 });

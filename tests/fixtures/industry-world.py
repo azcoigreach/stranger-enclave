@@ -23,11 +23,13 @@ if variant in ('unassisted','funding'):
     obj('source',34,29,energy=3000,energyCapacity=3000)
 obj('controller',30,25,remote,user=owner,level=6,progress=0,downgradeTime=100001)
 obj('storage',26,24,remote,user=owner,hits=10000,hitsMax=10000,
-    storeCapacity=1000000,store={'energy':300000,'H':250,'U':120})
+    storeCapacity=1000000,store={'energy':100000 if variant=='fees' else 300000,'H':250,'U':120})
 obj('terminal',26,26,remote,user=owner,hits=3000,hitsMax=3000,
-    storeCapacity=300000,store={'energy':1000,'U':120,'H':250} if variant=='unassisted' else {})
-creep('supplier','industryHauler',['carry','move']*4,25,25,remote)
-if variant in ('operations','batch'):
+    storeCapacity=300000,store={'energy':1,'H':40} if variant=='fees' else
+    {'energy':1000,'U':120,'H':250} if variant=='unassisted' else {})
+if variant!='fees':
+    creep('supplier','industryHauler',['carry','move']*4,25,25,remote)
+if variant in ('operations','batch','fees'):
     obj('terminal',34,22,user=owner,hits=3000,hitsMax=3000,storeCapacity=300000,store={})
     obj('extractor',32,23,user=owner,hits=500,hitsMax=500)
     minerals = ['Z',None,None]
@@ -44,7 +46,7 @@ if variant in ('operations','batch'):
 # Accelerate only building progress in the construction variant. The bot must place
 # every site and its builders must deliver the final work in the real engine.
 (dest/'observation-hook.cjs').write_text("""
-let restarted=false, acceleratedRegen=false;
+let restarted=false, acceleratedRegen=false, downgrade=false, restored=false;
 module.exports=async function(storage,sample){
   if(sample.variant==='funding' && sample.buildings.includes('extractor') && sample.delivered?.O>0)process.exit(0);
   if(sample.variant==='unassisted' && sample.storage.UH2O>=20 && sample.buildings.length===5 && !sample.sites.length)process.exit(0);
@@ -60,6 +62,14 @@ module.exports=async function(storage,sample){
     for(const s of sample.sites) if(s.left>500)
       await storage.db['rooms.objects'].update({_id:s.id},{$set:{progress:s.total-500}});
   }
+  if(sample.variant==='operations' && !downgrade && sample.carriedO>0){
+    downgrade=true;
+    await storage.db['rooms.objects'].update({room:'W7N6',type:'controller'},{$set:{level:5,progress:0}});
+  }
+  if(sample.variant==='operations' && sample.level===5 && sample.delivered?.O>0 && !restored){
+    restored=true;
+    await storage.db['rooms.objects'].update({room:'W7N6',type:'controller'},{$set:{level:6}});
+  }
   if(sample.variant==='operations' && !acceleratedRegen && sample.mineral===0){
     acceleratedRegen=true;
     await storage.db['rooms.objects'].update({room:'W7N6',type:'mineral'},{$set:{nextRegenerationTime:sample.t+8}});
@@ -68,7 +78,10 @@ module.exports=async function(storage,sample){
   const restartBatch = sample.variant==='batch' && sample.labs.some(l=>l.UH2O>=50);
   if(!restarted && (sample.variant==='batch' ? restartBatch : sample.shipment || sample.sites.length)){
     restarted=true;
+    if(restartBatch)await storage.db['rooms.objects'].insert({type:'creep',name:'visitor',room:'W7N6',x:10,y:10,
+      user:'VISITOR_OWNER',body:[{type:'move',hits:100}],hits:100,hitsMax:100,spawning:false,
+      fatigue:0,ageTime:sample.t+6,store:{},storeCapacity:0});
     await storage.pubsub.publish(storage.pubsub.keys.RUNTIME_RESTART,'industry-fixture');
   }
 };
-""")
+""".replace('VISITOR_OWNER',foe))
