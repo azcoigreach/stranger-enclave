@@ -130,3 +130,9 @@ In the disposable RCL 5 `defense-start` scenario, the home started with 9,900 st
 ### Walled remote entrances (#81)
 
 In the disposable `passage-world.py` variant `open-entrance`, a miner starts inside a disconnected border pocket. The hauler and reserver start in the sponsor room. Run through tick 160, then run `node tools/check-passage-world.js <samples.jsonl> open-entrance` to verify escape, arrival at the source, a resolved storage transfer, controller reservation and intact walls. The sealed-wall variant separately checks a single dismantle and reuse of the opening.
+
+### Scout exit recurrence (#85, follow-up to #57)
+
+Run `python3 tools/run-private-world.py <server> scout-exit-world.py <new-directory> survey <unused-port> 60` with two free consecutive ports. The scout starts at (0,25) in a neutral neighbor with the owned room visible and all other targets blocked for 500 ticks. Check `samples.jsonl` for an interior position by tick 2, continued residence in the neutral room and empty alerts. The fixture sets the initial assignment once and runs the full bot each tick.
+
+With stock engine 4.3.0 and no mods, baseline `3d18565` crossed the exit on all 29 transitions through tick 30. The repair moved to (1,26) by tick 2 and stayed there through tick 60. The deterministic suite covers CPU deferral, all four edges, retreat, path rejection, retry expiry and resuming surveys after a global reset.

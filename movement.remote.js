@@ -44,6 +44,15 @@ function travel(creep,destination,memory,scout = false) {
   const target=goal||new RoomPosition(25,25,next),range=goal?1:23;
   return walk(creep,target,range,memory,scout);
 }
+/** Take one step off an exit. The local search blocks all border tiles.
+ * Offset the center so range 24 includes every interior neighbor but excludes the origin.
+ * @param {Creep} creep @param {BotMemory} memory */
+function enterRoom(creep,memory) {
+  const {x,y,roomName}=creep.pos;
+  if (!territory.contains(roomName,memory.block)) return ERR_NO_PATH;
+  const center=new RoomPosition(x===49 ? 24 : 25,y===49 ? 24 : 25,roomName);
+  return walk(creep,center,24,memory);
+}
 /** @param {Creep} creep @param {RoomPosition} target @param {number} range @param {BotMemory} memory @param {boolean} scout */
 function walk(creep,target,range,memory,scout=false){
   const next=target.roomName;
@@ -62,7 +71,9 @@ function walk(creep,target,range,memory,scout=false){
         creep.memory.moveReason='WAIT_TRAFFIC';return ERR_BUSY;
       }
     }
-    creep.memory.moveReason='FOLLOW_ROUTE';return creep.moveByPath(steps);
+    const result=creep.moveByPath(steps);
+    creep.memory.moveReason=result===OK ? 'FOLLOW_ROUTE' : 'PATH_REJECTED';
+    return result;
   };
   if(saved && saved.key===key && Game.time-saved.tick<=5){
     const result=follow(saved.path);if(result!==ERR_NOT_FOUND && result!==ERR_BUSY){creep.memory.lastMove=result;return result;}
@@ -194,4 +205,4 @@ function park(creep,anchor,memory,rendezvous=false){
     else approach(creep,target,0,memory);
   }
 }
-module.exports = {route,travel,approach,distance,park};
+module.exports = {route,travel,enterRoom,approach,distance,park};

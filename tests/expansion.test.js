@@ -121,8 +121,94 @@ test('scout visits unseen neighboring rooms and retains its target through a res
   assert.equal(c.calls[0].path[0].roomName,target);assert.equal(c.memory.home,home.room.name);
 });
 
+test('a scout leaves a safe exit even when survey selection is CPU deferred', () => {
+  for (const [x,y,insideX,insideY] of [[0,25,1,25],[49,25,48,25],[25,0,25,1],[25,49,25,48]]) {
+    const {h,away,role,memory}=setup();
+    const scout=role('survey','scout',away.room);
+    scout.pos=position(x,y,away.room.name);
+    h.Game.cpu.bucket=0;
+    const inside=position(insideX,insideY,away.room.name);
+    h.context.PathFinder.search=(origin,goal,options)=>{
+      assert.equal(goal.pos.roomName,away.room.name);
+      assert.equal(origin.inRangeTo(goal.pos,goal.range),false);
+      assert.ok(inside.inRangeTo(goal.pos,goal.range));
+      assert.equal(options.roomCallback('E23S47'),false);
+      return {incomplete:false,path:[inside]};
+    };
+    h.load('operations.scout').run(scout,memory);
+    assert.equal(scout.calls[0]?.path[0],inside);
+    assert.equal(scout.memory.lastMove,h.constants.OK);
+  }
+});
+
+test('scout waits inside with fresh surveys and resumes when the blocked frontier reopens', () => {
+  for (const reset of [false,true]) {
+    const {h,home,away,role,memory}=setup();
+    const scout=role('survey','scout',away.room);
+    scout.memory.scoutBlocked={};
+    for (const name of h.load('territory.policy').rooms(memory.block)) {
+      if (!memory.intel[name]) scout.memory.scoutBlocked[name]=500;
+    }
+    scout.memory.scoutBlocked.E22S47=4;
+    scout.pos=position(0,25,away.room.name);
+    h.context.PathFinder.search=(origin,goal)=>({
+      incomplete:false,path:[position(1,25,goal.pos.roomName)],
+    });
+    h.load('operations.scout').run(scout,memory);
+    assert.equal(scout.calls[0].path[0].roomName,away.room.name);
+    scout.pos=scout.calls[0].path[0];
+    scout.calls=[];
+    for (let tick=2;tick<=4;tick++) {
+      if (reset) h.reset();
+      else h.persistMemory();
+      h.Game.time=tick;
+      const bot=h.Memory.enclave;
+      for (const room of [home.room,away.room]) bot.intel[room.name].lastSeen=tick;
+      h.context.PathFinder.search=(origin,goal)=>({
+        incomplete:false,path:[position(0,25,origin.roomName),position(49,25,goal.pos.roomName)],
+      });
+      h.load('operations.scout').run(scout,bot);
+      if (tick<4) {
+        assert.equal(scout.memory.targetRoom,undefined);
+        assert.equal(scout.calls.length,0);
+      }
+    }
+    assert.equal(scout.memory.targetRoom,'E22S47');
+    assert.equal(scout.calls[0].path.at(-1).roomName,home.room.name);
+  }
+});
+
+test('a saved reverse target waits until its survey is more than 250 ticks old', () => {
+  const {h,role,memory,away}=setup();
+  const scout=role('survey','scout');
+  scout.memory.scoutSince=1;
+  scout.memory.scoutBlocked={};
+  for (const name of h.load('territory.policy').rooms(memory.block)) {
+    if (!memory.intel[name]) scout.memory.scoutBlocked[name]=500;
+  }
+  h.Game.time=251;
+  h.load('operations.scout').run(scout,memory);
+  assert.equal(scout.memory.targetRoom,undefined);
+  assert.equal(scout.calls.length,0);
+  h.Game.time++;
+  h.load('operations.scout').run(scout,memory);
+  assert.equal(scout.memory.targetRoom,away.room.name);
+  assert.equal(scout.memory.scoutSince,252);
+  assert.equal(scout.calls[0].path[0].roomName,away.room.name);
+});
+
+test('a rejected remote move reports the failure instead of following a route', () => {
+  const {h,role,memory,away}=setup();
+  const scout=role('survey','scout');
+  scout.moveByPath=()=>h.constants.ERR_NOT_FOUND;
+  h.load('movement.remote').travel(scout,away.room.name,memory,true);
+  assert.equal(scout.memory.lastMove,h.constants.ERR_NOT_FOUND);
+  assert.equal(scout.memory.moveReason,'PATH_REJECTED');
+});
+
 test('scout retreats on newly observed threats and does not count unseen rooms as surveyed',()=> {
   const {h,away,role,memory}=setup();const c=role('scout','scout',away.room);
+  c.pos=position(0,25,away.room.name);
   memory.intel[away.room.name].unsafeUntil=2000;
   h.load('operations.scout').run(c,memory);assert.equal(c.calls[0].path[0].roomName,'E23S47');
   assert.equal(memory.intel.E22S47,undefined);
