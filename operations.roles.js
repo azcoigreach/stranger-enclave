@@ -65,6 +65,13 @@ function run(creep,memory,reservations) {
     if (!controller || controller.owner || controller.reservation && controller.reservation.username !== (memory.intel[home] && memory.intel[home].owner)) return;
     creep.memory.task='REMOTE_RESERVE';creep.memory.lastAction=creep.reserveController(controller);
     if (creep.memory.lastAction === ERR_NOT_IN_RANGE) movement.approach(creep,controller.pos,1,memory);
+    else if (creep.memory.lastAction === OK && controller.reservation && creep.pos.inRangeTo(controller,1)) {
+      const key = 'sign:' + controller.id;
+      if (!reservations.has(key)) {
+        reservations.set(key, 1);
+        require('reporting.signs').remote(creep, controller, ops);
+      }
+    }
   } else if (creep.memory.role === 'remoteMiner') {
     const info=memory.intel[op.room], slots=info && info.sources && info.sources.find(s => s.id === source.id);
     const occupants=Object.values(Game.creeps).filter(c => c.name !== creep.name && c.room.name === op.room);
