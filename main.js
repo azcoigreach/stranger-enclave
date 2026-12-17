@@ -102,6 +102,14 @@ module.exports.loop = function loop() {
     runtime.guard(memory, `sign:${name}`, () => require('reporting.signs').owned(colony, record));
   }
   for (const colony of colonies) {
+    runtime.guard(memory, 'industry:' + colony.room.name, () =>
+      require('industry.local').run(colony,memory.colonies[colony.room.name],memory,evacuated));
+  }
+  runtime.guard(memory, 'industry-terminals', () => require('industry.terminal').run(colonies,memory));
+  for (const colony of colonies) {
+    runtime.guard(memory, 'industry-haul:' + colony.room.name, () =>
+      require('industry.local').haul(colony,memory.colonies[colony.room.name],memory,evacuated));
+    runtime.guard(memory, "site-access:" + colony.room.name, () => require("movement.yield").clearSites(colony));
     runtime.guard(memory, `operations:${colony.room.name}`, () => operations.update(colony,memory,memory.colonies[colony.room.name]));
   }
   for (const creep of Object.values(Game.creeps).sort((a,b) => a.name.localeCompare(b.name))) {

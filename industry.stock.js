@@ -1,0 +1,25 @@
+'use strict';
+/** @param {IndustryStock} stock @param {ResourceConstant} resource @param {number} amount */
+function add(stock, resource, amount) { stock[resource] = (stock[resource] || 0) + amount; }
+/** @param {IndustryStock} stock @param {StoreDefinition} store */
+function count(stock, store) {
+  for (const resource of /** @type {ResourceConstant[]} */ (Object.keys(store))) {
+    if (typeof store[resource] === 'number' && store[resource] > 0) add(stock, resource, store[resource]);
+  }
+}
+/** @param {IndustryRoom} state @param {ResourceConstant} resource */
+function total(state, resource) { return (state.stock[resource] || 0) + (state.transit[resource] || 0); }
+/** @param {ColonyRecord} record @param {Room} room */
+function spendable(record,room) {
+  return (room.storage?.store.energy || 0) - (record.budget?.reserveFloor ?? Infinity);
+}
+/** @param {ColonyRecord} record @returns {IndustryRoom} */
+function initialize(record) {
+  return record.industry ||= {stock:{}, transit:{}, demand:{}, reaction:'IDLE', mining:'IDLE'};
+}
+/** @param {Room} room */
+function crew(room) {
+  return Object.values(Game.creeps).filter(c => c.memory.home === room.name &&
+    (c.memory.role === 'industryHauler' || c.memory.role === 'mineralMiner'));
+}
+module.exports = {add,count,total,spendable,initialize,crew};

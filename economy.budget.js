@@ -94,7 +94,10 @@ function update(colony,record){
   const affordable=Math.floor(available/(consumption+engineerReplacement));
   const recovery=stored<=reserveFloor && stored>policy.operatingReserve(colony,record) &&
     policy.recoveryTargets(colony,record,barriers).length>0;
-  const engineerWork=stored>reserveFloor ? Math.min(desiredEngineerWork,Math.max(emergency?1:0,affordable)) : (emergency || recovery) ? 1 : 0;
+  const saving=record.industryProject && !colony.sites.length && !colony.hostiles.length;
+  const fundedWork=stored>reserveFloor ? Math.min(desiredEngineerWork,Math.max(emergency?1:0,affordable)) : (emergency || recovery) ? 1 : 0;
+  // Keep one engineer available for the adopted perimeter while banking discretionary energy.
+  const engineerWork=saving && !emergency ? Math.min(1,fundedWork) : fundedWork;
   const spending=engineerWork*(consumption+engineerReplacement)+rampartUpkeep;
   const count=ops.filter(op=>!op.retiring).length;
   const weakest=Math.max(0,Math.min(...productive.map(op=>op.netIncome||0)));

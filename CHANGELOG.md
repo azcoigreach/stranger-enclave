@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Build unlocked industry structures on reserved tiles, mine owned minerals, supply labs and terminals, and produce intermediate and finished compounds from stock demand (#40, #42, #43, #44).
+
 ## [0.2.92]
 
 - First-spawn guards pursue visible intruders, fire on approach and return to the build site after the room clears (#91, recurrence of #79).

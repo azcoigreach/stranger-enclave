@@ -96,7 +96,8 @@ function recipients(colony,creep,reservations,plan) {
   const targets = [];
   const network=links.network(colony);
   if (creep.memory.role === 'distributor') {
-    const service = serviceLink(creep,colony);
+    const saving = demand.savingForIndustry(colony);
+    const service = saving ? undefined : serviceLink(creep,colony);
     if (service) targets.push(service);
     for (const structure of colony.structures) {
       if ((structure.structureType === STRUCTURE_SPAWN || structure.structureType === STRUCTURE_EXTENSION) &&
@@ -105,7 +106,7 @@ function recipients(colony,creep,reservations,plan) {
     // A lone controller link is never a distributor destination. An established hub
     // can still buffer one load while its receiver is under construction.
     const hub = network.hub;
-    if (hub && !service && ownedStorage(colony) && (network.controller ||
+    if (hub && !service && !saving && ownedStorage(colony) && (network.controller ||
         colony.room.storage?.pos.inRangeTo(hub,2) || Memory.enclave?.colonies[colony.room.name]?.links)) targets.push(hub);
     return targets;
   }

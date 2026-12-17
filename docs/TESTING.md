@@ -148,3 +148,17 @@ With stock engine 4.3.0 and no mods, the colony wrote 🟢 ◇ at tick 1, 🟢 �
 Run `tools/run-private-world.py` with `spawn-guard-world.py`, variant `intercept`, two free ports and 60 ticks. A single RANGED_ATTACK/MOVE guard starts beside a 780-progress spawn site. A MOVE-only player scout crosses the room toward the site. The observer checks that the guard moves immediately, damages the scout before it gets within three tiles of the site, clears the room, and returns to post with the site intact.
 
 On stock engine 4.3.0, the previous guard lost the site on fixture tick 37. With interception, the first hit resolved 18 tiles from the site, the scout was gone on tick 28, and the guard returned on tick 39. A separate replay using the E41S17 terrain and the scout's recorded approach from shard0 ticks 79796668–79796708 gave a first hit at 19 tiles, clearance on fixture tick 30, and return on tick 43.
+
+### Owned-room industry (#40, #42, #43, #44)
+
+Use `python3 tools/run-private-world.py <server> industry-world.py <new-directory> <variant> <unused-port> <ticks>` with two free consecutive loopback ports. Run `node tools/check-industry-world.js <new-directory>/samples.jsonl` to check the resolved structures, deposits, receipts and reset. The fixture seeds two owned RCL 6 rooms and an adopted footprint. Each tick runs the full bot. These stock engine 4.3.0 runs used no mods.
+
+| Variant | Setup and result |
+| --- | --- |
+| `unassisted`, limit 32,000 | Started with 800,000 storage energy, two sources and zero industry buildings at home. The supplier terminal started stocked. Workers completed all five sites at full construction cost by tick 15,460. By tick 15,757 storage held 20 UH2O, the miner had delivered 40 O, and confirmed receipts totaled 40 H and 20 U. |
+| `funding`, limit 8,500 | Started with 99,500 storage energy against a 100,000 floor. The colony saved for the 105,000 extractor threshold, placed the first site by tick 571 and delivered 24 O by tick 989. Site progress was unassisted. |
+| `construction`, 1,300 | The fixture fast-forwards each accepted site's progress to 500 remaining. Builders must clear occupied sites and finish them. The home starts without industry creeps. All five structures completed, and the colony spawned its mining and hauling crews, imported reagents and deposited 20 UH2O. |
+| `progression`, limit 5,000 | The fixture advances the controller from RCL 5 through 8 and fast-forwards site progress to 500 remaining. The bot placed zero industry sites at RCL 5, completed three, six and ten labs at successive levels, built its factory at RCL 7, and finished the observer and power spawn at RCL 8 by tick 1,093. |
+| `operations`, 600 | Seeded industry creeps, an extractor and three labs with 10 Z contaminating one input. The supplier stages minerals and fee energy from storage. After depletion, the fixture shortens the regeneration timer once. The miner restarted and stopped at target, the hauler drained 10 Z, and finished stock reached 20 UH2O. |
+
+The observer requests a runtime restart on the first site or shipment. Each checked run reached generation two with empty bot alerts. Deterministic tests cover disconnected and alternate suppliers, market action contention, a full destination, insufficient fees, failed dispatch, a lost courier, boost-lab exclusion, unavailable outputs and the RCL 5–8 build limits. The unmodified private runtime exercises its standard terminal rules. Network outages use a fixture for the official room-pair API.
