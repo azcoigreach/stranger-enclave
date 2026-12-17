@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.93]
+
 - Build unlocked industry structures on reserved tiles, mine owned minerals, supply labs and terminals, and produce intermediate and finished compounds from stock demand (#40, #42, #43, #44).
+
+[PR #93](https://github.com/azcoigreach/stranger-enclave/pull/93)
 
 ## [0.2.92]
 
