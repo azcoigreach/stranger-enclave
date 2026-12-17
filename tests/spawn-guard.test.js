@@ -36,7 +36,7 @@ test('a first-spawn guard is posted before contact, holds through scouts and res
   const scout=enemy(w,remote,['move'],{owner:{username:'visitor'},pos:position(22,20,remote.room.name)});
   assert.equal(w.update(),null);run();
   assert.ok(c.calls.some(a=>a.action==='rangedAttack'&&a.target===scout));
-  assert.equal(c.calls.some(a=>a.action==='path'),false);
+  assert.ok(c.calls.some(a=>a.action==='path'));
   c.calls=[];remote.objects[h.constants.FIND_HOSTILE_CREEPS]=[];
   h.Game.time+=30;w.reset();assert.equal(w.update(),null);run();
   assert.equal(c.memory.role,'spawnGuard');assert.equal(c.calls.length,0);
@@ -61,4 +61,34 @@ test('a lost site retains its post, while loss of ownership or an armed raid red
   remote.controller.my=false;
   h.load('defense.guard').run(c,h.Memory.enclave);
   assert.equal(c.memory.role,'defender');
+});
+
+test('the guard pursues the closest threat to the spawn while firing at an available target',()=>{
+  const w=claim(),{h,remote,site}=w;
+  const req=w.update();
+  const c=defender(w,['ranged_attack','move'],'guard',remote);
+  Object.assign(c.memory,{role:req.role,targetRoom:req.targetRoom});
+  c.pos=position(30,20,remote.room.name);
+  const threat=enemy(w,remote,['move'],{id:'scout',pos:position(12,20,remote.room.name)});
+  const decoy=enemy(w,remote,['attack','move'],{id:'decoy',pos:position(32,20,remote.room.name)});
+  const hostiles=remote.objects[h.constants.FIND_HOSTILE_CREEPS];
+  hostiles.push(threat);
+  const next=position(29,20,remote.room.name);
+  function observePursuit(incomplete){
+    h.context.PathFinder.search=(origin,goal,options)=>{
+      assert.equal(goal.pos,threat.pos);
+      assert.equal(options.maxRooms,1);
+      const costs=options.roomCallback(remote.room.name);
+      assert.equal(costs.get(site.pos.x,site.pos.y),255);
+      for(const [x,y] of [[0,20],[20,0],[49,20],[20,49]])assert.equal(costs.get(x,y),255);
+      return {path:[next],incomplete};
+    };
+    c.calls=[];
+    h.load('defense.guard').run(c,h.Memory.enclave);
+    assert.ok(c.calls.some(a=>a.action==='rangedAttack'&&a.target===decoy));
+    assert.equal(c.calls.some(a=>a.action==='path'&&a.path[0]===next),!incomplete);
+  }
+  observePursuit(false);
+  w.reset();hostiles.reverse();
+  observePursuit(true);
 });

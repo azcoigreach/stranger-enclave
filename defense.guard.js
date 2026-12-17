@@ -67,9 +67,21 @@ function run(creep,memory){
     return;
   }
   creep.memory.task='GUARD_FIRST_SPAWN';
-  const enemies=room.find(FIND_HOSTILE_CREEPS).filter(e=>creep.pos.inRangeTo(e,3))
+  const enemies=room.find(FIND_HOSTILE_CREEPS)
     .sort((a,b)=>post.getRangeTo(a)-post.getRangeTo(b)||a.hits-b.hits||a.id.localeCompare(b.id));
-  if(enemies.length)creep.memory.lastAction=creep.rangedAttack(enemies[0]);
+  const shot=enemies.find(enemy=>creep.pos.inRangeTo(enemy,3));
+  if(shot)creep.memory.lastAction=creep.rangedAttack(shot);
+  const target=enemies[0];
+  if(target&&creep.pos.getRangeTo(post)!==0){
+    creep.memory.task='INTERCEPT_SPAWN_INTRUDER';
+    // Close to firing range first. Against a scout, leave one tile of margin
+    // so it cannot run past us and immediately escape the next shot.
+    const range=creep.pos.inRangeTo(target,3)&&!target.getActiveBodyparts(ATTACK)?2:3;
+    if(creep.fatigue||creep.pos.inRangeTo(target,range))return;
+    const path=movement.path(creep.pos,target.pos,range,memory,username,true,false,undefined,post);
+    if(path?.path.length)creep.memory.lastMove=creep.moveByPath(path.path);
+    return;
+  }
   if(creep.pos.getRangeTo(post)===1)return;
   // Never park or route across the spawn tile: any creep there blocks build intents.
   const goals=[];

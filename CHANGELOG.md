@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.92]
+
+- First-spawn guards pursue visible intruders, fire on approach and return to the build site after the room clears (#91, recurrence of #79).
+
+[PR #92](https://github.com/azcoigreach/stranger-enclave/pull/92)
+
 ## [0.2.90]
 
 - Add opt-in pixel generation with a 30% CPU ceiling. Defense, colony recovery and pending CPU-intensive planning retain the bucket (#54).
