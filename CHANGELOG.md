@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.90]
+
 - Add opt-in pixel generation with a 30% CPU ceiling. Defense, colony recovery and pending CPU-intensive planning retain the bucket (#54).
+
+[PR #90](https://github.com/azcoigreach/stranger-enclave/pull/90)
 
 ## [0.2.88]
 
