@@ -34,12 +34,12 @@ function reconcile(state) {
 function makeSpace(terminal,bank,keep,amount) {
   const resources = /** @type {ResourceConstant[]} */ (Object.keys(terminal.store));
   const resource = resources.find(r=>r!==keep && r!==RESOURCE_ENERGY && terminal.store[r]>0) ||
-    (keep!==RESOURCE_ENERGY && terminal.store.energy>1000 ? RESOURCE_ENERGY : undefined) ||
+    (terminal.store.energy>1000 ? RESOURCE_ENERGY : undefined) ||
     (keep!==RESOURCE_ENERGY && terminal.store[keep]>0 ? keep : undefined);
   return resource ? job(terminal,bank,resource,Math.min(amount,resource===RESOURCE_ENERGY ? terminal.store.energy-1000 : terminal.store[resource])) : undefined;
 }
-/** @param {ColonySnapshot[]} colonies @param {BotMemory} memory */
-function run(colonies,memory) {
+/** @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {Map<string,number>} [reservations] */
+function run(colonies,memory,reservations) {
   const rooms = colonies.map(c=>c.room);
   const reserved = new Set();
   for (const room of rooms) {
@@ -64,9 +64,10 @@ function run(colonies,memory) {
       if (room === dest || reserved.has(room.name)) continue;
       const record = memory.colonies[room.name], state = /** @type {IndustryRoom} */ (record.industry);
       const bank = /** @type {StructureStorage} */ (room.storage), terminal = /** @type {StructureTerminal} */ (room.terminal);
-      if (state.shipment || terminal.cooldown || stock.spendable(record,room) <= 0) continue;
+      if (state.shipment || terminal.cooldown || stock.spendable(record,room) < 0) continue;
       const local = state.demand[resource] || 0;
-      const stored = resource === RESOURCE_ENERGY ? stock.spendable(record,room) : bank.store[resource] || 0;
+      const spendable = Math.max(0,stock.spendable(record,room,reservations));
+      const stored = resource === RESOURCE_ENERGY ? spendable : bank.store[resource] || 0;
       const surplus = Math.min(stored + (terminal.store[resource] || 0), (state.stock[resource] || 0) - local);
       if (surplus <= 0) continue;
       if (!connected(room.name,dest.name)) { state.terminal = 'DISCONNECTED_' + dest.name; continue; }
@@ -91,7 +92,7 @@ function run(colonies,memory) {
       if ((terminal.store.energy || 0) < energyNeeded || available < amount) {
         if (state.haul) continue;
         if ((terminal.store.energy || 0) < energyNeeded) {
-          state.haul = job(bank,terminal,RESOURCE_ENERGY,Math.min(energyNeeded-(terminal.store.energy || 0),stock.spendable(record,room)));
+          state.haul = job(bank,terminal,RESOURCE_ENERGY,Math.min(energyNeeded-(terminal.store.energy || 0),spendable));
           state.terminal = 'WAIT_FEE_ENERGY';
         } else {
           state.haul = job(bank,terminal,resource,amount-available);

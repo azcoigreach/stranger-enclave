@@ -149,8 +149,10 @@ test('mineral staffing is affordable, requires an active extractor, and credits 
   run();
   assert.equal(record.industry.mining,'WAIT_EXTRACTOR');assert.equal(sys.request(c,record),null);
   c.structures.push({structureType:'extractor',my:true,pos,isActive:()=>true,cooldown:0});
-  room.energyAvailable=349;run();assert.equal(sys.request(c,record),null);
-  room.energyAvailable=350;
+  room.energyAvailable=room.energyCapacityAvailable=349;run();assert.equal(sys.request(c,record),null);
+  room.energyCapacityAvailable=1400;
+  assert.equal(sys.request(c,record).body.length,20);
+  bank.store.energy=100350;
   assert.deepEqual([...sys.request(c,record).body],['work','work','carry','move','move']);
   const miner=h.addWorker(room,'miner');miner.memory.role='mineralMiner';miner.spawning=true;
   miner.store=typedStore({O:10},50);bank.store.O=2990;
@@ -233,4 +235,149 @@ test('a blocked extractor reservation leaves the obstacle intact and permits the
   col.structures.push({structureType:'terminal',pos:position(24,26)});
   h.load('planning.industry').build(col,record,()=>true);
   assert.equal(record.planning,'INDUSTRY_BLOCKED_extractor_15_21');assert.equal(room.siteCalls.length,1);
+});
+
+function reviewLabs(targets,stock) {
+  const h=harness();
+  Object.assign(h.constants,{LAB_REACTION_AMOUNT:5,REACTIONS:{H:{O:'OH',U:'UH'},UH:{OH:'UH2O'}}});
+  h.reset();
+  const {room}=h.addRoom('W5N1',{level:6});
+  room.storage={id:'bank',store:typedStore(stock,1000000),isActive:()=>true};
+  const s={stock:{...stock},transit:{},demand:{},targets};
+  const labs=['a','b','c'].map((id,i)=>({id,pos:position(20+i,20),store:typedStore({},3000),cooldown:0,runReaction:()=>0}));
+  function run() {
+    delete s.haul;s.demand={};
+    h.load('industry.reactions').run({room},{},labs,s);
+  }
+  return {h,s,labs,room,run};
+}
+
+test('reserve shared precursors across both branches and independent targets, using an existing intermediate once',()=>{
+  const {s,run}=reviewLabs({UH2O:20,OH:10},{H:100,O:100,U:100,OH:5});
+  run();assert.equal(s.demand.OH,30);assert.equal(s.demand.H,45);assert.equal(s.demand.O,25);assert.equal(s.demand.U,20);
+});
+
+test('a parent batch survives serialized memory after its first resolved reaction',()=>{
+  const {h,s,labs,run}=reviewLabs({UH2O:1000},{UH:500,OH:500,U:500,O:500,H:1000});
+  labs[0].mineralType='UH';labs[1].mineralType='OH';
+  labs[0].store=typedStore({UH:500},3000);labs[1].store=typedStore({OH:500},3000);
+  run();assert.equal(s.batch.product,'UH2O');
+  s.batch=JSON.parse(JSON.stringify(s.batch));h.reset();h.Game.time++;
+  s.stock.UH=s.stock.OH=labs[0].store.UH=labs[1].store.OH=495;
+  s.stock.UH2O=5;labs[2].mineralType='UH2O';labs[2].store=typedStore({UH2O:5},3000);
+  run();assert.equal(s.batch.product,'UH2O');assert.equal(s.batch.quantity,495);assert.equal(s.haul,undefined);
+});
+
+test('output waits through small production, drains near capacity and on completion',()=>{
+  const {s,labs,run}=reviewLabs({OH:3000},{H:500,O:500,OH:5});
+  labs[2].mineralType='OH';labs[2].store=typedStore({OH:5},3000);
+  run();assert.equal(s.haul?.from,'bank');
+  labs[2].store.OH=s.stock.OH=2995;
+  run();assert.equal(s.haul?.from,'c');
+  labs[2].store.OH=s.stock.OH=3000;
+  run();assert.equal(s.batch,undefined);assert.equal(s.haul?.from,'c');
+});
+
+test('industry cleanup removes dead memory and protects spawning and live crews',()=>{
+  const h=harness({creeps:{deadMiner:{role:'mineralMiner'},deadHauler:{role:'industryHauler'},pending:{role:'industryHauler'}}});
+  const {room,spawn}=h.addRoom();spawn.spawning={name:'pending'};h.addWorker(room,'live').memory.role='mineralMiner';
+  h.load('core.memory').initialize();assert.deepEqual(Object.keys(h.Memory.creeps).sort(),['live','pending']);
+});
+
+test('reserved lab outputs fall back within range while a missing input keeps priority',()=>{
+  const h=harness(),{room}=h.addRoom('W5N1',{level:6}),col=h.load('colony.snapshot').create(room);
+  h.constants.CONTROLLER_STRUCTURES.lab[6]=3;h.constants.CONSTRUCTION_COST.lab=50000;
+  const slots=[20,21,22,30,19].map(x=>({type:'lab',x,y:20}));
+  const record={budget:{reserveFloor:100000},perimeter:{version:2,inside:slots.map(p=>1000+p.x),tiles:[]},
+    mature:{status:'RESERVED',policyKey:h.load('planning.mature').policyKey(),buildings:slots,labInputs:slots.slice(0,2)}};
+  room.storage={store:{energy:300000}};
+  const structure=(x,t)=>({structureType:t,my:true,pos:position(x,20)});
+  col.structures.push(structure(20,'lab'),structure(21,'constructedWall'),structure(22,'constructedWall'));
+  const run=()=>h.load('planning.industry').build(col,record,()=>true);
+  run();assert.equal(room.siteCalls.length,0);
+  col.structures.find(s=>s.pos.x===21).structureType='lab';
+  run();assert.deepEqual(room.siteCalls,[{x:19,y:20,type:'lab'}]);
+});
+
+test('fee staging and actual withdrawals respect earlier storage pickups',()=>{
+  const h=harness(), rooms=['W5N1','W6N1'].map(name=>h.addRoom(name,{level:6}).room);
+  h.Game.market={incomingTransactions:[],calcTransactionCost:()=>100};
+  const memory={colonies:{}};
+  for(const [i,room] of rooms.entries()){
+    room.storage={id:'bank'+i,room,isActive:()=>true,store:typedStore({energy:100100},1000000)};
+    room.terminal={id:'term'+i,room,isActive:()=>true,store:typedStore({H:i?0:50},300000)};
+    memory.colonies[room.name]={budget:{reserveFloor:100000},industry:{demand:i?{H:50}:{},stock:{H:i?0:50},transit:{}}};
+  }
+  const cols=rooms.map(room=>({room,controller:room.controller,hostiles:[]}));
+  const rec=memory.colonies.W5N1, reservations=new Map([['pickup:bank0',80]]);
+  h.load('industry.terminal').run(cols,memory,reservations);
+  assert.equal(rec.industry.haul?.amount,20);
+  const c=h.addWorker(rooms[0],'courier');c.memory.role='industryHauler';
+  h.Game.getObjectById=()=>rooms[0].storage;
+  reservations.set('pickup:bank0',95);
+  h.load('industry.local').haul(cols[0],rec,memory,new Set(),reservations);
+  assert.equal(c.calls[0].amount,5);assert.equal(reservations.get('pickup:bank0'),100);
+});
+
+test('fee already staged at the floor dispatches while an energy-full recipient frees capacity',()=>{
+  const h=harness(),rooms=['W5N1','W6N1'].map(n=>h.addRoom(n,{level:6}).room),memory={colonies:{}},calls=[];
+  h.Game.market={incomingTransactions:[],calcTransactionCost:()=>7};
+  for(const [i,room] of rooms.entries()){
+    room.storage={id:'bank'+i,room,isActive:()=>true,store:typedStore({energy:i?150000:100000},1000000)};
+    room.terminal={id:'term'+i,room,isActive:()=>true,store:typedStore({energy:i?300000:7,H:i?0:50},300000),
+      send:(...args)=>{calls.push(args);return 0;}};
+    memory.colonies[room.name]={budget:{reserveFloor:100000},industry:{stock:{energy:i?450000:100007,H:i?0:50},transit:{},demand:i?{H:50}:{}}};
+  }
+  const cols=rooms.map(room=>({room,controller:room.controller,hostiles:[]}));
+  const [a,b]=rooms,src=memory.colonies[a.name].industry,dst=memory.colonies[b.name].industry;
+  b.terminal.store.energy=0;h.load('industry.terminal').run(cols,memory);assert.equal(calls.length,1);
+  delete src.shipment;h.Game.time++;a.storage.store.energy+=500;src.stock.energy+=500;
+  b.terminal.store.energy=300000;dst.demand={energy:450100};
+  h.load('industry.terminal').run(cols,memory);
+  assert.equal(dst.haul?.resource,'energy');assert.equal(dst.haul?.to,'bank1');
+});
+
+test('an unfunded room can commission a courier and recover usable headroom from its terminal',()=>{
+  const h=harness(),{room}=h.addRoom('W5N1',{level:6}),col=h.load('colony.snapshot').create(room);
+  room.energyAvailable=100;room.energyCapacityAvailable=800;
+  room.storage={id:'bank',room,store:typedStore({energy:100000},1000000),isActive:()=>true};
+  room.terminal={id:'term',room,store:typedStore({energy:3000},300000),isActive:()=>true};
+  const rec={budget:{reserveFloor:100000}},local=h.load('industry.local');
+  local.run(col,rec,{},new Set());local.haul(col,rec,{},new Set());
+  assert.ok(rec.industry.haul?.amount>=800);
+  assert.equal(local.request(col,rec)?.body.length,16);
+  room.storage.store.energy-=250;
+  local.run(col,rec,{},new Set());
+  // A terminal staging request also needs the currently unfunded first courier.
+  rec.industry.haul={from:'bank',to:'term',resource:'H',amount:20};
+  local.haul(col,rec,{},new Set());
+  assert.ok(rec.industry.haul.amount>=1050);
+});
+
+test('a carrier can spend the last available fee and dispatch from the floor before recovery takes it back',()=>{
+  const h=harness(), memory={colonies:{},block:{}}, sends=[];
+  const rooms=['W5N1','W6N1'].map(name=>h.addRoom(name,{level:6}).room);
+  for(const [i,room] of rooms.entries()){
+    room.storage={id:'bank'+i,my:true,room,isActive:()=>true,store:typedStore({energy:100007},1000000)};
+    room.terminal={id:'term'+i,my:true,room,isActive:()=>true,store:typedStore({H:i?0:20},300000),
+      send:(...args)=>{sends.push(args);return 0;}};
+    memory.colonies[room.name]={budget:{reserveFloor:100000},industry:{targets:i?{H:20}:{}}};
+  }
+  h.Game.market={incomingTransactions:[],calcTransactionCost:()=>7};
+  const cols=rooms.map(room=>h.load('colony.snapshot').create(room));
+  const [origin]=rooms, donor=memory.colonies[origin.name];
+  const courier=h.addWorker(origin,'courier');courier.memory.role='industryHauler';
+  h.Game.getObjectById=id=>[origin.storage,origin.terminal].find(s=>s.id===id);
+  const run=()=>{
+    const local=h.load('industry.local'), jobs=new Map();
+    for(const c of cols)local.run(c,memory.colonies[c.room.name],memory,new Set());
+    h.load('industry.terminal').run(cols,memory,jobs);
+    local.haul(cols[0],donor,memory,new Set(),jobs);
+  };
+  run();assert.equal(courier.calls.at(-1).action,'withdraw');assert.equal(courier.calls.at(-1).amount,7);
+  origin.storage.store.energy=100000;courier.store.energy=7;h.Game.time++;h.reset();
+  run();assert.equal(courier.calls.at(-1).target,origin.terminal);
+  courier.store.energy=0;courier.calls.length=0;origin.terminal.store.energy=7;h.Game.time++;
+  run();assert.equal(sends.length,1);assert.deepEqual(sends[0].slice(0,3),['H',20,rooms[1].name]);
+  assert.equal(donor.industry.haul,undefined);assert.equal(courier.calls.length,0);
 });

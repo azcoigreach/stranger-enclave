@@ -31,13 +31,16 @@ function run(colony, record, memory, evacuated) {
   }
   const mineral = room.find(FIND_MINERALS)[0];
   const extractor = colony.structures.find(s=>s.structureType === STRUCTURE_EXTRACTOR && s.my && s.isActive() && mineral && s.pos.isEqualTo(mineral.pos));
-  const funded = stock.spendable(record,room) > 0;
+  const spendable = stock.spendable(record,room);
+  const funded = spendable > 0;
+  // Finish recovery after partial courier trips, even when the first delivery crosses the floor.
+  if (!funded && record.budget) state.recoveringEnergy = true;
+  if (spendable >= recoveryHeadroom(room)) delete state.recoveringEnergy;
   const optional = require('core.runtime').optionalWorkAllowed();
   if (funded && optional) reactions.run(colony,record,activeLabs,state);
   else {
-    state.reaction = funded ? 'DEFERRED_CPU' : 'WAIT_RESERVE'; delete state.batch;
-    if ((state.targets?.energy || 0)>0) state.demand.energy=state.targets?.energy;
-    if (room.terminal?.isActive()) state.haul = reactions.job(room.terminal,bank,RESOURCE_ENERGY,-stock.spendable(record,room));
+    state.reaction = funded ? 'DEFERRED_CPU' : 'WAIT_RESERVE';
+    if (optional) reactions.demand(state,activeLabs.length>0);
   }
   const target = mineral ? Math.max(state.targets?.[mineral.mineralType] ?? 3000, state.demand[mineral.mineralType] || 0) : 0;
   state.mining = !extractor || !mineral ? 'WAIT_EXTRACTOR' : !mineral.mineralAmount ? 'DEPLETED' :
@@ -59,13 +62,25 @@ function run(colony, record, memory, evacuated) {
     }
   }
 }
+/** Recover enough for a capacity-sized courier and at least one mining unit where affordable.
+ * @param {Room} room */
+function recoveryHeadroom(room) {
+  return Math.min(room.energyCapacityAvailable,8*(BODYPART_COST[CARRY]+BODYPART_COST[MOVE]));
+}
 /** Reservations belong to the live hauler. Losing it releases the job on the next snapshot.
- * @param {ColonySnapshot} colony @param {ColonyRecord} record @param {BotMemory} memory @param {Set<string>} evacuated */
-function haul(colony,record,memory,evacuated) {
+ * @param {ColonySnapshot} colony @param {ColonyRecord} record @param {BotMemory} memory @param {Set<string>} evacuated @param {Map<string,number>} [reservations] */
+function haul(colony,record,memory,evacuated,reservations = new Map()) {
   const state = record.industry, bank = colony.room.storage;
   if (!state || !bank?.isActive() || colony.hostiles.length) return;
   const haulers = stock.crew(colony.room).filter(c=>c.memory.role==='industryHauler' && !c.spawning &&
     !evacuated.has(c.name) && c.room.name===colony.room.name);
+  const terminal = colony.room.terminal;
+  const spendable = stock.spendable(record,colony.room);
+  if (state.recoveringEnergy && terminal?.isActive() && state.shipment?.tick!==Game.time &&
+      (!state.haul || (!haulers.length && spendable<=0))) {
+    const recovery = reactions.job(terminal,bank,RESOURCE_ENERGY,recoveryHeadroom(colony.room)-spendable);
+    if (recovery) state.haul = recovery;
+  }
   const delivering = haulers.some(c=>c.store.getUsedCapacity()>0);
   for (const creep of haulers) {
     const cargo = /** @type {ResourceConstant|undefined} */ (Object.keys(creep.store).find(k=>creep.store[/** @type {ResourceConstant} */ (k)] > 0));
@@ -84,11 +99,17 @@ function haul(colony,record,memory,evacuated) {
     if (!task || delivering) continue;
     const source = Game.getObjectById(task.from);
     if (!source) continue;
-    const amount = Math.min(task.amount,creep.store.getFreeCapacity(),source.store[task.resource] || 0);
-    if (!amount) continue;
+    const bankEnergy = source.id===bank.id && task.resource===RESOURCE_ENERGY;
+    const available = bankEnergy ? stock.spendable(record,colony.room,reservations) : source.store[task.resource] || 0;
+    const amount = Math.min(task.amount,creep.store.getFreeCapacity(),available);
+    if (amount<=0) continue;
     creep.memory.industryJob = {...task,amount};
     creep.memory.task = 'WITHDRAW_' + task.resource;
     const result = creep.withdraw(source,task.resource,amount);
+    if (result===OK && bankEnergy) {
+      const key = `pickup:${bank.id}`;
+      reservations.set(key,(reservations.get(key) || 0)+amount);
+    }
     if (result === ERR_NOT_IN_RANGE) movement.move(creep,source.pos,1,memory.block);
     else if (result !== OK) delete creep.memory.industryJob;
     break;
@@ -107,7 +128,7 @@ function request(colony,record) {
   if (!role) return null;
   const unit = role === 'industryHauler' ? [CARRY,MOVE] : [WORK,WORK,CARRY,MOVE,MOVE];
   const cost = unit.reduce((sum,p)=>sum+BODYPART_COST[p],0);
-  const count = Math.min(role==='industryHauler'?8:4,Math.floor(colony.room.energyAvailable/cost),
+  const count = Math.min(role==='industryHauler'?8:4,Math.floor(colony.room.energyCapacityAvailable/cost),
     Math.floor(budget/cost));
   return count ? {role,body:Array.from({length:count},()=>unit).flat(),priority:10,reason:'INDUSTRY_DEMAND'} : null;
 }

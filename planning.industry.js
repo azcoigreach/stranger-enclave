@@ -16,11 +16,15 @@ function build(colony, record, allowed) {
     if (count >= (CONTROLLER_STRUCTURES[type][colony.controller.level] || 0)) continue;
     const slots = plan.buildings.filter(p => p.type === type);
     if (type === STRUCTURE_LAB) slots.sort((a,b) => (input(a)<0 ? 2 : input(a)) - (input(b)<0 ? 2 : input(b)));
-    const slot = slots.find(p => !existing.some(s => s.structureType === type && s.pos.x === p.x && s.pos.y === p.y));
-    if (!slot) continue;
-    if (existing.some(s => s.pos.x===slot.x && s.pos.y===slot.y &&
-        ('progress' in s || s.structureType!==STRUCTURE_RAMPART || !s.my))) {
-      blocked ||= slot;
+    const missing = slots.filter(p => !existing.some(s => s.structureType===type && s.pos.x===p.x && s.pos.y===p.y));
+    // Keep the two input positions mandatory. Once they exist, any reachable reserved output works.
+    const nextInput = type===STRUCTURE_LAB && missing.find(p=>input(p)>=0);
+    const candidates = nextInput ? [nextInput] : missing.filter(p=>type!==STRUCTURE_LAB ||
+      (plan.labInputs || []).every(i=>Math.max(Math.abs(p.x-i.x),Math.abs(p.y-i.y))<=2));
+    const slot = candidates.find(p=>!existing.some(s=>s.pos.x===p.x && s.pos.y===p.y &&
+      ('progress' in s || s.structureType!==STRUCTURE_RAMPART || !s.my)));
+    if (!slot) {
+      blocked ||= candidates[0];
       continue;
     }
     const backlog = colony.sites.reduce((sum,s) => sum + s.progressTotal - s.progress, 0);

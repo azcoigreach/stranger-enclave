@@ -27,11 +27,15 @@ obj('storage',26,24,remote,user=owner,hits=10000,hitsMax=10000,
 obj('terminal',26,26,remote,user=owner,hits=3000,hitsMax=3000,
     storeCapacity=300000,store={'energy':1000,'U':120,'H':250} if variant=='unassisted' else {})
 creep('supplier','industryHauler',['carry','move']*4,25,25,remote)
-if variant == 'operations':
+if variant in ('operations','batch'):
     obj('terminal',34,22,user=owner,hits=3000,hitsMax=3000,storeCapacity=300000,store={})
     obj('extractor',32,23,user=owner,hits=500,hitsMax=500)
-    for x,y,mineral in [(35,22,'Z'),(36,23,None),(35,24,None)]:
-        amounts = {mineral:10} if mineral else {}
+    minerals = ['Z',None,None]
+    if variant == 'batch':
+        minerals = ['OH','UH',None]
+        next(o for o in objs if o['type']=='storage' and o['room']==home)['store'].update(H=1000,O=500,U=500)
+    for (x,y),mineral in zip([(35,22),(36,23),(35,24)],minerals):
+        amounts = {mineral:500 if variant=='batch' else 10} if mineral else {}
         caps = {mineral:3000,'energy':2000} if mineral else {'energy':2000}
         obj('lab',x,y,user=owner,hits=500,hitsMax=500,store=amounts,
             storeCapacityResource=caps,storeCapacity=None if mineral else 5000)
@@ -60,7 +64,9 @@ module.exports=async function(storage,sample){
     acceleratedRegen=true;
     await storage.db['rooms.objects'].update({room:'W7N6',type:'mineral'},{$set:{nextRegenerationTime:sample.t+8}});
   }
-  if(!restarted && (sample.shipment || sample.sites.length)){
+  if(sample.variant==='batch' && sample.storage.UH2O===1000)process.exit(0);
+  const restartBatch = sample.variant==='batch' && sample.labs.some(l=>l.UH2O>=50);
+  if(!restarted && (sample.variant==='batch' ? restartBatch : sample.shipment || sample.sites.length)){
     restarted=true;
     await storage.pubsub.publish(storage.pubsub.keys.RUNTIME_RESTART,'industry-fixture');
   }

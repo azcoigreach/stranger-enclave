@@ -18,7 +18,7 @@ module.exports.loop = function(){
     record.mature={version:2,status:'RESERVED',buildings,policyKey:require('planning.mature').policyKey(),
       labInputs:buildings.filter(b=>b.type==='lab').slice(0,2).map(({x,y})=>({x,y}))};
     record.perimeter={version:2,status:'ENCLOSED',tiles:[],inside:buildings.map(b=>b.y*50+b.x)};
-    require('industry.stock').initialize(record).targets={UH2O:20,O:20};
+    require('industry.stock').initialize(record).targets=variant==='batch' ? {UH2O:1000,O:0} : {UH2O:20,O:20};
     if(Game.creeps.supplier) Game.creeps.supplier.memory.home='W6N6';
   }
   if(!generation)generation=Memory.generations=(Memory.generations||0)+1;

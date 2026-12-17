@@ -5,6 +5,18 @@ const samples = fs.readFileSync(process.argv[2],'utf8').trim().split('\n').map(J
 const last = samples.at(-1);
 assert.ok(samples.every(s=>Object.keys(s.alerts).length===0),'bot alerts');
 assert.ok(last.generation>=2,'global reset');
+if(last.variant==='batch'){
+  const first=samples.findIndex(s=>s.labs.some(l=>l.UH2O>=500));
+  assert.ok(first>0,'first 500 product accumulated in an output');
+  const active=samples.slice(0,first).filter(s=>s.batch);
+  assert.ok(active.length && active.every(s=>s.batch.product==='UH2O'));
+  assert.ok(active.some(s=>s.generation>=2 && s.batch.quantity<500));
+  assert.ok(samples.slice(first).some(s=>s.batch?.product==='OH'));
+  assert.ok(samples.slice(first).some(s=>s.batch?.product==='UH'));
+  assert.equal(last.storage.UH2O,1000);
+  console.log(JSON.stringify({variant:last.variant,tick:last.t,firstBatch:samples[first].t,stored:last.storage.UH2O}));
+  process.exit(0);
+}
 if(last.variant==='progression') {
   for(const [level,limit] of [[5,0],[6,3],[7,6],[8,10]]){
     const phase=samples.filter(s=>s.level===level);
