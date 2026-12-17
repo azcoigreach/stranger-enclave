@@ -58,6 +58,7 @@ interface RemoteOperation {
 interface AlertRecord { count: number; last: number; message: string }
 interface ChildSupport {delivered:number;localBank:number;localHarvest:number;measured:number;lastProgress:number;sponsorEnergy?:number;reason?:string; miners?:string[];haulers?:string[];carriers?:string[];upkeep?:number;progress?:number;siteResult?:number;starter?:string;replacement?:string;replacementCost?:number;replacementBank?:number}
 interface BotMemory {
+  pixels?: {enabled: boolean | 'once'; generated?: number; lastGenerated?: number; refilledAt?: number; lowestBucket?: number; reason?: string};
   claimDecision?:{owned?:number;retryCondition?:string;home:string;target:string;reason:string;shortfall:number;retry:number;gcl:number};
   claimMission?:{id:string;home:string;target:string;phase:string;started:number;remaining:number;provisioned:number;spawnTicks:number;child?:ChildSupport;claimer?:string};
   mineralNeeds?:string[];

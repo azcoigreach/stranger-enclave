@@ -11,6 +11,7 @@ function status() {
   return {
     tick: Game.time, schema: memory.version, home: memory.home, block: memory.block,
     colonies: Object.keys(memory.colonies).length, cpuBucket: Game.cpu.bucket,
+    pixels: { ...memory.pixels, enabled: memory.pixels?.enabled ?? false, generated: memory.pixels?.generated ?? 0 },
     cpu: samples.length ? {
       average: samples.reduce((sum, n) => sum + n, 0) / samples.length,
       p95: samples[Math.ceil(samples.length * 0.95) - 1], peak: samples[samples.length - 1],
@@ -63,7 +64,7 @@ function install() {
  */
 function record(memory) {
   memory.samples.push({ tick: Game.time, cpu: Game.cpu.getUsed(), bucket: Game.cpu.bucket });
-  if (memory.samples.length > 100) memory.samples.splice(0, memory.samples.length - 100);
+  if (memory.samples.length > config.cpuSampleWindow) memory.samples.splice(0, memory.samples.length - config.cpuSampleWindow);
   if (Game.time % config.reportInterval === 0) {
     const colonies = Object.entries(memory.colonies).map(([name, room]) =>
       `${name} RCL${room.level} ${room.workers}${room.desired === undefined ? '' : '/' + room.desired} creeps ${room.energy}/${room.capacity} energy ${room.reason}`);
