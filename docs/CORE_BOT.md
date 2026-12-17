@@ -113,7 +113,7 @@ Tests cover sector discovery in all quadrants, fresh deployment in multiple sect
 
 - Pin and document the actual local server/engine and mods; provide repeatable seed, snapshot, restore, deployment, and scenario commands.
 - Record unassisted RCL 1–3 progression, worker-loss recovery across three replacement cycles, and the milestone soak.
-- Extend the planner across the difficult-terrain corpus. The bootstrap planner is deliberately conservative about disconnected exits and existing structures; some rooms may remain blocked until the full planner exists.
+- Extend the planner across the difficult-terrain corpus. Bootstrap placement preserves routes to reachable exits and existing structures. A candidate must also leave access to the sources, controller, spawns, and new structure.
 - Measure remote profitability and delivery trips across replacement cycles; extend mature construction, threat-sized defense, sustained multi-remote validation, and claiming.
 
 Mining crews reserve eligible remote controllers. A separately funded claim mission can establish a new colony inside the saved block. Perimeter demolition is available only through explicit approval of a staged replacement; ordinary planning never removes infrastructure.
