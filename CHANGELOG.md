@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.87]
+
+- Bootstrap construction rechecks tiles near the spawn when room obstacles change and preserves routes to reachable exits even in partially sealed rooms (#77).
+
+[PR #87](https://github.com/azcoigreach/stranger-enclave/pull/87)
+
 ## [0.2.82]
 
 - Remote miners, haulers and reservers use entrances that reach their work in walled rooms and can backtrack out of isolated border pockets (#81).
