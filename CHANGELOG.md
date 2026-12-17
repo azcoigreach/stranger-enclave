@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.86]
+
 - Scouts step inside safe rooms before choosing another survey and wait when all reachable reports are fresh. Remote movement now reports rejected paths accurately (#85, recurrence of #57).
+
+[PR #86](https://github.com/azcoigreach/stranger-enclave/pull/86)
 
 ## [0.2.82]
 
