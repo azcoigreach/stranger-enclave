@@ -127,4 +127,5 @@ module.exports.loop = function loop() {
   if((!memory.claimRanking || Game.time-memory.claimRanking.tick>=50) && runtime.optionalWorkAllowed())
     runtime.guard(memory,'claim-ranking',()=>require('expansion.ranking').update(memory));
   runtime.guard(memory, 'reporting', () => reporting.record(memory));
+  runtime.guard(memory, 'pixels', () => require('economy.pixels').run(memory, colonies));
 };

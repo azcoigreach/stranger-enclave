@@ -31,6 +31,20 @@ At RCL 2, the bootstrap planner starts extensions. At RCL 3, it prioritizes a to
 
 Summaries print every 100 ticks. Repeated errors are throttled, and history is capped at 50 alert keys and 100 CPU samples. These samples are diagnostic measurements, not verified live CPU capacity or the planned 1,000-tick trends. `roomReport(home).expansion` reports the remote operation, its current gate, resolved delivered energy, and total energy spent spawning its crews.
 
+## Pixel generation
+
+Pixel generation is off by default on each shard. In the game console, use
+`(Memory.enclave.pixels ??= {}).enabled = true` to enable it, `false` to suspend it, or
+`'once'` to turn it off automatically after one successful generation. Read
+`status().pixels` for the setting, last decision, successful count and last generation tick. After a generation, `lowestBucket` records
+the lowest observed bucket and `refilledAt` records the first full-bucket tick.
+
+At the end of a tick, the shard needs a full 10,000 CPU bucket and 100 consecutive
+CPU samples. Both the current tick and the sample average must be at or below
+30% of the shard's assigned CPU. All colonies must be clear of defense incidents,
+workforce or reserve recovery, urgent downgrade risk and queued intensive planning.
+After generation, normal colony work continues while unused CPU refills the bucket.
+
 ## Tick and ownership contracts
 
 | Module | Inputs, outputs, memory, scheduling, failure behavior |

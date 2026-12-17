@@ -4,6 +4,8 @@
 module.exports = Object.freeze({
   reportInterval: 100,
   planningInterval: 25,
+  cpuSampleWindow: 100,
+  pixelCpuFraction: 0.30,
   minimumBucket: 1000,
   optionalCpuFraction: 0.7,
   maxWorkerUnits: 3,
