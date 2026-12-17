@@ -97,6 +97,11 @@ function run(creep, colony, block, deliveries) {
   const buildSite = () => reachable(creep, colony.sites, 3, focused
     ? (a, b) => rank(a) - rank(b) || (b.progress || 0) - (a.progress || 0)
     : undefined);
+  const upgrade = () => {
+    const result = creep.upgradeController(colony.controller);
+    if (result === OK && creep.pos.inRangeTo(colony.controller, 3)) (colony.upgraders ??= []).push(creep);
+    return result;
+  };
   const station = fed && !builder ? stations.forWorker(creep, colony) : null;
   const funded = builder || creep === generalists[0] || urgent ||
     !demand.recovering(colony);
@@ -106,7 +111,7 @@ function run(creep, colony, block, deliveries) {
     creep.memory.task = 'MOVE_UPGRADE_STATION';
     movement.move(creep, station, 0, block);
     if (creep.memory.working && creep.pos.inRangeTo(colony.controller, 3)) {
-      creep.memory.lastAction = creep.upgradeController(colony.controller);
+      creep.memory.lastAction = upgrade();
     }
     return;
   }
@@ -129,13 +134,13 @@ function run(creep, colony, block, deliveries) {
 
   const controller = colony.controller;
   if (controller.ticksToDowngrade < config.downgradeUrgency) {
-    return perform(creep, controller, 3, 'PREVENT_DOWNGRADE', () => creep.upgradeController(controller), block);
+    return perform(creep, controller, 3, 'PREVENT_DOWNGRADE', upgrade, block);
   }
   // Established haulers own refilling. Consumers stay at work and spend partial loads.
   if (fed) {
     const site = builder ? buildSite() : null;
     if (site) return perform(creep, site, 3, 'BUILD', () => creep.build(site), block);
-    return perform(creep, controller, 3, 'UPGRADE', () => creep.upgradeController(controller), block);
+    return perform(creep, controller, 3, 'UPGRADE', upgrade, block);
   }
   if(colony.hostiles.length){
     const target=hauler.defenseSupplies(colony,deliveries).find(s=>reachable(creep,[s],1));
@@ -150,7 +155,7 @@ function run(creep, colony, block, deliveries) {
   // Once a colony can support dedicated mining, reserve one consumer for progress
   // while other workers/haulers fund replacements. Recovery still has two generalists.
   if (developed && generalists.length >= 2 && generalists[0].name === creep.name) {
-    return perform(creep, controller, 3, 'UPGRADE', () => creep.upgradeController(controller), block);
+    return perform(creep, controller, 3, 'UPGRADE', upgrade, block);
   }
   const recipients = colony.structures.filter(s =>
     (s.structureType === STRUCTURE_SPAWN || s.structureType === STRUCTURE_EXTENSION) && s.my &&
@@ -175,7 +180,7 @@ function run(creep, colony, block, deliveries) {
     const site = buildSite();
     if (site) return perform(creep, site, 3, 'BUILD', () => creep.build(site), block);
   }
-  perform(creep, controller, 3, 'UPGRADE', () => creep.upgradeController(controller), block);
+  perform(creep, controller, 3, 'UPGRADE', upgrade, block);
 }
 
 module.exports = { run, reachable };

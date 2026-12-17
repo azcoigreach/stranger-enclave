@@ -1,6 +1,8 @@
 interface BlockBounds { minX: number; maxX: number; minY: number; maxY: number }
 interface BuildingPosition { type: BuildableStructureConstant; x: number; y: number }
+interface SignTarget { key:string; since:number; tick:number }
 interface ColonyRecord {
+  signTarget?: SignTarget;
   perimeterMigration?: PerimeterMigration;
   perimeterProposal?: PerimeterPlan;
   mature?: MaturePlan;
@@ -50,9 +52,10 @@ interface RemoteCandidate {
   costs?: { mining:number; hauling:number; reservation:number; infrastructure:number; guard:number };
 }
 interface RemoteOperation {
+  signTarget?: SignTarget;
   room: string; sourceId: Id<Source>; reason: string; travel: number; carry: number;
   grossIncome?:number; reserve?:boolean; reservationShare?:number;
-  backlogSince?:number; extraCarry?:number; retiring?: boolean; netIncome?: number; deliverySample?: {tick:number; delivered:number; rate:number};
+  backlogSince?:number; extraCarry?:number; retiring?: boolean; netIncome?: number; deliverySample?: {tick:number; from?:number; delivered:number; rate:number};
   routeValid?: boolean; checked: number; delivered: number; spawnEnergy: number; actors?: string[]; measuredTick?: number;
 }
 interface AlertRecord { count: number; last: number; message: string }
@@ -97,6 +100,7 @@ interface CreepMemory { missionId?:string;
   motion?: { previousX?:number;previousY?:number;recoverUntil?:number; x: number; y: number; tick: number; stuck: number };
 }
 interface ColonySnapshot {
+  upgraders?: Creep[];
   mining?: Map<string, MiningAssignment>;
   demand?: EconomyDemand;
   room: Room;
