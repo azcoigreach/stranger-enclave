@@ -49,7 +49,14 @@ function path(origin,target,range,memory,username,combat=false,homeRally=false,r
             for(let y=Math.max(0,hostile.pos.y-reach);y<=Math.min(49,hostile.pos.y+reach);y++)matrix.set(x,y,255);
         }
       }
-      if(blockedTile?.roomName===name)matrix.set(blockedTile.x,blockedTile.y,255);
+      if(blockedTile?.roomName===name){
+        matrix.set(blockedTile.x,blockedTile.y,255);
+        // A guard pursuing a target near an exit must stay in the claim room.
+        if(origin.roomName===target.roomName)for(let edge=0;edge<50;edge++){
+          matrix.set(edge,0,255);matrix.set(edge,49,255);
+          matrix.set(0,edge,255);matrix.set(49,edge,255);
+        }
+      }
       return matrix;
     }});
   return result.incomplete?null:result;

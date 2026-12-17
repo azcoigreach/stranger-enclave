@@ -142,3 +142,9 @@ With stock engine 4.3.0 and no mods, baseline `3d18565` crossed the exit on all 
 Run `python3 tools/run-private-world.py <server> room-signs-world.py <new-directory> signs <unused-port> 1100`. The fixture starts with empty signs, an upgrader near the owned controller and a reserver next to an unreserved mining controller. It seeds a single active remote assignment and runs the full bot. The console observer samples the resolved controller signs, reservation and bot alerts.
 
 With stock engine 4.3.0 and no mods, the colony wrote 🟢 ◇ at tick 1, 🟢 🔶 at tick 301, and 🟢 🔷 at tick 619. The remote gained a reservation, wrote 🟢 ◇ at tick 2, then 🟢 🔶 at tick 1001. Both sign timestamps held through tick 1100. The final sample still showed an active reservation and all sampled bot alert maps were empty. A browser rendering of the installed Steam client’s controller-properties template using the resolved sign samples showed legible circles and all three quota diamonds at the normal sidebar width. [Controller panel captures](validation/room-signs-84.png)
+
+### First-spawn guard interception (#91)
+
+Run `tools/run-private-world.py` with `spawn-guard-world.py`, variant `intercept`, two free ports and 60 ticks. A single RANGED_ATTACK/MOVE guard starts beside a 780-progress spawn site. A MOVE-only player scout crosses the room toward the site. The observer checks that the guard moves immediately, damages the scout before it gets within three tiles of the site, clears the room, and returns to post with the site intact.
+
+On stock engine 4.3.0, the previous guard lost the site on fixture tick 37. With interception, the first hit resolved 18 tiles from the site, the scout was gone on tick 28, and the guard returned on tick 39. A separate replay using the E41S17 terrain and the scout's recorded approach from shard0 ticks 79796668–79796708 gave a first hit at 19 tiles, clearance on fixture tick 30, and return on tick 43.
