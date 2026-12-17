@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Scouts step inside safe rooms before choosing another survey and wait when all reachable reports are fresh. Remote movement now reports rejected paths accurately (#85, recurrence of #57).
+
 ## [0.2.82]
 
 - Remote miners, haulers and reservers use entrances that reach their work in walled rooms and can backtrack out of isolated border pockets (#81).

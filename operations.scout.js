@@ -29,11 +29,20 @@ function run(creep,memory) {
     const result=require('operations.corridor').search(creep.pos,new RoomPosition(25,25,campaign.recon),20,memory,home,campaign.recon,true,true);
     if(result?.path.length){creep.memory.task='CAMPAIGN_RECON';creep.moveByPath(result.path);return;}
   }
+  // An idle scout on an exit transfers back even if selection is CPU deferred.
+  const {x,y}=creep.pos;
+  if (x===0 || x===49 || y===0 || y===49) {
+    creep.memory.task='SCOUT_ENTER';
+    movement.enterRoom(creep,memory);
+    return;
+  }
   const blocked=creep.memory.scoutBlocked || (creep.memory.scoutBlocked={});
   for (const name of Object.keys(blocked)) if (blocked[name] <= Game.time) delete blocked[name];
   let target=creep.memory.targetRoom;
+  const fresh=(/** @type {string} */ name)=>memory.intel[name] && Game.time-memory.intel[name].lastSeen<=250;
+  if (target && (target===creep.room.name || fresh(target))) target=undefined;
   if (target && Game.time-(creep.memory.scoutSince || 0) > 300) {blocked[target]=Game.time+500;target=undefined;}
-  if (target === creep.room.name || target && !movement.route(creep.room.name,target,memory,home,true)) target=undefined;
+  if (target && !movement.route(creep.room.name,target,memory,home,true)) target=undefined;
   if (!target) {
     if (!require('core.runtime').optionalWorkAllowed()) {creep.memory.task='SCOUT_DEFERRED_CPU';return;}
     const here=territory.coordinates(creep.room.name);
@@ -45,11 +54,10 @@ function run(creep,memory) {
     const requested=new Set(Object.values(memory.colonies).reduce((/** @type {string[]} */ names,c)=>names.concat(c.expansion?.resurvey || []),[]));
     for(const name of memory.claimRanking?.resurvey||[])requested.add(name);
     const priority=(/** @type {string} */ name)=>{
-      if(memory.intel[name] && Game.time-memory.intel[name].lastSeen<=250)return 2;
       if(needsRemote && neighbors.has(name))return 0;
       return requested.has(name) ? 1 : 2;
     };
-    const candidates=territory.rooms(memory.block).filter(name => name !== creep.room.name && !blocked[name] &&
+    const candidates=territory.rooms(memory.block).filter(name => name !== creep.room.name && !blocked[name] && !fresh(name) &&
       (!memory.intel[name] || intel.safe(memory.intel[name],username,false)))
       .sort((a,b) => priority(a)-priority(b) || (memory.intel[a] ? memory.intel[a].lastSeen : -1000000) -
         (memory.intel[b] ? memory.intel[b].lastSeen : -1000000) || distance(a)-distance(b) || a.localeCompare(b));
@@ -63,7 +71,8 @@ function run(creep,memory) {
       if (priority(name)<2 || memory.intel[name] || bestLength === 1) break;
     }
     creep.memory.targetRoom=target;
-    creep.memory.scoutSince=Game.time;
+    if (target) creep.memory.scoutSince=Game.time;
+    else delete creep.memory.scoutSince;
   }
   if (!target) {creep.memory.task='SCOUT_WAIT_ROUTE';return;}
   creep.memory.task=`SCOUT_${target}`;
