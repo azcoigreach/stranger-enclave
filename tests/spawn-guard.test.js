@@ -20,7 +20,7 @@ function claim(){
   return {...w,site,update};
 }
 
-test('a first-spawn guard is posted before contact, holds through scouts and resets, and stands down at completion',()=>{
+test('a first-spawn guard is posted before contact, holds through scouts and resets, and hands off at tower completion',()=>{
   const w=claim(),{h,home,remote,site}=w;
   const req=w.update();
   assert.equal(req?.role,'spawnGuard');
@@ -42,6 +42,21 @@ test('a first-spawn guard is posted before contact, holds through scouts and res
   assert.equal(c.memory.role,'spawnGuard');assert.equal(c.calls.length,0);
   c.ticksToLive=10;assert.equal(w.update()?.role,'spawnGuard');
   h.Game.spawns[remote.spawn.name]=remote.spawn;
+  delete h.Memory.enclave.claimMission;
+  const towerSite={structureType:'tower',pos:position(28,28,remote.room.name)};
+  remote.objects[h.constants.FIND_MY_CONSTRUCTION_SITES]=[towerSite];
+  remote.objects[h.constants.FIND_STRUCTURES]=[remote.spawn];
+  home.spawn.spawning=null;
+  remote.spawn.spawning={name:'building-worker'};
+  h.Game.time++;w.reset();
+  assert.equal(w.update()?.targetRoom,remote.room.name);
+  c.pos=position(27,28,remote.room.name);
+  c.calls=[];run();assert.equal(c.memory.role,'spawnGuard');assert.equal(c.calls.length,0);
+  assert.equal(c.memory.task,'GUARD_FIRST_TOWER');
+  const intruder=enemy(w,remote,['move'],{pos:position(29,28,remote.room.name)});
+  run();assert.ok(c.calls.some(a=>a.action==='rangedAttack'&&a.target===intruder));
+  remote.objects[h.constants.FIND_MY_CONSTRUCTION_SITES]=[];
+  remote.objects[h.constants.FIND_STRUCTURES].push({...towerSite,my:true});
   assert.equal(w.update(),null);run();assert.equal(c.memory.role,'defender');
 });
 
@@ -91,4 +106,21 @@ test('the guard pursues the closest threat to the spawn while firing at an avail
   observePursuit(false);
   w.reset();hostiles.reverse();
   observePursuit(true);
+});
+
+test('a covered claim leaves a free spawn to guard another towerless expansion',()=>{
+  const w=claim(),{h,home,remote}=w;
+  const colony=h.addRoom('W3N1');
+  const guard=defender(w,['ranged_attack','move'],'on-duty',remote);
+  Object.assign(guard.memory,{role:'spawnGuard',targetRoom:remote.room.name});
+  const snapshot=r=>h.load('colony.snapshot').create(r.room);
+  const colonies=[home,remote,colony].map(snapshot);
+  const plan=()=>h.load('defense.guard').plan(colonies,h.Memory.enclave);
+  const request=plan();
+  assert.equal(request?.targetRoom,colony.room.name);
+  assert.equal(request.sponsor,colony.room.name);
+  colony.objects[h.constants.FIND_STRUCTURES].push({structureType:'tower',my:true});
+  assert.equal(plan(),undefined);
+  colony.objects[h.constants.FIND_STRUCTURES].pop();
+  assert.equal(plan()?.targetRoom,colony.room.name);
 });
