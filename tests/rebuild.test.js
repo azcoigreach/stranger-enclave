@@ -89,15 +89,21 @@ test('failed reconstruction retains its original tile and does not advance the p
 
 test('rebuilding honors room limits, threats, global site cap, and CPU without losing the layout', () => {
   for (const gate of ['rcl', 'hostiles', 'siteCap', 'cpu']) {
-    const { h, room, objects, structure, controller } = setup('tower'), record = {};
+    const { h, room, objects, structure, controller, run } = setup('tower'), record = {};
     h.load('planning.layout').observe(h.load('colony.snapshot').create(room), record);
     objects[h.constants.FIND_STRUCTURES] = objects[h.constants.FIND_STRUCTURES].filter(s => s !== structure);
     if (gate === 'rcl') controller.level = 2;
     if (gate === 'hostiles') objects[h.constants.FIND_HOSTILE_CREEPS] = [{}];
     if (gate === 'siteCap') for (let i = 0; i < 100; i++) h.Game.constructionSites[i] = {};
     h.load('planning.bootstrap').run(h.load('colony.snapshot').create(room), record, () => gate !== 'cpu');
-    assert.equal(room.siteCalls.length, 0); assert.ok(record.layout.buildings.some(b => b.type === 'tower'));
-    assert.equal(record.planning, { rcl: 'REBUILD_LIMIT_tower_29_26', hostiles: 'HOSTILES_PRESENT', siteCap: 'CONSTRUCTION_BACKLOG', cpu: 'REBUILD_DEFERRED_CPU' }[gate]);
+    assert.ok(record.layout.buildings.some(b => b.type === 'tower'));
+    if (gate === 'rcl') {
+      for(let turn=0;turn<5 && !room.siteCalls.length;turn++) run(record);
+      assert.equal(room.siteCalls[0]?.type, 'extension');
+      continue;
+    }
+    assert.equal(room.siteCalls.length, 0);
+    assert.equal(record.planning, { hostiles: 'HOSTILES_PRESENT', siteCap: 'CONSTRUCTION_BACKLOG', cpu: 'REBUILD_DEFERRED_CPU' }[gate]);
   }
 });
 
@@ -119,4 +125,31 @@ test('a rejected new placement is not saved as established infrastructure', () =
   for (let i = 0; i < 10 && !String(record.planning).startsWith('SITE_FAILED'); i++) run(record);
   assert.equal(record.planning, 'SITE_FAILED_-7');
   assert.equal(record.layout.buildings.length, 2);
+});
+
+test('a second saved spawn at the RCL limit leaves the first tower buildable after reset', () => {
+  const {h,room,run} = setup();
+  const record = {layout:{version:1,buildings:[{type:'spawn',x:17,y:41}]}};
+  h.reset();
+  for(let turn=0;turn<5 && !room.siteCalls.length;turn++) run(record);
+  assert.equal(room.siteCalls[0]?.type,'tower');
+  assert.ok(record.layout.buildings.some(b=>b.type==='spawn' && b.x===17));
+});
+
+test('a destroyed storage takes precedence over a lost lab through downgrade and reset',()=>{
+  const {h,room,objects,controller,run}=setup('lab');
+  controller.level=6;
+  h.constants.CONTROLLER_STRUCTURES.lab[6]=3;
+  const bank={id:'bank',structureType:'storage',my:true,pos:position(21,28,room.name)};
+  objects[h.constants.FIND_STRUCTURES].push(bank);
+  const record={};
+  h.load('planning.layout').observe(h.load('colony.snapshot').create(room),record);
+  objects[h.constants.FIND_STRUCTURES]=objects[h.constants.FIND_STRUCTURES].filter(s=>!['storage','lab'].includes(s.structureType));
+  controller.level=5;h.reset();
+  const saved=JSON.parse(JSON.stringify(record));
+  run(saved);
+  assert.deepEqual(room.siteCalls,[{type:'storage',x:21,y:28}]);
+  assert.ok(saved.layout.buildings.some(b=>b.type==='lab'));
+  controller.level=6;run(saved);
+  assert.equal(room.siteCalls.at(-1).type,'lab');
 });

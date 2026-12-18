@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Keep storage and other legal construction moving when a saved structure exceeds the controller limit (#96).
+
 - Build unlocked industry structures on reserved tiles, mine owned minerals, supply labs and terminals, and produce intermediate and finished compounds from stock demand (#40, #42, #43, #44).
 - Protect shared reagents across production orders, finish active lab batches across resets, and reconcile industry hauling with home energy reservations.
 - Resume lab batches after hostiles leave, unload miners after a downgrade, replace disabled crews, and size terminal shipments to the energy available for fees.
