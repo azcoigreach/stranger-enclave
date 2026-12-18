@@ -10,12 +10,19 @@ function specialized(colony) {
     colony.workers.some(c => c.memory.role === 'miner' || c.memory.role === 'hauler');
 }
 
+/** A scheduled project accumulates its budget until the planner next checks admission.
+ * @param {ColonySnapshot} colony */
+function savingForIndustry(colony) {
+  return colony.controller.level>=6 && !colony.hostiles.length &&
+    !!Memory.enclave?.colonies[colony.room.name]?.industryProject &&
+    colony.controller.ticksToDowngrade >= require('core.config').downgradeUrgency;
+}
 // A working storage starts reserve recovery as soon as the room budget is sampled.
 /** @param {ColonySnapshot} colony */
 function recovering(colony) {
   const floor = Memory.enclave?.colonies[colony.room.name]?.budget?.reserveFloor;
   const storage = colony.room.storage;
-  return floor !== undefined && storage?.my && storage.store.getUsedCapacity(RESOURCE_ENERGY) < floor;
+  return floor !== undefined && storage?.my && (storage.store.getUsedCapacity(RESOURCE_ENERGY) < floor || savingForIndustry(colony));
 }
 
 /** @param {Creep} creep */
@@ -83,4 +90,4 @@ function plan(colony, record) {
   return { specialized: true, sources, workerWork: reserveMode ? Math.min(workerWork, 4) : workerWork, income };
 }
 
-module.exports = { recovering, specialized, parts, plan, canCarry, sourceHaulers };
+module.exports = { savingForIndustry, recovering, specialized, parts, plan, canCarry, sourceHaulers };

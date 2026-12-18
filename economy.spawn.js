@@ -60,6 +60,7 @@ function run(colony, memory, record) {
     request=request || require('expansion.mission').request(colony,memory) || require('operations.keeper').request(colony,memory) || operations.request(colony,memory,record);
     request=request||require('operations.salvage').request(colony,memory);
     request=request||require('operations.passage').request(colony,memory);
+    request=request||require('industry.local').request(colony,record);
     if (!request) { record.reason = 'THROUGHPUT_READY'; return; }
     body = request.body;
   } else if (viable + pending >= 2 && combat) {request=combat;body=request.body;}

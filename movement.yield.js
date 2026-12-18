@@ -95,4 +95,29 @@ function pass(creep,next){
   other.memory.lastMove=other.move(other.pos.getDirectionTo(p));other.memory.moveReason='YIELD_TRANSIT';
   creep.memory.lastMove=creep.move(creep.pos.getDirectionTo(next));return true;
 }
-module.exports={held,hold,access,pass};
+
+/** A stationary worker on an obstacle site prevents every builder from working on it.
+ * Clear only managed local workers, after their normal movement, inside a safe colony.
+ * @param {ColonySnapshot} colony */
+function clearSites(colony) {
+  if (colony.hostiles.length || !colony.sites.length) return;
+  const sites = colony.sites.filter(s=>OBSTACLE_OBJECT_TYPES.some(t=>t===s.structureType));
+  const workers = [...colony.workers,...require('industry.stock').crew(colony.room)]
+    .filter(c=>c.room.name===colony.room.name && !c.spawning && !c.fatigue && !held(c) && sites.some(s=>s.pos.inRangeTo(c,0)));
+  if (!workers.length) return;
+  const blocked = new Set([...colony.sites,...colony.structures].filter(s=>s.structureType !== STRUCTURE_ROAD &&
+    s.structureType !== STRUCTURE_CONTAINER && !(s.structureType === STRUCTURE_RAMPART && s.my)).map(s=>key(s.pos)));
+  for (const o of [...colony.sources,colony.controller,...colony.room.find(FIND_MINERALS),...colony.room.find(FIND_CREEPS),
+    ...colony.room.find(FIND_POWER_CREEPS),...colony.workers]) blocked.add(key(o.pos));
+  const terrain=colony.room.getTerrain();
+  for (const worker of workers) {
+    const dest = require('planning.grid').neighbors(worker.pos.y*50+worker.pos.x)
+      .map(i=>colony.room.getPositionAt(i%50,Math.floor(i/50)))
+      .find(p=>p && p.x>0 && p.y>0 && p.x<49 && p.y<49 && !(terrain.get(p.x,p.y)&TERRAIN_MASK_WALL) &&
+        !blocked.has(key(p)) && !reservedTiles.has(key(p)));
+    if (dest && worker.move(worker.pos.getDirectionTo(dest)) === OK) {
+      hold(worker); reservedTiles.add(key(dest)); worker.memory.task='CLEAR_CONSTRUCTION_SITE';
+    }
+  }
+}
+module.exports={held,hold,access,pass,clearSites};

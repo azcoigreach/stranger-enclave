@@ -1,0 +1,133 @@
+'use strict';
+const stock = require('industry.stock');
+const {job} = require('industry.reactions');
+
+/** One accepted send or room-based deal per terminal and tick. Failed intents leave it available.
+ * @type {Map<string,number>} */
+const used = new Map();
+/** @param {StructureTerminal} terminal @param {()=>number} act */
+function action(terminal, act) {
+  if (terminal.cooldown || used.get(terminal.room.name) === Game.time) return ERR_BUSY;
+  const result = act();
+  if (result === OK) used.set(terminal.room.name,Game.time);
+  return result;
+}
+/** @param {string} from @param {string} to */
+function connected(from,to) { return Game.map.hasTerminalConnection?.(from,to) ?? true; }
+/** @param {IndustryRoom} state */
+function reconcile(state) {
+  const pending = state.shipment;
+  if (!pending) return;
+  const tx = Game.market.incomingTransactions.find(t=>t.description === pending.tag && t.to === pending.destination &&
+    t.resourceType === pending.resource && t.amount === pending.amount);
+  if (tx) {
+    stock.add(state.receipts ||= {},pending.resource,pending.amount);
+    state.terminal = 'RECEIPT_CONFIRMED';
+    delete state.shipment;
+  } else if (Game.time - pending.tick > 10) {
+    state.terminal = 'RECEIPT_UNCONFIRMED';
+    delete state.shipment;
+  }
+}
+/** Clear a competing resource only when staging or receiving would otherwise stall.
+ * @param {StructureTerminal} terminal @param {StructureStorage} bank @param {ResourceConstant} keep @param {number} amount */
+function makeSpace(terminal,bank,keep,amount) {
+  const resources = /** @type {ResourceConstant[]} */ (Object.keys(terminal.store));
+  const resource = resources.find(r=>r!==keep && r!==RESOURCE_ENERGY && terminal.store[r]>0) ||
+    (terminal.store.energy>1000 ? RESOURCE_ENERGY : undefined) ||
+    (keep!==RESOURCE_ENERGY && terminal.store[keep]>0 ? keep : undefined);
+  return resource ? job(terminal,bank,resource,Math.min(amount,resource===RESOURCE_ENERGY ? terminal.store.energy-1000 : terminal.store[resource])) : undefined;
+}
+/** Both payload and fee must be fundable before requesting a pickup.
+ * @param {number} limit @param {ResourceConstant} resource @param {number} budget @param {string} from @param {string} to */
+function affordableAmount(limit,resource,budget,from,to) {
+  const cost = (/** @type {number} */ n) => Game.market.calcTransactionCost(n,from,to) + (resource===RESOURCE_ENERGY ? n : 0);
+  let high = Math.floor(limit);
+  if (high<=0) return 0;
+  if (cost(high)<=budget) return high;
+  let low = 0;
+  while (low+1<high) {
+    const mid = Math.floor((low+high)/2);
+    if (cost(mid)<=budget) low=mid;
+    else high=mid;
+  }
+  return low;
+}
+/** @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {Map<string,number>} [reservations] */
+function run(colonies,memory,reservations) {
+  const rooms = colonies.map(c=>c.room);
+  const reserved = new Set();
+  for (const room of rooms) {
+    const state = memory.colonies[room.name]?.industry;
+    if (state?.shipment) { reconcile(state); if (state.shipment) reserved.add(state.shipment.destination); }
+  }
+  if (!require('core.runtime').optionalWorkAllowed()) return;
+  const eligible = colonies.filter(c=>!c.hostiles.length && c.controller.level >= 6 &&
+    c.room.terminal?.isActive() && c.room.storage?.isActive() && memory.colonies[c.room.name]?.industry);
+  const requests = eligible.flatMap(c=>{
+    const state = /** @type {IndustryRoom} */ (memory.colonies[c.room.name].industry);
+    return Object.entries(state.demand).map(([key,target])=>{
+      const resource = /** @type {ResourceConstant} */ (key);
+      const priority = Object.prototype.hasOwnProperty.call(state.targets || {OH:500},resource) ? 0 : state.batch?.reagents.some(r=>r===resource) ? 1 : 2;
+      return {room:c.room,resource,missing:target-stock.total(state,resource),priority};
+    }).filter(r=>r.missing > 0);
+  }).sort((a,b)=>a.priority-b.priority || b.missing-a.missing || a.room.name.localeCompare(b.room.name) || a.resource.localeCompare(b.resource));
+  for (const {room:dest,resource,missing} of requests) {
+    if (reserved.has(dest.name)) continue;
+    const receiver = /** @type {StructureTerminal} */ (dest.terminal);
+    for (const {room} of eligible) {
+      if (room === dest || reserved.has(room.name)) continue;
+      const record = memory.colonies[room.name], state = /** @type {IndustryRoom} */ (record.industry);
+      const bank = /** @type {StructureStorage} */ (room.storage), terminal = /** @type {StructureTerminal} */ (room.terminal);
+      if (state.shipment || terminal.cooldown || stock.spendable(record,room) < 0) continue;
+      const local = state.demand[resource] || 0;
+      const spendable = Math.max(0,stock.spendable(record,room,reservations));
+      const stored = resource === RESOURCE_ENERGY ? spendable : bank.store[resource] || 0;
+      const surplus = Math.min(stored + (terminal.store[resource] || 0), (state.stock[resource] || 0) - local);
+      if (surplus <= 0) continue;
+      if (!connected(room.name,dest.name)) { state.terminal = 'DISCONNECTED_' + dest.name; continue; }
+      // Local deliveries reserve first claim on their destination and source.
+      const receiverState = /** @type {IndustryRoom} */ (memory.colonies[dest.name].industry);
+      const inCarrier = stock.crew(dest).filter(c=>c.memory.role==='industryHauler' && stock.canHaul(c) && c.memory.industryJob?.to===receiver.id)
+        .reduce((sum,c)=>sum+(c.memory.industryJob?.amount || 0),0);
+      const incoming = Math.max(inCarrier,receiverState.haul?.to===receiver.id ? receiverState.haul.amount : 0);
+      const limit = Math.min(1000,missing,surplus,receiver.store.getFreeCapacity()-incoming);
+      const energyBudget = resource===RESOURCE_ENERGY ? surplus : (terminal.store.energy || 0)+spendable;
+      const amount = affordableAmount(limit,resource,energyBudget,room.name,dest.name);
+      if (amount <= 0) {
+        state.terminal = receiver.store.getFreeCapacity()<=incoming ? 'DESTINATION_FULL' : 'WAIT_FEE_ENERGY';
+        if (receiver.store.getFreeCapacity()<=incoming) receiverState.haul ||= makeSpace(receiver,/** @type {StructureStorage} */ (dest.storage),resource,Math.min(missing,surplus));
+        continue;
+      }
+      if (state.haul?.from === terminal.id || state.haul?.to === terminal.id) continue;
+      const fee = Game.market.calcTransactionCost(amount,room.name,dest.name);
+      const available = terminal.store[resource] || 0;
+      const energyNeeded = fee + (resource === RESOURCE_ENERGY ? amount : 0);
+      if ((terminal.store.energy || 0) < energyNeeded || available < amount) {
+        if (state.haul) continue;
+        if ((terminal.store.energy || 0) < energyNeeded) {
+          state.haul = job(bank,terminal,RESOURCE_ENERGY,Math.min(energyNeeded-(terminal.store.energy || 0),spendable));
+          state.terminal = 'WAIT_FEE_ENERGY';
+        } else {
+          state.haul = job(bank,terminal,resource,amount-available);
+          state.terminal = 'STAGE_' + resource;
+        }
+        if (!state.haul && terminal.store.getFreeCapacity()===0) {
+          state.haul = makeSpace(terminal,bank,resource,amount + fee);
+          state.terminal = 'SENDER_FULL';
+        }
+        // A different ready supplier can still satisfy the request.
+        continue;
+      }
+      const tag = 'industry/' + room.name + '/' + Game.time;
+      const result = action(terminal,()=>terminal.send(resource,amount,dest.name,tag));
+      state.terminal = result === OK ? 'DISPATCHED' : 'SEND_FAILED_' + result;
+      if (result !== OK) continue;
+      state.shipment = {tick:Game.time,destination:dest.name,resource,amount,tag};
+      reserved.add(dest.name);
+      reserved.add(room.name);
+      break;
+    }
+  }
+}
+module.exports = {run,connected,action};
