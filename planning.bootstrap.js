@@ -74,6 +74,15 @@ function run(colony, record, allowed) {
     record.planning = 'CONSTRUCTION_BACKLOG'; return;
   }
   if (layout.rebuild(colony, record, allowed)) return;
+  // Recreate terminal cover even when a terminal predates the industry planner.
+  const terminal = colony.room.terminal;
+  if (terminal?.my && colony.controller.level >= 6 && !colony.sites.some(s=>s.pos.x===terminal.pos.x && s.pos.y===terminal.pos.y) &&
+      !colony.structures.some(s=>s.structureType===STRUCTURE_RAMPART && s.my && s.pos.x===terminal.pos.x && s.pos.y===terminal.pos.y)) {
+    if (!allowed()) { record.planning='DEFERRED_CPU'; return; }
+    const result=colony.room.createConstructionSite(terminal.pos.x,terminal.pos.y,STRUCTURE_RAMPART);
+    record.planning=result===OK ? 'PLACED_TERMINAL_RAMPART' : 'TERMINAL_RAMPART_FAILED_'+result;
+    if (result===OK) return;
+  }
   if (!colony.spawns.length) { record.planning = 'NO_ANCHOR_SPAWN'; return; }
   const existing = [...colony.structures, ...colony.sites];
   const type = construction.structureOrder(colony).find(t => t !== STRUCTURE_SPAWN &&

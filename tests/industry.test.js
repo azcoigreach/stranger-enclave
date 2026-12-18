@@ -463,3 +463,24 @@ test('a donor at the reserve floor sends the largest mineral shipment its termin
   h.load('industry.terminal').run(rooms.map(room=>({room,controller:room.controller,hostiles:[]})),memory);
   assert.deepEqual(sends[0]?.slice(0,3),['H',12,rooms[1].name]);
 });
+
+test('a threatened terminal can receive reserve relief before a competing mineral order',()=>{
+  const h=harness(),a=h.addRoom('W5N1',{level:6}),b=h.addRoom('W6N1',{level:6});
+  const sent=[];
+  h.Game.market={incomingTransactions:[],calcTransactionCost:n=>Math.ceil(n/10)};
+  for(const {room} of [a,b]){
+    room.storage={id:'bank'+room.name,store:typedStore({energy:100000},1000000),isActive:()=>true};
+    room.terminal={id:'terminal'+room.name,room,cooldown:0,store:typedStore({},300000),isActive:()=>true,
+      send:(...args)=>{sent.push(args);return 0;}};
+  }
+  a.room.terminal.store.energy=1100;
+  a.room.terminal.store.H=500;
+  b.room.storage.store.energy=98000;
+  const col=[a,b].map(({room},i)=>({room,controller:room.controller,hostiles:i ? [{}] : []}));
+  const memory={colonies:Object.fromEntries(col.map(({room})=>[room.name,{budget:{reserveFloor:100000},
+    industry:{targets:{H:500},stock:{energy:room.storage.store.energy+(room.terminal.store.energy||0),H:room.terminal.store.H||0},
+      demand:room===b.room?{H:500}:{},transit:{}}}]))};
+  h.load('industry.terminal').run(col,memory);
+  assert.deepEqual(sent[0]?.slice(0,3),['energy',1000,b.room.name]);
+  assert.equal(memory.colonies[b.room.name].industry.shipment,undefined);
+});

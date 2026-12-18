@@ -7,11 +7,17 @@ function target(level,record){
   if(record.perimeter?.version===1 && record.perimeterProposal && !record.perimeterMigration)return config.defenseEmergencyHits;
   return level===8 ? WALL_HITS_MAX : config.defenseHits[level] || 0;
 }
+/** @param {ColonySnapshot} colony @param {AnyStructure} structure */
+function terminalCover(colony,structure){
+  const terminal=colony.room.terminal;
+  return terminal?.my && structure.structureType===STRUCTURE_RAMPART && structure.my &&
+    terminal.pos.x===structure.pos.x && terminal.pos.y===structure.pos.y;
+}
 /** @param {ColonySnapshot} colony @param {ColonyRecord} record @param {AnyStructure} structure */
 function goal(colony,record,structure){
   if(!Number.isFinite(structure.hits) || !(structure.hitsMax>0))return 0;
   const p=plan(record),migration=record.perimeterMigration;
-  if(p?.version===2 && !p.tiles.some(t=>t.type===structure.structureType && t.x===structure.pos.x && t.y===structure.pos.y)){
+  if(p?.version===2 && !terminalCover(colony,structure) && !p.tiles.some(t=>t.type===structure.structureType && t.x===structure.pos.x && t.y===structure.pos.y)){
     const temporary=structure.structureType===STRUCTURE_WALL && migration && migration.phase!=='COMPLETE' &&
       [...migration.legacyWalls,...migration.conversions].some(t=>t.x===structure.pos.x && t.y===structure.pos.y);
     return temporary ? Math.min(config.defenseEmergencyHits,structure.hitsMax) : 0;
@@ -34,8 +40,8 @@ function operatingReserve(colony,record){
  * @param {ColonySnapshot} colony @param {ColonyRecord} record @param {AnyStructure[]} barriers */
 function recoveryTargets(colony,record,barriers){
   const approved=plan(record);
-  if(colony.controller.level<5 || !approved)return [];
+  if(colony.controller.level<5)return [];
   return barriers.filter(s=>s.hits<goal(colony,record,s) &&
-    approved.tiles.some(p=>p.x===s.pos.x && p.y===s.pos.y && p.type===s.structureType));
+    (terminalCover(colony,s) || approved?.tiles.some(p=>p.x===s.pos.x && p.y===s.pos.y && p.type===s.structureType)));
 }
 module.exports={plan,target,goal,tier,operatingReserve,recoveryTargets};

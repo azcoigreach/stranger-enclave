@@ -371,7 +371,7 @@ test('storage construction allows aging scout replacement but counts pending sco
 
 test('ordinary construction still defers remote crew spending after the scout is covered',()=> {
   const {h,colony,memory,record,role,activate}=setup();activate();role('scout','scout');
-  record.layout={version:1,buildings:[{type:'storage',x:40,y:17}]};
+  record.layout={version:1,buildings:[{type:'extension',x:40,y:17}]};
   assert.equal(h.load('operations.remote').request(colony(),memory,record),null);
 });
 

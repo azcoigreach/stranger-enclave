@@ -76,6 +76,8 @@ module.exports.loop = function loop() {
   runtime.guard(memory,'controller-pressure',()=>require('operations.pressure').update(memory));
   for(const c of Object.values(Game.creeps))if(['pioneer','supply'].includes(c.memory.role||''))
     runtime.guard(memory,'support:'+c.name,()=>require('expansion.bootstrap').run(c,memory));
+  for(const c of Object.values(Game.creeps))if(c.memory.role==='reliefWorker')
+    runtime.guard(memory,'relief:'+c.name,()=>require('colony.relief').run(c,memory));
   for(const c of Object.values(Game.creeps))if(c.memory.role==='claimer')
     runtime.guard(memory,'claim:'+c.name,()=>require('expansion.mission').run(c,memory));
   const deliveries = new Map();
@@ -105,6 +107,8 @@ module.exports.loop = function loop() {
     runtime.guard(memory, 'industry:' + colony.room.name, () =>
       require('industry.local').run(colony,memory.colonies[colony.room.name],memory,evacuated));
   }
+  for(const creep of Object.values(Game.creeps))if(creep.memory.role==='reliefCarrier')
+    runtime.guard(memory,'ground-supply:'+creep.name,()=>require('colony.relief').haul(creep,memory,deliveries));
   runtime.guard(memory, 'industry-terminals', () => require('industry.terminal').run(colonies,memory,deliveries));
   for (const colony of colonies) {
     runtime.guard(memory, 'industry-haul:' + colony.room.name, () =>

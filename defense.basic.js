@@ -12,7 +12,7 @@ function repairTarget(colony){
  * @param {ColonySnapshot} colony
  */
 function run(colony) {
-  const target = require('defense.threat').targets(colony.hostiles)[0];
+  const target = require('defense.threat').targets(colony.hostiles,colony.room)[0];
   const critical=repairTarget(colony);
   for (const structure of colony.structures) {
     if (structure.structureType === STRUCTURE_TOWER && structure.my &&

@@ -53,6 +53,7 @@ function run(colony, memory, record) {
   } else if (plan.specialized && viable + pending >= 2) {
     const local=production.request(colony, plan);
     request=local&&(!combat||local.priority<=combat.priority||colony.controller.ticksToDowngrade<5000)?local:combat;
+    if(!request || request.priority>4) request=require('colony.relief').request(colony,memory,record) || request;
     if(!request&&memory.claimMission?.home!==colony.room.name)request=require('operations.campaign').request(colony,memory);
     const support=require('expansion.bootstrap').request(colony,memory);
     if(support && (!request || request.priority>3))request=support;
@@ -76,6 +77,9 @@ function run(colony, memory, record) {
   const result = spawn.spawnCreep(body, name, {
     memory: { role, ...(['pioneer','supply'].includes(role)?{missionId:mission?.id}:{}), home: colony.room.name, working: false, ...(request?.defenseRoom ? {defenseRoom:request.defenseRoom} : {}), ...(request && request.targetRoom ? {targetRoom:request.targetRoom} : {}), ...(request && request.sourceId ? { sourceId: request.sourceId } : {}) },
   });
+  if(result===OK && (role==='reliefWorker' || role==='reliefCarrier') && request?.targetRoom){
+    memory.colonies[request.targetRoom].relief={worker:name,sponsor:colony.room.name,readyAt:Game.time+body.length*CREEP_SPAWN_TIME};
+  }
   if(result===OK&&role==='passageWorker'&&memory.passage){memory.passage.worker=name;memory.passage.spent+=cost;}
   if(result===OK&&request?.role.startsWith('pressure')&&memory.campaign?.pressure){
     const c=memory.campaign,p=c.pressure;

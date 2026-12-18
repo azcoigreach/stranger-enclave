@@ -111,7 +111,8 @@ function haul(colony,record,memory,evacuated,reservations = new Map()) {
     const source = Game.getObjectById(task.from);
     if (!source) continue;
     const bankEnergy = source.id===bank.id && task.resource===RESOURCE_ENERGY;
-    const available = bankEnergy ? stock.spendable(record,colony.room,reservations) : source.store[task.resource] || 0;
+    const available = bankEnergy ? stock.spendable(record,colony.room,reservations) : (source.store[task.resource] || 0) -
+      (reservations.get(`pickup:${source.id}:${task.resource}`) || 0);
     const amount = Math.min(task.amount,creep.store.getFreeCapacity(),available);
     if (amount<=0) continue;
     creep.memory.industryJob = {...task,amount};

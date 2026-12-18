@@ -68,9 +68,11 @@ function move(creep, target, range, block) {
   creep.memory.moveGoal={x:target.x,y:target.y,roomName:target.roomName,range,tick:Game.time};
   if(range<=1 && yielding.access(creep,target,range,snapshot.create(creep.room))) return OK;
   const last = creep.memory.motion;
-  const stuck = last && last.tick === Game.time - 1 && ((last.x === creep.pos.x && last.y === creep.pos.y) || (last.previousX===creep.pos.x && last.previousY===creep.pos.y)) && !creep.fatigue
+  const inRange=creep.pos.inRangeTo(target,range);
+  if(inRange)creep.memory.moveReason='IN_RANGE';
+  const stuck = !inRange && last && last.tick === Game.time - 1 && ((last.x === creep.pos.x && last.y === creep.pos.y) || (last.previousX===creep.pos.x && last.previousY===creep.pos.y)) && !creep.fatigue
     ? last.stuck + 1 : 0;
-  const recoverUntil=stuck>=2 ? Game.time+100 : last?.recoverUntil || 0;
+  const recoverUntil=inRange ? 0 : stuck>=2 ? Game.time+100 : last?.recoverUntil || 0;
   creep.memory.motion = { x: creep.pos.x, y: creep.pos.y, previousX:last?.x,previousY:last?.y,recoverUntil,tick: Game.time, stuck };
   const controller = creep.room.controller;
   const carrier = (creep.memory.role === 'hauler' || creep.memory.role === 'distributor' || creep.memory.role === 'engineer' || creep.memory.role === 'remoteHauler') && controller && controller.my;

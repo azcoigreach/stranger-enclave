@@ -14,7 +14,12 @@ function observe(room, memory) {
   const npc = structures.some(s => s.structureType === STRUCTURE_KEEPER_LAIR || s.structureType === STRUCTURE_INVADER_CORE);
   const previous = memory.intel[room.name];
   const terrain = room.getTerrain();
+  const node=structures.find(s=>String(s.structureType)==='terminalNode');
+  const ruin=!node && typeof STRUCTURE_TERMINAL_NODE!=='undefined' &&
+    room.find(FIND_RUINS).find(r=>String(r.structure.structureType)==='terminalNode');
   memory.intel[room.name] = {
+    terminalNode:node ? {x:node.pos.x,y:node.pos.y,hits:node.hits,active:node.isActive(),state:node.isActive()?'active':'regrowing'} :
+      ruin ? {x:ruin.pos.x,y:ruin.pos.y,active:false,state:'ruin'} : undefined,
     lastSeen: Game.time, kind: controller ? (controller.my ? 'owned' : 'controller') : 'controllerless',
     owner: controller && controller.owner && controller.owner.username,
     reservation: controller && controller.reservation && controller.reservation.username,

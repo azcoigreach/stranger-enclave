@@ -12,7 +12,7 @@ function run(creep,memory){
   if(!name||!incident||incident.mode==='clear'){
     delete creep.memory.defenseRoom;creep.memory.task='DEFENSE_RESERVE';retreat(creep,memory);return;
   }
-  const info=memory.intel[name],room=Game.rooms[name],target=room&&threat.targets(room.find(FIND_HOSTILE_CREEPS))[0];
+  const info=memory.intel[name],room=Game.rooms[name],target=room&&threat.targets(room.find(FIND_HOSTILE_CREEPS),room)[0];
   if(!target){
     if(info?.hostiles?.length&&!threat.holds(profile,info.hostiles,50)){creep.memory.task='DEFENSE_RETREAT';retreat(creep,memory);return;}
     creep.memory.task='DEFENSE_VERIFY_CLEARANCE';
