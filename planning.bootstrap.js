@@ -67,6 +67,7 @@ function preservesAccess(colony, x, y) {
 /** @param {ColonySnapshot} colony @param {ColonyRecord} record @param {() => boolean} allowed */
 function run(colony, record, allowed) {
   layout.observe(colony, record);
+  delete record.industryProject;
   if (colony.hostiles.length) { record.planning = 'HOSTILES_PRESENT'; return; }
 
   if (colony.sites.length >= 3 || Object.keys(Game.constructionSites).length >= MAX_CONSTRUCTION_SITES) {
@@ -80,6 +81,7 @@ function run(colony, record, allowed) {
   if (!type) {
     if(links.run(colony,record,preservesAccess,allowed)) return;
     if(perimeter.build(colony,record,allowed)) return;
+    if(require("planning.industry").build(colony,record,allowed)) return;
     record.planning = record.perimeter && record.perimeter.status !== 'ENCLOSED' ? `PERIMETER_${record.perimeter.status}` : 'BOOTSTRAP_PHASE_COMPLETE'; return;
   }
   if(record.perimeterProposal) {record.planning='WAIT_VALIDATED_PERIMETER';return;}
