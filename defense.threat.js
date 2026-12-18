@@ -37,8 +37,23 @@ function strength(profiles){
     hits:sum('effectiveHits'),ranged:sum('ranged'),ttl:Math.max(0,...profiles.map(p=>p.ttl))};
 }
 /** Prefer healers, then fragile targets; towers and mobile combat share the order.
- * @param {Creep[]} hostiles */
-function targets(hostiles){return hostiles.slice().sort((a,b)=>profile(b).heal-profile(a).heal || a.hits-b.hits || a.id.localeCompare(b.id));}
+ * @param {Creep[]} hostiles @param {Room} [room] */
+function targets(hostiles,room){
+  if(hostiles.length<2)return hostiles.slice();
+  const assets=room?.find(FIND_STRUCTURES).filter(s=>
+    s.structureType===STRUCTURE_TERMINAL && s.my || String(s.structureType)==='terminalNode') || [];
+  const ranked=hostiles.map(creep=>{
+    const stats=profile(creep);
+    const threatens=assets.some(s=>{
+      const range=creep.pos.getRangeTo(s);
+      return (stats.ranged>0 && range<=3) || (range<=1 && (stats.attack>0 ||
+        (stats.dismantle>0 && s.structureType===STRUCTURE_TERMINAL)));
+    });
+    return {creep,heal:stats.heal,threatens};
+  });
+  return ranked.sort((a,b)=>b.heal-a.heal || Number(b.threatens)-Number(a.threatens) ||
+    a.creep.hits-b.creep.hits || a.creep.id.localeCompare(b.creep.id)).map(r=>r.creep);
+}
 /** Guaranteed lower-bound fire at maximum falloff with currently banked shots.
  * A hostile rampart or active power effect makes this estimate unsupported.
  * @param {ColonySnapshot} colony @param {CombatProfile[]} profiles */

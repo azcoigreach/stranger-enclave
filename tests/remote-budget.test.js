@@ -254,3 +254,13 @@ test('before storage, a needed adjacent survey precedes the wider claim survey',
  w.h.load('operations.scout').run(scout,w.mem);
  assert.ok([w.a.room.name,w.b.room.name].includes(scout.memory.targetRoom));
 });
+
+test('ownership of a former remote releases the slot after its last assigned crew returns',()=>{
+  const {h,record,update}=world();
+  update(19);
+  const old=record.expansion.remote, room=h.Game.rooms[old.room];
+  room.controller.my=true;room.controller.owner={username:'test'};
+  h.Game.time=20;update(20);
+  assert.ok(!record.expansion.remotes.some(o=>o.room===room.name));
+  assert.equal(record.expansion.remote,undefined);
+});

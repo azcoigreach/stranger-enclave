@@ -4,6 +4,14 @@ const movement=require('defense.movement');
 const territory=require('territory.policy');
 const CLEAR_TICKS=25,MAX_SPAWNS=2;
 
+// A WORK-only dismantler can damage an owned terminal without fighting creeps.
+/** @param {string} name @param {CombatProfile} profile */
+function threatensRoom(name,profile){
+  const terminal=Game.rooms[name]?.terminal;
+  return threat.armedProfile(profile) || Boolean(terminal?.my && profile.dismantle>0 &&
+    terminal.pos.getRangeTo(profile.x,profile.y)<=1);
+}
+
 /** One bounded incident per defended room. Cleared records are reused; they do not
  * retain historical arrays. Invisible rooms never silently become safe.
  * @param {ColonySnapshot[]} colonies @param {BotMemory} memory */
@@ -17,7 +25,7 @@ function update(colonies,memory){
   for(const name of [...wanted].sort()){
     if(!territory.contains(name,memory.block))continue;
     const info=memory.intel[name],old=state.rooms[name];
-    if(info?.lastSeen===Game.time&&info.hostiles?.some(threat.armedProfile)){
+    if(info?.lastSeen===Game.time&&info.hostiles?.some(p=>threatensRoom(name,p))){
       if(!old||old.mode==='clear')state.rooms[name]={since:Game.time,lastThreat:Game.time,mode:'evacuate',reason:'ASSESSING',
         assigned:[],roster:[],spawned:0,spent:0,losses:0,clearance:'25_CONSECUTIVE_SAFE_OBSERVATIONS',fallbacks:[]};
       const s=state.rooms[name];s.lastThreat=Game.time;delete s.clearSince;delete s.lastClear;
@@ -42,7 +50,7 @@ function update(colonies,memory){
     }
     if(s.mode==='clear')continue;
     const username=colonies[0]?.controller.owner?.username||Object.values(Game.creeps).find(c=>c.owner)?.owner.username||'';
-    if(info?.lastSeen===Game.time&&!profiles.some(threat.armedProfile)&&!info.npc&&(!info.owner||info.owner===username)&&
+    if(info?.lastSeen===Game.time&&!profiles.some(p=>threatensRoom(name,p))&&!info.npc&&(!info.owner||info.owner===username)&&
       (!info.reservation||info.reservation===username||(info.reservationUntil||0)<=Game.time)){
       if(s.lastClear!==Game.time-1)s.clearSince=Game.time;
       s.lastClear=Game.time;
@@ -60,7 +68,7 @@ function update(colonies,memory){
     if(info.npc||profiles.some(p=>p.kind==='keeper')){s.reason='UNSUPPORTED_NPC';continue;}
     if(info.owner&&info.owner!==username){s.reason='FOREIGN_OWNERSHIP';continue;}
     const hostiles=Game.rooms[name]?.find(FIND_HOSTILE_CREEPS)||[];
-    const target=threat.targets(hostiles)[0];if(!target)continue;
+    const target=threat.targets(hostiles,Game.rooms[name])[0];if(!target)continue;
     const civilians=Object.values(Game.creeps).filter(c=>c.room.name===name&&c.memory.home&&c.memory.role!=='defender');
     s.contactIn=civilians.length?Math.min(...civilians.flatMap(c=>profiles.map(p=>{
       const range=Math.max(Math.abs(c.pos.x-p.x),Math.abs(c.pos.y-p.y));

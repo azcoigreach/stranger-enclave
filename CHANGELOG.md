@@ -4,6 +4,14 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.98]
+
+- Send a funded worker to a struggling neighbor and carry reserve energy or requested stock between neighboring storage buildings when a terminal endpoint is missing (#96).
+- Prioritize reserve relief by terminal, supply towers from imported energy during raids, and build and maintain cover over owned terminals. Defenders recognize threats to terminals and relay nodes (#83, #96).
+- Remove expired guard and operations crew records from Memory, release remote slots after ownership changes and stop counting in-range waits as movement stalls (#96).
+
+[PR #98](https://github.com/azcoigreach/stranger-enclave/pull/98)
+
 ## [0.2.97]
 
 - Keep storage and other legal construction moving when a saved structure exceeds the controller limit (#96).

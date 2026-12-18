@@ -96,6 +96,7 @@ function recipients(colony,creep,reservations,plan) {
   const targets = [];
   const network=links.network(colony);
   if (creep.memory.role === 'distributor') {
+    if (colony.hostiles.length) return defenseSupplies(colony,reservations);
     const saving = demand.savingForIndustry(colony);
     const service = saving ? undefined : serviceLink(creep,colony);
     if (service) targets.push(service);
@@ -148,7 +149,9 @@ function recipients(colony,creep,reservations,plan) {
  * @param {Creep} creep @param {ColonySnapshot} colony @param {BlockBounds} block @param {Map<string,number>} reservations
  */
 function withdrawForDemand(creep, colony, block, reservations) {
-  const storage = ownedStorage(colony);
+  const bank = ownedStorage(colony), terminal=colony.room.terminal;
+  const bankAvailable=(bank?.store.energy || 0)-(reservations.get(`pickup:${bank?.id}`) || 0);
+  const storage=bankAvailable<=0 && colony.hostiles.length && terminal?.my && terminal.isActive() ? terminal : bank;
   if (!storage) return false;
   const plan = construction.assignment(colony);
   const neededEnergy = recipients(colony,creep,reservations,plan).reduce((sum, target) =>

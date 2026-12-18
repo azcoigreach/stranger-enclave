@@ -153,3 +153,15 @@ test('a destroyed storage takes precedence over a lost lab through downgrade and
   controller.level=6;run(saved);
   assert.equal(room.siteCalls.at(-1).type,'lab');
 });
+test('waiting at the pickup tile does not trigger stuck-path recovery', () => {
+  const {h,room} = setup();
+  const c=h.addWorker(room,'waiting-carrier');
+  c.memory.role='hauler';
+  const block=h.load('territory.policy').blockFor(room.name);
+  for(let i=0;i<5;i++){
+    h.Game.time++;
+    h.load('movement.local').move(c,c.pos,1,block);
+  }
+  assert.equal(c.memory.moveReason,'IN_RANGE');
+  assert.equal(c.memory.motion?.stuck || 0,0);
+});

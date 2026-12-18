@@ -22,6 +22,9 @@ interface IndustryRoom {
   observedTick?: number;
   shipment?: {tick:number; destination:string; resource:ResourceConstant; amount:number; tag:string};
 }
-interface ColonyRecord { industry?:IndustryRoom; industryProject?:{type:BuildableStructureConstant; requiredStorage:number} }
-interface CreepMemory { industryJob?:IndustryJob; mineralReturning?:boolean }
+interface ColonyRecord { relief?:{worker:string; sponsor:string; readyAt:number}; industry?:IndustryRoom; industryProject?:{type:BuildableStructureConstant; requiredStorage:number} }
+interface CreepMemory { reliefReturning?:boolean; industryJob?:IndustryJob; mineralReturning?:boolean }
 interface GameMap { hasTerminalConnection?(from:string,to:string):boolean }
+
+declare const STRUCTURE_TERMINAL_NODE: 'terminalNode';
+interface IntelRecord { terminalNode?:{x:number;y:number;hits?:number;active:boolean;state:'active'|'regrowing'|'ruin'} }

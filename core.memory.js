@@ -1,5 +1,12 @@
 'use strict';
 
+const managedRoles = new Set([
+  'bootstrap','miner','hauler','distributor','engineer','industryHauler','mineralMiner','defender','spawnGuard',
+  'scout','remoteMiner','remoteHauler','reserver','claimer','pioneer','supply','reliefWorker','reliefCarrier',
+  'keeperGuard','keeperMiner','keeperHauler','campaignSkirmisher','campaignSapper','salvageHauler',
+  'pressureEscort','pressureClaimer','passageWorker',
+]);
+
 const territory = require('territory.policy');
 
 /** Owned spawn rooms in stable order; no assumption about spawn names or server identity. */
@@ -60,7 +67,7 @@ function initialize() {
   if (!Memory.creeps) Memory.creeps = {};
   const spawning = new Set(Object.values(Game.spawns).filter(s => s.spawning).map(s => s.spawning && s.spawning.name));
   for (const name of Object.keys(Memory.creeps)) {
-    if (['bootstrap', 'miner', 'hauler', 'distributor', 'engineer', 'industryHauler', 'mineralMiner', 'defender', 'scout', 'remoteMiner', 'remoteHauler', 'reserver', 'claimer','pioneer','supply'].includes(Memory.creeps[name].role || '') && !Game.creeps[name] && !spawning.has(name)) {
+    if (managedRoles.has(Memory.creeps[name].role || '') && !Game.creeps[name] && !spawning.has(name)) {
       delete Memory.creeps[name];
     }
   }

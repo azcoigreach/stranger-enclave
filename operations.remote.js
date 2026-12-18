@@ -54,6 +54,7 @@ function update(colony,memory,record) {
     }
     const observation = memory.intel[op.room];
     const adjacent = Object.values(Game.map.describeExits(home) || {}).includes(op.room);
+    if (Game.rooms[op.room]?.controller?.my) op.retiring=true;
     if(op.retiring) op.reason='RETIRING_SURPLUS';
     else if (ranking.sponsor(memory,op.room)!==home) op.reason='OTHER_SPONSOR';
     else if (!adjacent || !territory.contains(op.room,memory.block)) op.reason = 'INVALID_REMOTE_BOUNDARY';
@@ -154,8 +155,9 @@ function request(colony,memory,record) {
   if (!runtime.optionalWorkAllowed() || colony.hostiles.some(threat.armed) || colony.controller.level < 2) return null;
   if (colony.structures.some(s => s.structureType === STRUCTURE_TOWER && s.my && s.store.getFreeCapacity(RESOURCE_ENERGY) > 0)) return null;
   if (colony.controller.ticksToDowngrade < 5000) return null;
-  const missingBuildings = record.layout ? record.layout.buildings.filter(b => !colony.structures.some(s =>
-    s.structureType === b.type && s.pos.x === b.x && s.pos.y === b.y)) : [];
+  const missingBuildings = record.layout ? record.layout.buildings.filter(b =>
+    !colony.structures.some(s=>s.structureType===b.type && s.pos.x===b.x && s.pos.y===b.y) &&
+    colony.structures.filter(s=>s.structureType===b.type && (!('my' in s) || s.my)).length < (CONTROLLER_STRUCTURES[b.type][colony.controller.level] || 0)) : [];
   // Keep essential spawn/tower construction ahead of scouting, but ordinary development must not
   // suppress the cheap survey role for an entire creep lifetime (for example while building storage).
   if (missingBuildings.some(b => b.type === STRUCTURE_SPAWN || b.type === STRUCTURE_TOWER)) return null;
