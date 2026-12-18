@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.95]
+
 - Expansion guards stay after the spawn finishes and protect construction until the first owned tower is built (#94).
+
+[PR #95](https://github.com/azcoigreach/stranger-enclave/pull/95)
 
 ## [0.2.92]
 
