@@ -51,6 +51,8 @@ function observe(room,memory,info,structures,previous) {
     const goal=tiles.find(i=>open.has(i));
     if (goal!==undefined) blocked.push({home,room:room.name,x:goal%50,y:Math.floor(goal/50),range:0,kind:'access',id:'exit/'+room.name+'/'+next});
   }
+  const plan=previous?.signature===signature && previous.home===home ? previous.plan : undefined;
   info.wallAccess={home,signature,tick:Game.time,walls:walls.map(w=>({x:w.pos.x,y:w.pos.y})),blocked};
+  if(plan && blocked.some(g=>g.id===plan.goal))info.wallAccess.plan=plan;
 }
 module.exports={observe};

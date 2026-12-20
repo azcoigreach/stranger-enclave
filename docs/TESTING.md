@@ -141,6 +141,10 @@ With stock engine 4.3.0 and no mods, baseline `3d18565` crossed the exit on all 
 
 Run `python3 tools/run-private-world.py <server> scout-core-world.py <new-directory> survey <unused-port> 65`. The two-room fixture starts with the scout at home and an expired core warning for its neutral neighbor. The room has one source and no remaining core. On stock engine 4.3.0, baseline `c5d748e` kept the same home position and stale observation for all 65 ticks. The repaired scout entered the neighbor on tick 9, observed the source and cleared the NPC flag. The final observation was current at tick 65 and bot alerts were empty. The regression suite also exercises an occupied room, retreat, resuming an established mine and routing through a neighboring sponsor after a reset.
 
+### Scout handoff at abandoned walls (#102)
+
+Run `python3 tools/run-private-world.py <server> scout-wall-world.py <new-directory> live-strength <unused-port> 9600`, then `node tools/check-passage-world.js <new-directory>/samples.jsonl scout-wall`. The four rooms contain a separate survey west of home and a campaign survey beyond an abandoned barrier to the east. The scout starts inside the blocked entrance. The colony has no observer. The checker requires a visit to the western survey before work finishes, multiple paid workers, one cleared wall, unchanged hits on the other 47 walls, and a scout reaching the eastern survey through the opening.
+
 ### Territorial controller signs (#84)
 
 Run `python3 tools/run-private-world.py <server> room-signs-world.py <new-directory> signs <unused-port> 1100`. The fixture starts with empty signs, an upgrader near the owned controller and a reserver next to an unreserved mining controller. It seeds a single active remote assignment and runs the full bot. The console observer samples the resolved controller signs, reservation and bot alerts.

@@ -91,3 +91,94 @@ test('neutral wall survey distinguishes a blocked controller and exit from natur
   h.Game.time+=101;observe();assert.equal(intel().wallAccess.blocked.length,0);
   remote.objects[h.constants.FIND_STRUCTURES]=[];observe();assert.equal(intel().wallAccess,undefined);
 });
+
+test('an unseen campaign transit room keeps the walls recorded by the scout',()=>{
+  const w=scenario(),{h,home,name}=w;
+  h.Memory.enclave.intel[name].wallAccess={home:home.room.name,signature:'wall',tick:1,walls:[{x:4,y:3}],blocked:[]};
+  h.reset();
+  delete h.Game.rooms[name];
+  h.context.PathFinder.search=(from,to,options)=>{
+    const grid=options.roomCallback(name);
+    assert.notEqual(grid,false);
+    return {path:[],incomplete:grid.get(4,3)===255};
+  };
+  const target=position(8,3,name);
+  assert.equal(h.load('operations.corridor').search(w.origin,target,1,h.Memory.enclave,home.room.name,name),null);
+});
+
+test('a funded access opening can span worker lifetimes within its initial budget',()=>{
+  const w=scenario(),{h,home}=w, goal={...w.goal,kind:'access'};
+  for(const wall of w.line(4))wall.hits=2000000;
+  const m=h.Memory.enclave,passage=h.load('operations.passage');
+  passage.propose(m,goal);
+  assert.ok(m.passage,'fund a specific wall even when it needs multiple workers');
+  assert.ok(m.passage.energyBudget>=4500 && m.passage.energyBudget<=7500);
+  const colony=h.load('colony.snapshot').create(home.room);
+  m.passage.spent=750;
+  assert.equal(passage.request(colony,m)?.role,'passageWorker');
+  m.passage.spent=m.passage.energyBudget;
+  assert.equal(passage.request(colony,m),null);
+});
+
+test('an unfunded wall estimate survives a reset and exhausted funds cannot be recommitted',()=>{
+  const w=scenario(),{h,home,name}=w, goal={...w.goal,kind:'access'};
+  for(const wall of w.line(4))wall.hits=2000000;
+  h.Memory.enclave.intel[name].wallAccess={tick:1,signature:'barrier',home:goal.home,walls:[{x:4,y:3}],blocked:[goal]};
+  home.room.storage.store.energy=4000;
+  h.load('operations.passage').propose(h.Memory.enclave,goal);
+  assert.equal(h.Memory.enclave.passage,undefined);
+  h.reset();w.install();
+  const m=h.Memory.enclave,passage=h.load('operations.passage');
+  const estimate=m.intel[name].wallAccess.plan;
+  assert.equal(estimate.reason,'WAIT_FUNDS');
+  assert.ok(estimate.wall);
+  assert.ok(estimate.energyBudget>750);
+  home.room.storage.store.energy=80000;
+  passage.propose(m,goal);
+  assert.equal(m.passage.wall,estimate.wall);
+  m.passage.spent=m.passage.energyBudget;
+  passage.update(m);
+  assert.equal(m.passage,undefined);
+  assert.equal(m.intel[name].wallAccess.plan.reason,'BUDGET_EXHAUSTED');
+  passage.propose(m,goal);
+  assert.equal(m.passage,undefined);
+});
+
+test('a passage worker can approach a surveyed wall after the scout leaves, subject to current safety',()=>{
+  const w=scenario(),{h,home,name}=w, goal={...w.goal,kind:'access'};
+  w.line(4);
+  const m=h.Memory.enclave,passage=h.load('operations.passage');
+  passage.propose(m,goal);
+  const worker=h.addWorker(home.room,'opener',0);
+  worker.memory.role='passageWorker';
+  m.passage.worker=worker.name;
+  delete h.Game.rooms[name];
+  h.context.PathFinder.search=(from,target,options)=>{
+    assert.notEqual(options.roomCallback(name),false);
+    assert.equal(target.pos.roomName,name);
+    return {incomplete:false,path:[position(3,3,name)]};
+  };
+  passage.update(m);
+  assert.equal(worker.calls.at(-1).path.at(-1).roomName,name);
+  worker.calls=[];
+  m.intel[name].unsafeUntil=h.Game.time+50;
+  passage.update(m);
+  assert.equal(m.passage.reason,'DEFERRED');
+  assert.equal(worker.calls.length,0);
+});
+
+test('an access project keeps its verified opening across replacements and stops for a newly open route',()=>{
+  const w=scenario(),{h,home}=w, goal={...w.goal,kind:'access'};
+  const walls=w.line(4);
+  const passage=h.load('operations.passage');
+  passage.propose(h.Memory.enclave,goal);
+  assert.equal(h.Memory.enclave.passage.wall,walls[3].id);
+  h.reset();w.install();
+  const m=h.Memory.enclave, saved=m.passage.walls;
+  const plan=()=>h.load('operations.passage').plan(m,goal,home.room.storage.pos,250,saved);
+  walls[3].hits=5000;
+  walls[2].hits=1;
+  assert.equal(plan().wall.id,walls[3].id);
+  w.objects.splice(w.objects.indexOf(walls[2]),1);
+  assert.equal(plan().reason,'OPEN');
+});

@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Scouts remember abandoned walls when vision drops and continue other surveys. Passage workers can finish a verified opening over multiple lifetimes within a fixed energy budget (#102).
+
 ## [0.2.101]
 
 - Scouts revisit neutral controller rooms after an Invader core warning expires and prioritize mining surveys from neighboring colonies. Crews resume after fresh clearance (#99).

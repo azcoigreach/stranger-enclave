@@ -3,6 +3,9 @@ const runtime=require('core.runtime');
 const territory=require('territory.policy');
 const intel=require('territory.intel');
 const limit=30000;
+const bodyCost=750;
+/** @typedef {{reason:'WALL';wall:StructureWall;ticks:number;travel:number;walls:string[]}} WallRoute */
+/** @typedef {WallRoute | {reason:'DEFERRED'|'NO_PASSAGE'}} WallCheck */
 /** @param {BotMemory} m @param {string} name @param {string} home */
 function permitted(m,name,home){
   const info=m.intel[name],incident=m.defense?.rooms[name];
@@ -61,14 +64,15 @@ function search(m,g,from,to,range,strength,excluded,opened,occupied=false){
 /** Retry with all entrances and safe transit rooms available. The capped native tile
  * cost orders candidate corridors. Score up to four complete alternatives with
  * actual wall hits and the independently searched return leg.
- * @param {BotMemory} m @param {PassageGoal} g @param {RoomPosition} origin @param {number} strength */
-function plan(m,g,origin,strength){
+ * @param {BotMemory} m @param {PassageGoal} g @param {RoomPosition} origin @param {number} strength @param {string[]} [committedWalls]
+ * @returns {WallCheck | {reason:'OPEN';distance:number}} */
+function plan(m,g,origin,strength,committedWalls){
   const target=new RoomPosition(g.x,g.y,g.room),empty=new Set();
   if(!permitted(m,g.home,g.home)||!permitted(m,g.room,g.home)||!Game.rooms[g.room]||
     m.intel[g.room]?.lastSeen!==Game.time||!runtime.optionalWorkAllowed())return {reason:'DEFERRED'};
   const direct=search(m,g,origin,target,g.range,0,empty).result;
   if(!direct.incomplete){
-    if(direct.path.some(p=>m.intel[p.roomName]?.lastSeen!==Game.time))return {reason:'DEFERRED'};
+    if(g.kind!=='access' && direct.path.some(p=>m.intel[p.roomName]?.lastSeen!==Game.time))return {reason:'DEFERRED'};
     const end=direct.path[direct.path.length-1];
     const back=g.kind==='mine'&&end?search(m,g,end,origin,1,0,empty).result:undefined;
     if(back?.incomplete)return {reason:'DEFERRED'};
@@ -76,9 +80,30 @@ function plan(m,g,origin,strength){
   }
   if(direct.ops>=limit||!strength)return {reason:'DEFERRED'};
   const storage=Game.rooms[g.home]?.storage;
+  // Reuse the verified opening across pathfinder tie breaks, replacements and resets.
+  // Removing a necessary wall, observing an ordinary route or losing access triggers reassessment.
+  /** @type {(ids:string[])=>WallCheck} */
+  const evaluate=ids=>{
+    const opened=new Set(ids);
+    const {result:actual,barriers}=search(m,g,origin,target,g.range,0,empty,opened);
+    const first=barriers[0];
+    if(actual.incomplete || !first)return {reason:actual.ops>=limit?'DEFERRED':'NO_PASSAGE'};
+    const approach=search(m,g,origin,first.pos,1,0,empty).result;
+    const end=actual.path[actual.path.length-1];
+    const back=g.kind==='mine'&&storage&&end?search(m,g,end,storage.pos,1,0,empty,opened).result:null;
+    if([approach,back].some(r=>r?.incomplete&&r.ops>=limit))return {reason:'DEFERRED'};
+    if(approach.incomplete || g.kind==='mine' && (!back || back.incomplete || back.cost>require('core.config').maxRemoteTravel))
+      return {reason:'NO_PASSAGE'};
+    const ticks=actual.cost+(back?.cost||0)+barriers.reduce((n,w)=>n+Math.ceil(w.hits/strength),0);
+    return {reason:'WALL',wall:first,ticks,travel:Math.max(actual.cost,actual.path.length),walls:ids};
+  };
+  if(committedWalls?.length){
+    const current=evaluate(committedWalls);
+    if(current.reason!=='NO_PASSAGE')return current;
+  }
   /** @type {Set<string>[]} */const queue=[new Set()];
   const seen=new Set();
-  /** @type {{wall:StructureWall;ticks:number}|undefined} */let best;
+  /** @type {WallRoute|undefined} */let best;
   while(queue.length&&seen.size<4){
     if(!runtime.optionalWorkAllowed())return {reason:'DEFERRED'};
     const exclude=queue.pop();if(!exclude)break;
@@ -86,21 +111,14 @@ function plan(m,g,origin,strength){
     const factor=g.kind==='mine'?2:1;
     const {result,barriers}=search(m,g,origin,target,g.range,strength*factor,exclude);
     if(result.incomplete){if(result.ops>=limit)return {reason:'DEFERRED'};continue;}
-    if(!barriers.length||result.path.some(p=>!Game.rooms[p.roomName]||m.intel[p.roomName]?.lastSeen!==Game.time))return {reason:'DEFERRED'};
+    if(!barriers.length||g.kind!=='access'&&result.path.some(p=>!Game.rooms[p.roomName]||m.intel[p.roomName]?.lastSeen!==Game.time))return {reason:'DEFERRED'};
 
-    const opened=new Set(barriers.map(w=>w.id)),first=barriers[0];
-    const actual=search(m,g,origin,target,g.range,0,empty,opened).result;
-    const approach=search(m,g,origin,first.pos,1,0,empty).result;
-    const end=actual.path[actual.path.length-1];
-    const back=g.kind==='mine'&&storage&&end?search(m,g,end,storage.pos,1,0,empty,opened).result:null;
-    if([actual,approach,back].some(r=>r?.incomplete&&r.ops>=limit))return {reason:'DEFERRED'};
-    if(!actual.incomplete&&!approach.incomplete&&(g.kind!=='mine'||back&&!back.incomplete&&back.cost<=require('core.config').maxRemoteTravel)){
-      const ticks=actual.cost+(back?.cost||0)+barriers.reduce((n,w)=>n+Math.ceil(w.hits/strength),0);
-      if(!best||ticks<best.ticks)best={wall:first,ticks};
-    }
+    const candidate=evaluate(barriers.map(w=>w.id));
+    if(candidate.reason==='DEFERRED')return candidate;
+    if(candidate.reason==='WALL' && (!best || candidate.ticks<best.ticks))best=candidate;
     for(const w of barriers)queue.push(new Set([...exclude,w.id]));
   }
-  return best?{reason:'WALL',...best}:{reason:'NO_PASSAGE'};
+  return best || {reason:'NO_PASSAGE'};
 }
 /** @param {BotMemory} m @param {PassageGoal} g */
 function floor(m,g){
@@ -116,14 +134,28 @@ function propose(m,goal){
     return;
   }
   const room=Game.rooms[goal.home],budget=m.colonies[goal.home]?.budget;
-  if(!room?.storage||!budget||room.storage.store.energy<floor(m,goal)+750||
+  const access=goal.kind==='access' ? m.intel[goal.room]?.wallAccess : undefined;
+  if(access?.plan?.reason==='BUDGET_EXHAUSTED')return;
+  if(!room?.storage?.my||!budget||(goal.kind!=='access' && room.storage.store.energy<floor(m,goal)+bodyCost)||
     !Object.values(Game.rooms).some(r=>permitted(m,r.name,goal.home)&&r.find(FIND_STRUCTURES).some(s=>s.structureType===STRUCTURE_WALL)))return;
   const result=plan(m,goal,room.storage.pos,5*DISMANTLE_POWER);
-  if(result.reason==='OPEN'&&result.distance!==undefined){
+  if(result.reason==='OPEN'){
+    if(access?.plan?.goal===goal.id)delete access.plan;
     m.lastPassage={goal,objectives:[goal.id],opened:0,spent:0,started:Game.time,finished:Game.time,reason:'EXISTING_ROUTE',expected:result.distance};
   }
-  if('wall' in result&&result.ticks<CREEP_LIFE_TIME-100)m.passage={goal,objectives:[goal.id],wall:result.wall.id,expected:result.ticks,
-    opened:0,started:Game.time,reason:'FUNDED',spent:0};
+  if(result.reason!=='WALL')return;
+  // Each replacement must travel from the sponsor before contributing WORK.
+  const workTicks=CREEP_LIFE_TIME-100-result.travel;
+  if(workTicks<=0)return;
+  const crews=goal.kind==='access' ? Math.max(1,Math.ceil((result.ticks-result.travel)/workTicks)) : 1;
+  const energyBudget=crews*bodyCost;
+  const funded=room.storage.store.energy>=floor(m,goal)+energyBudget;
+  if(access){
+    access.plan={goal:goal.id,wall:result.wall.id,hits:result.wall.hits,energyBudget,reason:funded?'FUNDED':'WAIT_FUNDS'};
+  }
+  if(!funded || (goal.kind!=='access' && result.ticks>=CREEP_LIFE_TIME-100))return;
+  m.passage={goal,objectives:[goal.id],wall:result.wall.id,approach:result.wall.pos,
+    walls:result.walls,energyBudget,expected:result.ticks,opened:0,started:Game.time,reason:'FUNDED',spent:0};
 }
 /** @param {BotMemory} m */
 function update(m){
@@ -144,11 +176,11 @@ function update(m){
     const worker=j.worker && Game.creeps[j.worker];if(worker){worker.memory.passageReturn=true;if(worker.memory.role==='passageWorker')worker.memory.role='engineer';}
     delete m.passage;return;
   }
-  if(!store||!permitted(m,g.home,g.home)||!permitted(m,g.room,g.home)||!runtime.optionalWorkAllowed()){j.reason='DEFERRED';return;}
+  if(!store?.my||!permitted(m,g.home,g.home)||!permitted(m,g.room,g.home)||!runtime.optionalWorkAllowed()){j.reason='DEFERRED';return;}
+  const wall=j.wall ? Game.getObjectById(/** @type {Id<StructureWall>} */(j.wall)) : null;
   let c=j.worker?Game.creeps[j.worker]:undefined;
   if(!c&&!Object.values(Game.spawns).some(s=>j.worker&&s.spawning?.name===j.worker)){
     delete j.worker;
-    const wall=j.wall&&Game.getObjectById(/** @type {Id<StructureWall>} */(j.wall));
     const spare=Object.values(Game.creeps).filter(b=>b.memory.home===g.home&&!b.spawning&&!b.memory.evacuation&&
       (b.memory.role==='passageWorker'||b.memory.role==='engineer'&&!m.colonies[g.home]?.perimeterMigration&&
         (m.colonies[g.home]?.budget?.engineerWork||0)<1)&&power(b)>0&&(b.ticksToLive||0)>j.expected+50)
@@ -163,34 +195,60 @@ function update(m){
     if(spare){c=spare;j.worker=c.name;}
 
   }
-  const result=plan(m,g,store.pos,c?power(c):5*DISMANTLE_POWER);
+  const canHire=j.spent+bodyCost<=(j.energyBudget??bodyCost);
+  const access=g.kind==='access' ? m.intel[g.room]?.wallAccess : undefined;
+  if(!j.worker && !canHire && access && j.wall && (!Game.rooms[g.room] || wall)){
+    access.plan={goal:g.id,wall:j.wall,hits:wall?.hits ?? access.plan?.hits,
+      energyBudget:j.energyBudget ?? bodyCost,reason:'BUDGET_EXHAUSTED'};
+    delete m.passage;
+    return;
+  }
+  // The surveyed wall remains a travel destination while the scout explores elsewhere.
+  // Only the worker's fresh observation can authorize dismantling.
+  if(g.kind==='access' && j.approach && (!Game.rooms[g.room] || !Game.rooms[j.approach.roomName])){
+    j.reason=c?'APPROACH':canHire?'FUNDED':'WORKER_LOST';
+    if(c && !c.spawning && !c.memory.evacuation && permitted(m,c.room.name,g.home) &&
+       store.store.energy>=floor(m,g)){
+      const p=j.approach;
+      const route=search(m,g,c.pos,new RoomPosition(p.x,p.y,p.roomName),1,0,new Set(),undefined,true).result;
+      if(!route.incomplete && route.path.length)c.moveByPath(route.path);
+    }
+    return;
+  }
+  const result=plan(m,g,store.pos,c?power(c):5*DISMANTLE_POWER,g.kind==='access'?j.walls:undefined);
   if(result.reason==='OPEN'){
-    if(j.wall&&!Game.getObjectById(/** @type {Id<StructureWall>} */(j.wall)))j.opened++;
+    if(j.wall&&!wall)j.opened++;
     if(c){c.memory.passageReturn=true;if(c.memory.role==='passageWorker')c.memory.role='engineer';}
     m.lastPassage={...j,reason:'OPEN',finished:Game.time};delete m.passage;
     require('operations.ranking').invalidate(store.id);
     for(const op of require('operations.ranking').operations(m.colonies[g.home]))if(op.room===g.room)op.checked=Game.time-100;
-    for(const creep of Object.values(Game.creeps))if(creep.memory.scoutBlocked)delete creep.memory.scoutBlocked[g.room];
+    for(const creep of Object.values(Game.creeps)){
+      if(creep.memory.scoutBlocked)delete creep.memory.scoutBlocked[g.room];
+      const edges=creep.memory.scoutBlockedExits;
+      if(edges)for(const edge of Object.keys(edges))if(edge.split('/').includes(g.room))delete edges[edge];
+    }
     if(m.claimRanking)m.claimRanking.tick=Game.time-500;
     if(m.claimDecision?.target===g.room&&m.claimDecision.reason==='ROUTE_OR_SURVEY')m.claimDecision.retry=Game.time;
     return;
   }
-  if(!('wall' in result)){j.reason=result.reason;if(result.reason==='NO_PASSAGE'){if(c)c.memory.passageReturn=true;delete m.passage;}return;}
-  if(j.wall!==result.wall.id&&j.wall&&!Game.getObjectById(/** @type {Id<StructureWall>} */(j.wall)))j.opened++;
-  j.wall=result.wall.id;j.expected=result.ticks;j.reason=c?'APPROACH':j.spent?'WORKER_LOST':'FUNDED';
+  if(result.reason!=='WALL'){j.reason=result.reason;if(result.reason==='NO_PASSAGE'){if(c)c.memory.passageReturn=true;delete m.passage;}return;}
+  if(j.wall!==result.wall.id&&j.wall&&!wall)j.opened++;
+  j.wall=result.wall.id;j.approach=result.wall.pos;j.walls=result.walls;j.expected=result.ticks;
+  if(access?.plan){access.plan.wall=result.wall.id;access.plan.hits=result.wall.hits;}
+  j.reason=c?'APPROACH':canHire?'FUNDED':'WORKER_LOST';
   if(!c||c.spawning||c.memory.evacuation)return;
-  const wall=result.wall;
-  if(!permitted(m,c.room.name,g.home)||!store.my||!m.colonies[g.home]?.budget||
+  const targetWall=result.wall;
+  if(!permitted(m,c.room.name,g.home)||!m.colonies[g.home]?.budget||
     store.store.energy<floor(m,g)){j.reason='DEFERRED';return;}
-  if(c.pos.isNearTo(wall)){j.reason='DISMANTLE';c.dismantle(wall);return;}
-  const path=search(m,g,c.pos,wall.pos,1,0,new Set(),undefined,true).result;
+  if(c.pos.isNearTo(targetWall)){j.reason='DISMANTLE';c.dismantle(targetWall);return;}
+  const path=search(m,g,c.pos,targetWall.pos,1,0,new Set(),undefined,true).result;
   if(!path.incomplete&&path.path.length)c.moveByPath(path.path);else j.reason='WAIT_TRAFFIC';
 }
 /** @param {ColonySnapshot} colony @param {BotMemory} m @returns {SpawnRequest|null} */
 function request(colony,m){
   const j=m.passage,b=m.colonies[colony.room.name]?.budget;
-  if(!j||j.worker||j.spent||j.reason!=='FUNDED'||j.goal.home!==colony.room.name||colony.hostiles.length||
-    !b||b.stored<floor(m,j.goal)+750||colony.room.energyCapacityAvailable<750)return null;
+  if(!j||j.worker||j.spent+bodyCost>(j.energyBudget??bodyCost)||j.reason!=='FUNDED'||j.goal.home!==colony.room.name||colony.hostiles.length||
+    !b||b.stored<floor(m,j.goal)+bodyCost||colony.room.energyCapacityAvailable<bodyCost)return null;
   return {role:'passageWorker',body:[WORK,WORK,WORK,WORK,WORK,MOVE,MOVE,MOVE,MOVE,MOVE],priority:8,reason:'OPEN_PASSAGE'};
 }
 /** Resolve an ordinary trip against its actual endpoint after a shared passage

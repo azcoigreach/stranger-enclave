@@ -87,6 +87,7 @@ interface CreepMemory { missionId?:string;
   role?: string;
   targetRoom?: string;
   scoutSince?: number;
+  scoutBlockedExits?: Record<string,number>;
   scoutBlocked?: Record<string,number>;
   home?: string;
   working?: boolean;

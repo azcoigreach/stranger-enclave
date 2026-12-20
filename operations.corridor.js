@@ -21,7 +21,10 @@ function search(origin,goal,range,memory,home,objective,occupancy=true,avoidEnem
     roomCallback:name=>{
       if(!permit(name))return false;
       const room=Game.rooms[name],matrix=new PathFinder.CostMatrix();
-      if(!room)return matrix;
+      if(!room){
+        for(const wall of memory.intel[name]?.wallAccess?.walls || [])matrix.set(wall.x,wall.y,255);
+        return matrix;
+      }
       for(const s of room.find(FIND_STRUCTURES)){
         if(s.id===opening)continue;
         if(s.structureType===STRUCTURE_ROAD)matrix.set(s.pos.x,s.pos.y,1);
