@@ -2,6 +2,7 @@
 const territory = require('territory.policy');
 const movement = require('movement.remote');
 const intel = require('territory.intel');
+const ranking = require('operations.ranking');
 
 /** Visit the oldest reachable rooms, favoring short routes among unseen rooms. A target persists until
  * actually observed; blocked routes and stuck targets get a bounded, per-room retry delay.
@@ -47,18 +48,23 @@ function run(creep,memory) {
     if (!require('core.runtime').optionalWorkAllowed()) {creep.memory.task='SCOUT_DEFERRED_CPU';return;}
     const here=territory.coordinates(creep.room.name);
     const distance=(/** @type {string} */ name) => {const p=territory.coordinates(name);return Math.abs(p.x-here.x)+Math.abs(p.y-here.y);};
-    const record=memory.colonies[home], state=record && record.expansion;
-    const ops=state && (state.remotes || (state.remote ? [state.remote] : [])) || [];
+    const record=memory.colonies[home];
+    const ops=record ? ranking.operations(record) : [];
     const needsRemote=(record?.budget?.remoteTarget ?? 1)>ops.filter(op=>!op.retiring).length;
     const neighbors=new Set(Object.values(Game.map.describeExits(home)||{}));
-    const requested=new Set(Object.values(memory.colonies).reduce((/** @type {string[]} */ names,c)=>names.concat(c.expansion?.resurvey || []),[]));
-    for(const name of memory.claimRanking?.resurvey||[])requested.add(name);
+    /** @type {Set<string>} */ const miningSurveys=new Set();
+    for (const colony of Object.values(memory.colonies)) {
+      for (const room of colony.expansion?.resurvey || []) miningSurveys.add(room);
+      for (const op of ranking.operations(colony))
+        if (!op.retiring && op.reason === 'STALE_INTEL') miningSurveys.add(op.room);
+    }
+    const claimSurveys=new Set(memory.claimRanking?.resurvey || []);
     const priority=(/** @type {string} */ name)=>{
-      if(needsRemote && neighbors.has(name))return 0;
-      return requested.has(name) ? 1 : 2;
+      if(miningSurveys.has(name) || (needsRemote && neighbors.has(name)))return 0;
+      return claimSurveys.has(name) ? 1 : 2;
     };
     const candidates=territory.rooms(memory.block).filter(name => name !== creep.room.name && !blocked[name] && !fresh(name) &&
-      (!memory.intel[name] || intel.safe(memory.intel[name],username,false)))
+      intel.scoutDestination(memory.intel[name],username))
       .sort((a,b) => priority(a)-priority(b) || (memory.intel[a] ? memory.intel[a].lastSeen : -1000000) -
         (memory.intel[b] ? memory.intel[b].lastSeen : -1000000) || distance(a)-distance(b) || a.localeCompare(b));
     // Prefer nearby unseen rooms without doing 81 expensive tile searches.

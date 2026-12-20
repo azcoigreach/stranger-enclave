@@ -53,11 +53,24 @@ function observe(room, memory) {
   require('operations.campaign').observe(room,info);
 
 }
+/** @param {IntelRecord} intel @param {string} username */
+function uncontested(intel, username) {
+  return !(intel.unsafeUntil && intel.unsafeUntil > Game.time) &&
+    (!intel.owner || intel.owner === username) &&
+    (!intel.reservation || intel.reservation === username || (intel.reservationUntil || 0) <= Game.time);
+}
 /** @param {IntelRecord | undefined} intel @param {string} username @param {boolean} fresh */
 function safe(intel, username, fresh = true) {
-  return Boolean(intel && (!fresh || Game.time - intel.lastSeen <= 500) && !intel.npc &&
-    !(intel.unsafeUntil && intel.unsafeUntil > Game.time) &&
-    (!intel.owner || intel.owner === username) &&
-    (!intel.reservation || intel.reservation === username || (intel.reservationUntil || 0) <= Game.time));
+  return Boolean(intel && (!fresh || Game.time - intel.lastSeen <= 500) && !intel.npc && uncontested(intel, username));
 }
-module.exports = { observe, safe };
+/** A scout may recheck a temporary core at its destination. The saved observation
+ * stays unsafe for transit and mining until someone sees the room again.
+ * @param {IntelRecord | undefined} intel @param {string} username */
+function scoutDestination(intel, username) {
+  if (!intel) return true;
+  if (!uncontested(intel, username)) return false;
+  if (!intel.npc) return true;
+  return intel.kind === 'controller' && !intel.owner && Game.time - intel.lastSeen > 500 &&
+    intel.outpost?.kind === 'stronghold' && intel.outpost.lairs.length === 0;
+}
+module.exports = { observe, safe, scoutDestination };

@@ -121,6 +121,89 @@ test('scout visits unseen neighboring rooms and retains its target through a res
   assert.equal(c.calls[0].path[0].roomName,target);assert.equal(c.memory.home,home.room.name);
 });
 
+function expiredCore(info) {
+  return {...info, npc:true, unsafeUntil:1600, reservation:'Invader', reservationUntil:1900,
+    outpost:{kind:'stronghold',lairs:[],sites:[]}};
+}
+
+test('scout re-observes a former Invader core and reopens its established mine after a reset', () => {
+  for (const stillOccupied of [false,true]) {
+    const {h,home,away,role,activate,colony,memory}=setup();
+    const op=activate();
+    op.delivered=500;
+    const target=away.room.name, scout=role('survey','scout');
+    delete scout.memory.targetRoom;
+    memory.intel[target]=expiredCore(memory.intel[target]);
+    scout.memory.scoutBlocked={E22S47:2500};
+    h.Game.time=2000;
+    h.reset();
+    const bot=h.Memory.enclave, record=bot.colonies[home.room.name];
+    const roles=h.load('operations.roles'),remote=h.load('operations.remote');
+    const movement=h.load('movement.remote');
+    h.context.PathFinder.search=(origin,goal)=>({incomplete:false,cost:45,path:[position(19,20,goal.pos.roomName)]});
+    remote.update(colony(),bot,record);
+    assert.equal(record.expansion.remotes[0].reason,'STALE_INTEL');
+    assert.equal(remote.request(colony(),bot,record),null);
+    assert.equal(movement.route(home.room.name,target,bot,home.room.name,false),null);
+    roles.run(scout,bot,new Map());
+    assert.equal(scout.memory.targetRoom,target);
+    assert.equal(scout.calls[0].path[0].roomName,target);
+    assert.equal(bot.intel[target].lastSeen,1);
+
+    h.Game.time++;
+    scout.room=away.room;
+    scout.pos=position(0,25,target);
+    scout.calls=[];
+    if (stillOccupied) away.objects[h.constants.FIND_STRUCTURES].push({
+      structureType:h.constants.STRUCTURE_INVADER_CORE, pos:position(21,23,target),
+    });
+    h.load('territory.intel').observe(away.room,bot);
+    remote.update(colony(),bot,record);
+    assert.equal(bot.intel[target].npc,stillOccupied);
+    if (stillOccupied) {
+      roles.run(scout,bot,new Map());
+      assert.equal(scout.memory.task,'SCOUT_RETREAT');
+      assert.equal(scout.calls[0].path[0].roomName,home.room.name);
+      assert.equal(record.expansion.remotes[0].reason,'UNSAFE_REMOTE');
+      assert.equal(remote.request(colony(),bot,record),null);
+    } else {
+      assert.equal(record.expansion.remotes[0].reason,'ACTIVE');
+      assert.equal(remote.request(colony(),bot,record).role,'remoteHauler');
+    }
+  }
+});
+
+test("scout prioritizes a neighboring sponsor's stale mine over an unseen claim survey", () => {
+  const {h,home,away,role,memory,exits}=setup();
+  const transit=away.room.name, target='E25S47', unknown='E24S46';
+  exits[home.room.name]={3:transit};
+  exits[transit]={3:target,1:unknown,7:home.room.name};
+  h.Game.time=2000;
+  memory.intel[transit]={...memory.intel[home.room.name],lastSeen:h.Game.time};
+  memory.intel[target]=expiredCore({kind:'controller',lastSeen:1});
+  memory.colonies[transit]={expansion:{remotes:[{room:target,reason:'STALE_INTEL'}]}};
+  memory.claimRanking={resurvey:[unknown]};
+  const scout=role('survey','scout');
+  delete scout.memory.targetRoom;
+  h.load('operations.scout').run(scout,memory);
+  assert.equal(scout.memory.targetRoom,target);
+  assert.equal(scout.calls[0].path[0].roomName,transit);
+  exits[target]={3:'E26S47'};
+  assert.equal(h.load('movement.remote').route(transit,'E26S47',memory,home.room.name,true),null);
+});
+
+test('a scout may recheck only an expired neutral controller-room core', () => {
+  const {h,home,away,memory}=setup(), target=away.room.name;
+  h.Game.time=2000;
+  const seen=expiredCore(memory.intel[target]);
+  for(const extra of [{lastSeen:1990},{unsafeUntil:2100},{owner:'rival'},
+    {reservation:'Invader',reservationUntil:2100},{kind:'controllerless'},
+    {outpost:{kind:'stronghold',lairs:[{id:'lair'}],sites:[]}}]) {
+    memory.intel[target]={...seen,...extra};
+    assert.equal(h.load('movement.remote').route(home.room.name,target,memory,home.room.name,true),null,JSON.stringify(extra));
+  }
+});
+
 test('a scout leaves a safe exit even when survey selection is CPU deferred', () => {
   for (const [x,y,insideX,insideY] of [[0,25,1,25],[49,25,48,25],[25,0,25,1],[25,49,25,48]]) {
     const {h,away,role,memory}=setup();

@@ -137,6 +137,10 @@ Run `python3 tools/run-private-world.py <server> scout-exit-world.py <new-direct
 
 With stock engine 4.3.0 and no mods, baseline `3d18565` crossed the exit on all 29 transitions through tick 30. The repair moved to (1,26) by tick 2 and stayed there through tick 60. The deterministic suite covers CPU deferral, all four edges, retreat, path rejection, retry expiry and resuming surveys after a global reset.
 
+### Scouting after an Invader core expires (#99)
+
+Run `python3 tools/run-private-world.py <server> scout-core-world.py <new-directory> survey <unused-port> 65`. The two-room fixture starts with the scout at home and an expired core warning for its neutral neighbor. The room has one source and no remaining core. On stock engine 4.3.0, baseline `c5d748e` kept the same home position and stale observation for all 65 ticks. The repaired scout entered the neighbor on tick 9, observed the source and cleared the NPC flag. The final observation was current at tick 65 and bot alerts were empty. The regression suite also exercises an occupied room, retreat, resuming an established mine and routing through a neighboring sponsor after a reset.
+
 ### Territorial controller signs (#84)
 
 Run `python3 tools/run-private-world.py <server> room-signs-world.py <new-directory> signs <unused-port> 1100`. The fixture starts with empty signs, an upgrader near the owned controller and a reserver next to an unreserved mining controller. It seeds a single active remote assignment and runs the full bot. The console observer samples the resolved controller signs, reservation and bot alerts.
