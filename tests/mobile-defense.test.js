@@ -78,10 +78,11 @@ test('affordable melee handles unarmed raiders while ranged threats require a he
   const w=world(),t=w.h.load('defense.threat');
   const raider=enemy(w,w.remote,['work','carry','move']);w.observe();
   const body=t.bodyFor(300,w.h.Memory.enclave.intel[w.remote.room.name].hostiles,10);
-  assert.deepEqual([...body],['attack','move']);
+  assert.deepEqual([...body],['move','attack']);
   raider.body=['ranged_attack','move'].map(type=>({type,hits:100}));raider.hits=200;w.observe();
   const ranged=t.bodyFor(1800,w.h.Memory.enclave.intel[w.remote.room.name].hostiles,10);
-  assert.ok(ranged.includes('ranged_attack'));assert.ok(ranged.includes('heal'));
+  assert.ok(ranged.lastIndexOf('move')<ranged.indexOf('ranged_attack'));
+  assert.ok(ranged.lastIndexOf('ranged_attack')<ranged.indexOf('heal'));
   assert.equal(t.bodyFor(150,w.h.Memory.enclave.intel[w.remote.room.name].hostiles,10),null);
 });
 
@@ -157,8 +158,8 @@ test('melee and ranged/healing execution stay in the assigned room and retreat o
   c.calls=[];c.body=['ranged_attack','ranged_attack','heal','heal','move','move','move','move'].map(type=>({type,hits:100}));c.hitsMax=800;c.hits=790;
   w.h.Game.time++;w.update();w.h.load('defense.roles').run(c,w.h.Memory.enclave);
   assert.ok(c.calls.some(x=>x.action==='heal'&&x.target===c));assert.ok(c.calls.some(x=>x.action==='rangedAttack'&&x.target===e));
-  c.calls=[];c.hits=1;w.h.Game.time++;w.update();w.h.load('defense.roles').run(c,w.h.Memory.enclave);
-  assert.equal(c.memory.task,'DEFENSE_RETREAT');assert.equal(c.calls.some(x=>x.action==='rangedAttack'),false);
+  c.calls=[];c.hits=1;c.body.forEach(p=>p.hits=0);c.body.at(-1).hits=1;w.h.Game.time++;w.update();w.h.load('defense.roles').run(c,w.h.Memory.enclave);
+  assert.equal(c.memory.task,'DEFENSE_RECOVER');assert.equal(c.calls.some(x=>x.action==='rangedAttack'),false);
 });
 
 test('return to work requires clearance and a safe complete route, including after a reset',()=>{
@@ -309,4 +310,55 @@ test('remote crews commit to an interior home rendezvous even when clearance arr
   assert.ok(spot.x>0&&spot.x<49&&spot.y>0&&spot.y<49);
   c.pos=position(spot.x,spot.y,spot.roomName);w.h.Game.time++;w.reset();w.update();
   run(); w.h.Game.time++;w.reset();w.update();run();assert.equal(c.memory.task,'DEFENSE_SAFE_RETURN');
+});
+
+test('a disarmed legacy defender escapes a blocked return route and stays out until healed across a reset',()=>{
+  const w=world(), room=w.remote.room.name;
+  const c=defender(w,['ranged_attack',...Array(7).fill('move'),...Array(6).fill('heal')],'wounded',w.remote);
+  const raider=enemy(w,w.remote,[{type:'attack',hits:100,boost:'XUH2O'},'ranged_attack','move']);
+  c.pos=position(21,20,room);c.memory.defenseRoom=room;
+  c.body.slice(0,4).forEach(p=>p.hits=0);c.body[4].hits=32;c.hits=932;
+  const next=position(22,20,room);
+  w.update();
+  w.h.context.PathFinder.search=(origin,goals,opts)=>opts.flee
+    ?{incomplete:false,path:[next],cost:2}:{incomplete:true,path:[],cost:0};
+  w.h.load('defense.roles').run(c,w.h.Memory.enclave);
+  assert.ok(c.calls.some(call=>call.action==='path'&&call.path[0]===next));
+  assert.ok(c.calls.some(call=>call.action==='heal'&&call.target===c));
+  assert.equal(c.calls.some(call=>call.action==='rangedAttack'),false);
+
+  // A nearly healed creep with restored weapons would already pass the admission test.
+  c.body.forEach(p=>p.hits=100);c.body[0].hits=99;c.hits=c.hitsMax-1;
+  c.pos=position(26,20,room);raider.body[0].boost=undefined;
+  w.h.persistMemory();w.reset();w.h.Game.time++;w.update();c.calls=[];
+  w.h.load('defense.roles').run(c,w.h.Memory.enclave);
+  assert.equal(w.h.Memory.enclave.defense.rooms[room].assigned.includes(c.name),false);
+  assert.ok(c.calls.some(call=>call.action==='heal'));
+  assert.equal(c.calls.some(call=>call.action==='path'),false);
+  c.body[0].hits=100;c.hits=c.hitsMax;w.h.Game.time++;w.update();
+  w.h.load('defense.roles').run(c,w.h.Memory.enclave);
+  assert.ok(w.h.Memory.enclave.defense.rooms[room].assigned.includes(c.name));
+  assert.ok(c.calls.some(call=>call.action==='path'));
+});
+
+test('a wounded defender can escape melee in a pocket without entering another firing lane or occupied tile',()=>{
+  const w=world(),room=w.remote.room.name;
+  const c=defender(w,['move','move','ranged_attack','heal'],'pocket',w.remote);
+  c.pos=position(21,20,room);c.hits=399;c.body[0].hits=99;
+  const raider=enemy(w,w.remote,['attack','move']);
+  const gunner=enemy(w,w.remote,['ranged_attack','move'],{id:'gunner',pos:position(25,23,room)});
+  w.remote.objects[w.h.constants.FIND_HOSTILE_CREEPS]=[raider,gunner];
+  const occupied=position(22,20,room);
+  w.remote.objects[w.h.constants.FIND_CREEPS]=[c,raider,gunner,{pos:occupied}];
+  w.remote.room.getTerrain=()=>({get:(x,y)=>x===22&&y===21?1:0});
+  w.observe();c.memory.defenseRoom=room;
+  w.h.context.PathFinder.search=()=>({incomplete:true,path:[]});
+  w.h.load('defense.roles').run(c,w.h.Memory.enclave);
+  assert.equal(c.memory.task,'DEFENSE_RECOVER');
+  assert.ok(c.calls.some(call=>call.action==='heal'));
+  const step=c.calls.find(call=>call.action==='path').path[0];
+  assert.deepEqual([step.x,step.y],[22,19]);
+  assert.equal(step.getRangeTo(raider),2);assert.equal(step.getRangeTo(gunner),4);
+  c.calls=[];c.fatigue=2;w.h.load('defense.roles').run(c,w.h.Memory.enclave);
+  assert.ok(c.calls.some(call=>call.action==='heal'));assert.equal(c.calls.some(call=>call.action==='path'),false);
 });

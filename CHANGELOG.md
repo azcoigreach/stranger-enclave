@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.105]
+
+- Defenders and expansion guards spawn with MOVE parts ahead of their weapons. Wounded defenders can retreat under fire, heal, and rejoin the fight. Expansion guards can fire while backing away from armed intruders (#104).
+
+[PR #105](https://github.com/azcoigreach/stranger-enclave/pull/105)
+
 ## [0.2.103]
 
 - Scouts remember abandoned walls when vision drops and continue other surveys. Passage workers can finish a verified opening over multiple lifetimes within a fixed energy budget (#102).

@@ -55,13 +55,6 @@ function run(creep,memory){
 function flee(creep,memory){
   if(creep.fatigue||!require('territory.policy').contains(creep.room.name,memory.block))return;
   const hostiles=creep.room.find(FIND_HOSTILE_CREEPS).filter(require('defense.threat').armed);if(!hostiles.length)return;
-  const result=PathFinder.search(creep.pos,hostiles.map(c=>({pos:c.pos,range:5})),{flee:true,maxRooms:1,maxOps:2000,
-    roomCallback:name=>{
-      if(name!==creep.room.name)return false;const matrix=new PathFinder.CostMatrix();
-      for(const s of creep.room.find(FIND_STRUCTURES))if(s.structureType!==STRUCTURE_ROAD&&s.structureType!==STRUCTURE_CONTAINER&&!(s.structureType===STRUCTURE_RAMPART&&s.my))matrix.set(s.pos.x,s.pos.y,255);
-      for(const s of [...creep.room.find(FIND_SOURCES),...creep.room.find(FIND_MINERALS),...(creep.room.controller?[creep.room.controller]:[])])matrix.set(s.pos.x,s.pos.y,255);
-      for(let i=0;i<50;i++){matrix.set(0,i,255);matrix.set(49,i,255);matrix.set(i,0,255);matrix.set(i,49,255);}return matrix;
-    }});
-  if(!result.incomplete&&result.path.length)creep.memory.lastMove=creep.moveByPath(result.path);
+  creep.memory.lastMove=movement.flee(creep,hostiles.map(c=>({pos:c.pos,range:5})));
 }
 module.exports={run,flee};

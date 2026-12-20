@@ -70,4 +70,55 @@ function move(creep,target,range,memory,combat=false,homeRally=false){
   if(!result||!result.path.length){creep.memory.moveReason='NO_COMPLETE_ROUTE';return ERR_NO_PATH;}
   creep.memory.moveReason='FOLLOW_ROUTE';return creep.moveByPath(result.path);
 }
-module.exports={safe,path,move,username};
+/** @param {Creep} creep @param {RoomPosition} [blockedTile] */
+function escapeMatrix(creep,blockedTile){
+  const room=creep.room,matrix=new PathFinder.CostMatrix();
+  for(const s of room.find(FIND_STRUCTURES)){
+    if(s.structureType!==STRUCTURE_ROAD&&s.structureType!==STRUCTURE_CONTAINER&&!(s.structureType===STRUCTURE_RAMPART&&s.my))
+      matrix.set(s.pos.x,s.pos.y,255);
+  }
+  for(const obj of [...room.find(FIND_SOURCES),...room.find(FIND_MINERALS),...(room.controller?[room.controller]:[]),
+    ...room.find(FIND_CREEPS),...room.find(FIND_POWER_CREEPS)])matrix.set(obj.pos.x,obj.pos.y,255);
+  if(blockedTile)matrix.set(blockedTile.x,blockedTile.y,255);
+  for(let i=0;i<50;i++){matrix.set(0,i,255);matrix.set(49,i,255);matrix.set(i,0,255);matrix.set(i,49,255);}
+  return matrix;
+}
+/** @param {Creep} creep @param {Array<{pos:RoomPosition,range:number}>} goals @param {RoomPosition} [blockedTile]
+ * @param {boolean} [allowStep] */
+function flee(creep,goals,blockedTile,allowStep=false){
+  if(creep.fatigue){creep.memory.moveReason='FATIGUE';return ERR_TIRED;}
+  delete creep.memory.moveGoal;
+  if(goals.every(g=>creep.pos.getRangeTo(g.pos)>=g.range)){creep.memory.moveReason='IN_RANGE';return OK;}
+  const matrix=escapeMatrix(creep,blockedTile);
+  const result=PathFinder.search(creep.pos,goals,{flee:true,maxRooms:1,maxOps:2000,
+    roomCallback:name=>name===creep.room.name?matrix:false});
+  let step=result.incomplete?undefined:result.path[0];
+  if(!step && allowStep){
+    // A pocket can exclude the final safe tile yet still allow escape from melee.
+    const terrain=creep.room.getTerrain();
+    const clearance=(/** @type {RoomPosition} */ pos)=>Math.min(...goals.map(g=>pos.getRangeTo(g.pos)-g.range));
+    let best=clearance(creep.pos);
+    for(let x=Math.max(1,creep.pos.x-1);x<=Math.min(48,creep.pos.x+1);x++){
+      for(let y=Math.max(1,creep.pos.y-1);y<=Math.min(48,creep.pos.y+1);y++){
+        if(matrix.get(x,y)===255||(terrain.get(x,y)&TERRAIN_MASK_WALL))continue;
+        const tile=new RoomPosition(x,y,creep.room.name),margin=clearance(tile);
+        if(margin>best && goals.every(g=>tile.getRangeTo(g.pos)>=Math.min(creep.pos.getRangeTo(g.pos),g.range))){
+          best=margin;step=tile;
+        }
+      }
+    }
+  }
+  if(!step){creep.memory.moveReason='NO_COMPLETE_ROUTE';return ERR_NO_PATH;}
+  creep.memory.moveGoal={x:step.x,y:step.y,roomName:step.roomName,range:0,tick:Game.time};
+  const code=creep.moveByPath([step]);
+  creep.memory.moveReason=code===OK?'FOLLOW_ROUTE':'PATH_REJECTED';
+  return code;
+}
+/** Leave a full step beyond the reach of every active weapon.
+ * @param {Creep} creep @param {Creep[]} enemies @param {RoomPosition} [post] */
+function disengage(creep,enemies,post){
+  const goals=enemies.filter(require('defense.threat').armed)
+    .map(c=>({pos:c.pos,range:c.getActiveBodyparts(RANGED_ATTACK)>0?5:3}));
+  return flee(creep,goals,post,true);
+}
+module.exports={safe,path,move,username,flee,disengage};
