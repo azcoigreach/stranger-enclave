@@ -57,7 +57,8 @@ function update(colonies,memory){
       if(Game.time-(s.clearSince??Game.time)>=CLEAR_TICKS){s.mode='clear';s.reason='FRESH_SAFE_ROUTE';info.unsafeUntil=0;continue;}
       // Fighters already on scene can finish an engagement without restarting the clearance clock.
       if(profiles.length)s.assigned=Object.values(Game.creeps).filter(c=>c.memory.role==='defender' &&
-        c.memory.defenseRoom===name && c.room.name===name && !c.spawning).map(c=>c.name).sort();
+        c.memory.defenseRoom===name && c.room.name===name && !c.spawning &&
+        !threat.needsRecovery(c,threat.profile(c),profiles)).map(c=>c.name).sort();
       s.mode=waiting;s.reason='VERIFYING_CLEARANCE';continue;
     }
     delete s.clearSince;delete s.lastClear;
@@ -78,10 +79,13 @@ function update(colonies,memory){
       (!c.memory.defenseRoom||c.memory.defenseRoom===name||state.rooms[c.memory.defenseRoom]?.mode==='clear')&&
       (c.memory.home===name||!state.rooms[c.memory.home||'']||state.rooms[c.memory.home||''].mode==='clear'));
     const reuse=available.map(c=>{
+      const own=threat.profile(c);
+      const local=memory.intel[c.room.name]?.hostiles||[];
+      if(threat.needsRecovery(c,own,local))return {c,own,travel:Infinity};
       const path=movement.path(c.pos,target.pos,1,memory,username,true);
       const travel=path?Math.max(path.path.length,Math.ceil(path.cost/2)):Infinity;
-      return {c,travel};
-    }).filter(({c,travel})=>Number.isFinite(travel)&&threat.holds(threat.profile(c),profiles,travel))
+      return {c,own,travel};
+    }).filter(({own,travel})=>Number.isFinite(travel)&&threat.holds(own,profiles,travel))
       .sort((a,b)=>a.travel-b.travel||a.c.name.localeCompare(b.c.name))[0];
     if(reuse){
       reuse.c.memory.defenseRoom=name;s.assigned=[reuse.c.name];busy.add(reuse.c.name);s.eta=reuse.travel;

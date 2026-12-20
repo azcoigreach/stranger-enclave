@@ -44,7 +44,7 @@ function planRoom(room,colonies,memory){
   const source=sources[0];
   if(!source)return;
   const pairs=Math.min(5,Math.floor(source.c.room.energyAvailable/200));
-  const body=[...Array(pairs).fill(RANGED_ATTACK),...Array(pairs).fill(MOVE)];
+  const body=[...Array(pairs).fill(MOVE),...Array(pairs).fill(RANGED_ATTACK)];
   const lead=source.distance*50+body.length*CREEP_SPAWN_TIME+25;
   if(guards.some(c=>c.getActiveBodyparts(RANGED_ATTACK)>0&&(c.ticksToLive||0)>lead))return;
   return {role:'spawnGuard',body,priority:2.5,reason:'PROTECT_EXPANSION_ROOM',targetRoom:room.name,sponsor:source.c.room.name};
@@ -78,7 +78,12 @@ function run(creep,memory){
   const enemies=room.find(FIND_HOSTILE_CREEPS)
     .sort((a,b)=>post.getRangeTo(a)-post.getRangeTo(b)||a.hits-b.hits||a.id.localeCompare(b.id));
   const shot=enemies.find(enemy=>creep.pos.inRangeTo(enemy,3));
-  if(shot)creep.memory.lastAction=creep.rangedAttack(shot);
+  if(shot&&creep.getActiveBodyparts(RANGED_ATTACK))creep.memory.lastAction=creep.rangedAttack(shot);
+  if(creep.hits<creep.hitsMax&&enemies.some(e=>threat.armed(e)&&creep.pos.inRangeTo(e,e.getActiveBodyparts(RANGED_ATTACK)?4:2))){
+    creep.memory.task='GUARD_WITHDRAW';
+    creep.memory.lastMove=movement.disengage(creep,enemies,post);
+    return;
+  }
   const target=enemies[0];
   if(target&&creep.pos.getRangeTo(post)!==0){
     creep.memory.task='INTERCEPT_ROOM_INTRUDER';

@@ -75,6 +75,22 @@ function holds(own,profiles,travel){
   const fight=Math.ceil(foe.hits/(damage-foe.heal))+10;
   return own.ttl>travel+fight+25 && own.effectiveHits*0.65>Math.max(0,foe.damage*(own.ranged?1:2)-own.heal)*(fight+3);
 }
+/** Recover until fully healed once close-range damage overwhelms self-healing.
+ * Only the current room's observed weapons can put a fighter under fire.
+ * @param {Creep} creep @param {CombatProfile} own @param {CombatProfile[]} local */
+function needsRecovery(creep,own,local){
+  if(creep.hits>=creep.hitsMax)return false;
+  if(!armedProfile(own)||creep.hits<creep.hitsMax*0.8)return true;
+  if(!own.heal)return false;
+  if(creep.memory.task==='DEFENSE_RECOVER'||own.move<own.weight*2)return true;
+  let incoming=0;
+  for(const enemy of local){
+    const range=creep.pos.getRangeTo(enemy.x,enemy.y);
+    if(range<=1)incoming+=enemy.attack;
+    if(range<=3)incoming+=enemy.ranged;
+  }
+  return incoming>0 && incoming>=own.heal;
+}
 /** Smallest affordable complete fighter, with one MOVE per other part. Ranged
  * healing is preferred for ranged enemies; pure melee is never sent after them.
  * @param {number} energy @param {CombatProfile[]} profiles @param {number} travel
@@ -82,8 +98,8 @@ function holds(own,profiles,travel){
 function bodyFor(energy,profiles,travel){
   /** @type {BodyPartConstant[][]} */ const choices=[];
   const foe=strength(profiles);
-  if(!foe.ranged)for(let n=1;n<=25;n++)choices.push([...Array(n).fill(ATTACK),...Array(n).fill(MOVE)]);
-  for(let r=1;r<=20;r++)for(let h=1;h+r<=25;h++)choices.push([...Array(r).fill(RANGED_ATTACK),...Array(r+h).fill(MOVE),...Array(h).fill(HEAL)]);
+  if(!foe.ranged)for(let n=1;n<=25;n++)choices.push([...Array(n).fill(MOVE),...Array(n).fill(ATTACK)]);
+  for(let r=1;r<=20;r++)for(let h=1;h+r<=25;h++)choices.push([...Array(r+h).fill(MOVE),...Array(r).fill(RANGED_ATTACK),...Array(h).fill(HEAL)]);
   const affordable=choices.map(body=>({body,cost:cost(body)})).filter(c=>c.cost<=energy)
     .sort((a,b)=>a.cost-b.cost||a.body.length-b.body.length);
   for(const {body} of affordable){
@@ -94,4 +110,4 @@ function bodyFor(energy,profiles,travel){
 }
 /** @param {BodyPartConstant[]} body */
 function cost(body){return body.reduce((sum,p)=>sum+BODYPART_COST[p],0);}
-module.exports={armed,armedProfile,profile,strength,targets,towersHold,holds,bodyFor,cost};
+module.exports={armed,armedProfile,profile,strength,targets,towersHold,holds,needsRecovery,bodyFor,cost};

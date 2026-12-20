@@ -9,6 +9,17 @@ function run(creep,memory){
   const name=creep.memory.defenseRoom,incident=name&&memory.defense?.rooms[name];
   const profile=threat.profile(creep);
   if(profile.heal>0&&creep.hits<creep.hitsMax)creep.memory.lastAction=creep.heal(creep);
+  if(threat.needsRecovery(creep,profile,memory.intel[creep.room.name]?.hostiles||[])){
+    creep.memory.task='DEFENSE_RECOVER';
+    const enemies=creep.room.find(FIND_HOSTILE_CREEPS);
+    const shot=profile.ranged && threat.targets(enemies,creep.room).find(c=>creep.pos.inRangeTo(c,3));
+    if(shot)creep.memory.lastAction=creep.rangedAttack(shot);
+    if(profile.heal){
+      creep.memory.lastMove=movement.disengage(creep,enemies);
+      if(creep.memory.lastMove!==ERR_NO_PATH)return;
+    }
+    retreat(creep,memory);return;
+  }
   if(!name||!incident||incident.mode==='clear'){
     delete creep.memory.defenseRoom;creep.memory.task='DEFENSE_RESERVE';retreat(creep,memory);return;
   }
@@ -39,8 +50,11 @@ function retreat(creep,memory){
   const home=creep.memory.home||'',username=movement.username(creep,memory);
   const room=[home,...Object.values(Game.map.describeExits(creep.room.name)||{}).sort()]
     .find(n=>movement.safe(n,memory,username));
-  if(room&&room!==creep.room.name)creep.memory.lastMove=movement.move(creep,new RoomPosition(25,25,room),20,memory);
-  else if(room===creep.room.name){const anchor=creep.room.storage?.pos||Object.values(Game.spawns).find(s=>s.room.name===room)?.pos;
+  if(room&&room!==creep.room.name){
+    creep.memory.lastMove=movement.move(creep,new RoomPosition(25,25,room),20,memory);
+    if(creep.memory.lastMove!==ERR_NO_PATH)return;
+    creep.memory.lastMove=movement.disengage(creep,creep.room.find(FIND_HOSTILE_CREEPS));
+  }else if(room===creep.room.name){const anchor=creep.room.storage?.pos||Object.values(Game.spawns).find(s=>s.room.name===room)?.pos;
     if(anchor)require('movement.remote').park(creep,anchor,memory);}
   else require('defense.civilian').flee(creep,memory);
 }

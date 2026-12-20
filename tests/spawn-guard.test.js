@@ -25,6 +25,7 @@ test('a first-spawn guard is posted before contact, holds through scouts and res
   const req=w.update();
   assert.equal(req?.role,'spawnGuard');
   assert.ok(req.body.includes('ranged_attack'));
+  assert.ok(req.body.lastIndexOf('move')<req.body.indexOf('ranged_attack'));
   home.spawn.spawning={name:'pending'};
   h.Memory.creeps={pending:{role:req.role,targetRoom:req.targetRoom}};
   h.Game.time++;w.reset();assert.equal(w.update(),null);
@@ -123,4 +124,20 @@ test('a covered claim leaves a free spawn to guard another towerless expansion',
   assert.equal(plan(),undefined);
   colony.objects[h.constants.FIND_STRUCTURES].pop();
   assert.equal(plan()?.targetRoom,colony.room.name);
+});
+
+test('a wounded expansion guard fires while withdrawing from an armed intruder and keeps the spawn site clear',()=>{
+  const w=claim(),{h,remote,site}=w;
+  const c=defender(w,['move','move','ranged_attack','ranged_attack'],'post',remote);
+  Object.assign(c.memory,{role:'spawnGuard',targetRoom:remote.room.name});
+  c.hits=380;c.body[0].hits=80;c.pos=position(19,20,remote.room.name);
+  const attacker=enemy(w,remote,['attack','move'],{pos:position(18,20,remote.room.name)});
+  const next=position(20,21,remote.room.name);
+  h.context.PathFinder.search=(origin,goals,opts)=>{
+    assert.equal(opts.flee,true);assert.equal(opts.roomCallback(remote.room.name).get(site.pos.x,site.pos.y),255);
+    return {path:[next],incomplete:false};
+  };
+  h.load('defense.guard').run(c,h.Memory.enclave);
+  assert.ok(c.calls.some(call=>call.action==='rangedAttack'&&call.target===attacker));
+  assert.ok(c.calls.some(call=>call.action==='path'&&call.path[0]===next));
 });
