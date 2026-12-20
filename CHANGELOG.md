@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.101]
+
+- Scouts revisit neutral controller rooms after an Invader core warning expires and prioritize mining surveys from neighboring colonies. Crews resume after fresh clearance (#99).
+
+[PR #101](https://github.com/azcoigreach/stranger-enclave/pull/101)
+
 ## [0.2.98]
 
 - Send a funded worker to a struggling neighbor and carry reserve energy or requested stock between neighboring storage buildings when a terminal endpoint is missing (#96).

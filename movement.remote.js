@@ -12,9 +12,14 @@ function route(from, to, memory, home, scout) {
   if (!territory.contains(from,memory.block) || !territory.contains(to,memory.block)) return null;
   if (from === to) return [];
   const username = memory.intel[home] && memory.intel[home].owner || '';
-  const allowed = (/** @type {string} */ name) => territory.contains(name,memory.block) &&
-    (name === home || (scout ? !memory.intel[name] || intel.safe(memory.intel[name],username,false) :
-      (name === to || name === from) && intel.safe(memory.intel[name],username)));
+  const allowed = (/** @type {string} */ name) => {
+    if (!territory.contains(name,memory.block)) return false;
+    if (name === home) return true;
+    const info = memory.intel[name];
+    if (scout && name === to) return intel.scoutDestination(info,username);
+    if (scout) return !info || intel.safe(info,username,false);
+    return (name === to || name === from) && intel.safe(info,username);
+  };
   const path = Game.map.findRoute(from,to,{routeCallback:name => allowed(name) ? 1 : Infinity});
   return Array.isArray(path) && path.every(step => allowed(step.room)) ? path : null;
 }
