@@ -1,4 +1,4 @@
-"""Build a new two-room launcher database from its bundled seed and this checkout."""
+"""Build a disposable launcher database from its bundled seed and this checkout."""
 import base64
 import json
 import pathlib
@@ -19,15 +19,7 @@ home, remote = ('W7N6', 'W6N6')
 user = 'a1123272b261687'
 foe = '17c332744f825c7'
 env = rows('env')[0]['data']
-env.update(tickRate=5, activeRooms=[home, remote], mainLoopPaused='0')
-rooms = rows('rooms')
-rooms[:] = [r for r in rooms if r['_id'] in (home, remote)]
-terrain = rows('rooms.terrain')
-terrain[:] = [r for r in terrain if r['room'] in (home, remote)]
-for r in terrain:
-    r['terrain'] = ''.join(('1' if (y in (0, 49) or x in (0, 49)) and (not (y in range(20, 31) and x == (49 if r['room'] == home else 0))) else '0' for y in range(50) for x in range(50)))
-env['terrainData'] = base64.b64encode(zlib.compress(json.dumps(terrain).encode())).decode()
-env['accessibleRooms'] = json.dumps([home, remote])
+env.update(tickRate=5, mainLoopPaused='0')
 for u in rows('users'):
     if u['_id'] in (user, foe):
         u.update(cpu=300, active=1, gcl=0)
@@ -69,7 +61,18 @@ creep('dist', 'distributor', ['carry', 'move'] * 10, 44, 25)
 creep('engineer', 'engineer', ['work', 'carry', 'move', 'move'] * 5, 40, 27)
 fixture = root / 'tests/fixtures' / sys.argv[2]
 variant = sys.argv[4] if len(sys.argv) > 4 else ''
-runpy.run_path(str(fixture), init_globals=dict(obj=obj, creep=creep, objs=objs, home=home, remote=remote, foe=foe, dest=dest, variant=variant, json=json))
+scenario = runpy.run_path(str(fixture), init_globals=dict(obj=obj, creep=creep, objs=objs, home=home, remote=remote, foe=foe, dest=dest, variant=variant, json=json))
+room_terrain = scenario.get('room_terrain', {})
+active = list(room_terrain) or [home, remote]
+env['activeRooms'] = active
+rooms = rows('rooms')
+rooms[:] = [r for r in rooms if r['_id'] in active]
+terrain = rows('rooms.terrain')
+terrain[:] = [r for r in terrain if r['room'] in active]
+for r in terrain:
+    r['terrain'] = room_terrain.get(r['room']) or ''.join(('1' if (y in (0, 49) or x in (0, 49)) and (not (y in range(20, 31) and x == (49 if r['room'] == home else 0))) else '0' for y in range(50) for x in range(50)))
+env['terrainData'] = base64.b64encode(zlib.compress(json.dumps(terrain).encode())).decode()
+env['accessibleRooms'] = json.dumps(active)
 env['memory:' + user] = json.dumps({'creeps': mem})
 code = next((r for r in rows('users.code') if r['user'] == user))
 mods = {f.stem.replace('.', '$DOT$'): f.read_text() for f in root.glob('*.js')}

@@ -6,9 +6,10 @@ const yielding=require('movement.yield');
 
 /** Route permits never extend the saved block. Unknown rooms are scout-only.
  * @param {string} from @param {string} to @param {BotMemory} memory @param {string} home @param {boolean} scout
+ * @param {Record<string,number>} [blockedExits]
  * @returns {Array<{room:string; exit:ExitConstant}> | null}
  */
-function route(from, to, memory, home, scout) {
+function route(from, to, memory, home, scout, blockedExits) {
   if (!territory.contains(from,memory.block) || !territory.contains(to,memory.block)) return null;
   if (from === to) return [];
   const username = memory.intel[home] && memory.intel[home].owner || '';
@@ -20,7 +21,8 @@ function route(from, to, memory, home, scout) {
     if (scout) return !info || intel.safe(info,username,false);
     return (name === to || name === from) && intel.safe(info,username);
   };
-  const path = Game.map.findRoute(from,to,{routeCallback:name => allowed(name) ? 1 : Infinity});
+  const path = Game.map.findRoute(from,to,{routeCallback:(name,previous) =>
+    allowed(name) && !(blockedExits && blockedExits[previous+'/'+name]>Game.time) ? 1 : Infinity});
   return Array.isArray(path) && path.every(step => allowed(step.room)) ? path : null;
 }
 /** Resolve the work endpoint from intel even when the crew has yet to provide vision.
@@ -38,7 +40,8 @@ function workGoal(creep,destination,memory){
  * @param {Creep} creep @param {string} destination @param {BotMemory} memory @param {boolean} scout
  */
 function travel(creep,destination,memory,scout = false) {
-  const path = route(creep.room.name,destination,memory,creep.memory.home || '',scout);
+  const path = route(creep.room.name,destination,memory,creep.memory.home || '',scout,
+    scout && creep.memory.task!=='SCOUT_RETREAT' ? creep.memory.scoutBlockedExits : undefined);
   if (!path || !path.length) { creep.memory.task = path ? 'AT_DESTINATION' : 'NO_SAFE_ROUTE'; return ERR_NO_PATH; }
   const next = path[0].room;
   if(yielding.held(creep))return OK;

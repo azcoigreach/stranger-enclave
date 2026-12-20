@@ -498,3 +498,26 @@ test('after a reset remote crews path toward the work tile and respect remembere
   const source=info.sources.find(s=>s.id===miner.memory.sourceId);
   assert.deepEqual(goals,[[source.x,source.y,1],[info.controller.x,info.controller.y,1]]);
 });
+
+test('an impassable walled exit is skipped across a reset while the scout takes another survey',()=>{
+  const {h,home,away,role,memory}=setup(),target=away.room.name;
+  const scout=role('survey','scout');
+  h.Game.time=301;
+  scout.memory.scoutSince=h.Game.time;
+  memory.intel[target].wallAccess={signature:'wall',tick:300,home:home.room.name,walls:[{x:2,y:25}],blocked:[]};
+  h.context.PathFinder.search=()=>({incomplete:true,path:[],cost:0});
+  h.load('operations.scout').run(scout,memory);
+  assert.equal(scout.memory.targetRoom,undefined);
+  const edge=home.room.name+'/'+target;
+  assert.equal(scout.memory.scoutBlockedExits[edge],801);
+  h.reset();h.Game.time++;
+  const bot=h.Memory.enclave;
+  h.context.PathFinder.search=(pos,goal)=>({incomplete:false,path:[position(20,20,goal.pos.roomName)],cost:1});
+  const movement=h.load('movement.remote');
+  assert.equal(movement.route(home.room.name,target,bot,home.room.name,true,scout.memory.scoutBlockedExits),null);
+  h.load('operations.scout').run(scout,bot);
+  assert.equal(scout.memory.targetRoom,'E22S47');
+  assert.equal(scout.calls.at(-1).path[0].roomName,'E22S47');
+  h.Game.time=802;
+  assert.ok(movement.route(home.room.name,target,bot,home.room.name,true,scout.memory.scoutBlockedExits));
+});
