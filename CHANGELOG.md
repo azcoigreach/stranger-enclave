@@ -4,8 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.107]
+
 - Frontier rooms fund energy imports for interior and developing neighbors while protecting local RCL progress, building projects and mining income through claims (#106).
 - Terminals can buy energy at bounded delivered prices, place finite bids, and sell uncommitted native mineral surplus. Room reports show actual trade proceeds, fees and energy deliveries (#53, #106).
+
+[PR #107](https://github.com/azcoigreach/stranger-enclave/pull/107)
 
 ## [0.2.105]
 
