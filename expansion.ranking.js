@@ -74,7 +74,8 @@ function update(memory){
     const defense=-(site?.perimeter||0)/3-(Number.isFinite(distance)?distance:10)*3-neighbors.filter(i=>i&&!intel.safe(i,username,false)).length*5-neighbors.length;
     const stocked=info?.mineral && homes.some(n=>(Game.rooms[n].storage?.store.getUsedCapacity(/** @type {ResourceConstant} */(info.mineral))||0)>=1000);
     const mineral=info?.mineral&&!stocked&&!minerals.has(info.mineral)?(industry?12:2)*(memory.mineralNeeds?.includes(info.mineral)?2:1):0;
-    return {name,status,energy,neighborhood,defense,mineral,score:energy+neighborhood+defense+mineral};
+    const displaced=homes.reduce((sum,home)=>sum+require('economy.growth').displaced(memory.colonies[home] || {},name),0);
+    return {name,status,energy,neighborhood,defense,mineral,displaced,score:energy+neighborhood+defense+mineral-displaced*2};
   });
   rooms.sort((a,b)=>Number(b.status==='eligible')-Number(a.status==='eligible')||b.score-a.score||a.name.localeCompare(b.name));
   memory.claimRanking={tick:Game.time,rooms,resurvey:rooms.filter(r=>r.status==='awaiting survey').map(r=>r.name)};

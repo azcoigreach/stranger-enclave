@@ -264,3 +264,16 @@ test('ownership of a former remote releases the slot after its last assigned cre
   assert.ok(!record.expansion.remotes.some(o=>o.room===room.name));
   assert.equal(record.expansion.remote,undefined);
 });
+
+test('an enclosed room with demand requests imports and stops surveying owned exits',()=>{
+  const w=world();w.a.controller.my=true;w.b.controller.my=true;
+  w.update(19);
+  assert.equal(w.record.expansion.capacityReason,'IMPORT_FROM_FRONTIER');
+  assert.equal(w.record.expansion.surveyedAt,undefined);
+});
+test('a pre-storage mine recomputes its net from actual home deliveries',()=>{
+  const w=world();w.update(19);const op=w.record.expansion.remote;
+  delete w.record.budget;delete w.home.room.storage;
+  op.deliverySample={tick:19,delivered:0,rate:0};w.update(20);
+  assert.ok(op.netIncome<0);
+});

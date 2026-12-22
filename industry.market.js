@@ -1,0 +1,228 @@
+'use strict';
+
+const growth=require('economy.growth');
+const terminalOps=require('industry.terminal');
+const stock=require('industry.stock');
+const config=require('core.config');
+
+/** Use seven completed market history rows. Require liquidity and keep the configured absolute ceiling.
+ * @param {ResourceConstant} resource */
+function average(resource){
+  const history=Game.market.getHistory(resource);
+  if(!Array.isArray(history))return 0;
+  const days=history.filter(d=>d.volume>0 && d.avgPrice>0)
+    .sort((a,b)=>b.date.localeCompare(a.date)).slice(1,8);
+  const volume=days.reduce((sum,d)=>sum+d.volume,0);
+  return volume ? days.reduce((sum,d)=>sum+d.volume*d.avgPrice,0)/volume : 0;
+}
+
+/** A connected donor can cover payload plus fee. Reserve its own development stock and current pickups.
+ * @param {ColonySnapshot} dest @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {Map<string,number>} reservations */
+function deficit(dest,colonies,memory,reservations){
+  const room=dest.room, record=memory.colonies[room.name], plan=record.growth;
+  if(!plan || !room.storage || !room.terminal || dest.hostiles.length)return 0;
+  const incoming=record.relief && Game.creeps[record.relief.worker];
+  const carried=incoming?.memory.role==='reliefCarrier' && !incoming.memory.reliefReturning ? incoming.store.energy : 0;
+  let need=growth.importTarget(record)-room.storage.store.energy-room.terminal.store.energy-
+    (record.industry?.transit.energy || 0)-carried-Math.max(0,plan.balance)*ENERGY_REGEN_TIME;
+  for(const donor of colonies){
+    if(need<=0)break;
+    if(donor===dest || donor.hostiles.length || !donor.room.storage?.isActive())continue;
+    const origin=memory.colonies[donor.room.name], shipment=origin.industry?.shipment;
+    if(shipment?.destination===room.name && shipment.resource===RESOURCE_ENERGY)return 0;
+    const adjacent=Object.values(Game.map.describeExits(donor.room.name)||{}).includes(room.name);
+    const bank=donor.room.storage, terminal=donor.room.terminal;
+    const spare=bank.store.energy+(terminal?.store.energy || 0)-growth.importTarget(origin)-(reservations.get('pickup:'+bank.id)||0);
+    if(!origin.budget || spare<=0)continue;
+    if(terminal?.isActive() && terminalOps.connected(donor.room.name,room.name)){
+      const fee=Game.market.calcTransactionCost(1000,donor.room.name,room.name);
+      need-=Math.floor(spare*1000/(1000+fee));
+    }else if(adjacent && !terminal?.isActive() && require('defense.movement').safe(donor.room.name,memory,donor.controller.owner?.username || '')){
+      // A ground load already in transit was deducted above. Future deliveries have no receipt yet.
+      if(origin.growth && (record.relief?.sponsor===donor.room.name && !carried))need-=Math.min(300,spare);
+    }
+  }
+  return Math.floor(Math.max(0,Math.min(need,room.terminal.store.getFreeCapacity())));
+}
+
+/** @param {Room} room @param {ResourceConstant} resource @param {ORDER_BUY|ORDER_SELL} type */
+function orders(room,resource,type){
+  return Game.market.getAllOrders({resourceType:resource,type}).filter(o=>o.amount>0 && o.roomName &&
+    o.roomName!==room.name && !Game.market.orders[o.id] && terminalOps.connected(room.name,o.roomName));
+}
+
+/** Track only the finite order created by this bot. Leave orders with ambiguous ownership untouched.
+ * @param {NonNullable<BotMemory['market']>} state @param {Map<string,number> | undefined} needs @param {BotMemory} memory */
+function reconcileBid(state,needs,memory){
+  const bid=state.bid;
+  if(!bid)return;
+  const matches=Object.values(Game.market.orders).filter(o=>o.roomName===bid.room && o.type===ORDER_BUY &&
+    o.resourceType===RESOURCE_ENERGY && o.price===bid.price && o.totalAmount===bid.amount && o.created>=bid.tick && o.created<=bid.tick+1);
+  const order=bid.id ? Game.market.orders[bid.id] : matches.length===1 ? matches[0] : undefined;
+  if(!order){
+    if(Game.time>bid.tick+10)delete state.bid;
+    return;
+  }
+  if(!bid.id && memory.colonies[bid.room]){
+    const ledger=growth.flows(memory.colonies[bid.room]);
+    ledger.listingFees=(ledger.listingFees || 0)+bid.price*bid.amount*0.05;
+  }
+  bid.id=order.id;
+  if(!order.remainingAmount){delete state.bid;state.reason='BID_FILLED';return;}
+  if(!needs)return;
+  const need=needs.get(bid.room)||0;
+  if(!need || need+config.marketMinimumBatch<order.remainingAmount || Game.time-bid.tick>=CREEP_LIFE_TIME){
+    if(Game.market.cancelOrder(order.id)===OK){delete state.bid;state.reason='BID_WITHDRAWN';}
+  }
+}
+
+/** @param {Room} room @param {number} need @param {number} ceiling @param {number} credits @param {NonNullable<BotMemory['market']>} state @param {ColonyRecord} record @param {Map<string,number>} reservations */
+function buy(room,need,ceiling,credits,state,record,reservations){
+  const terminal=room.terminal;
+  if(!terminal || credits<=0)return;
+  if(terminal.cooldown){state.reason='TERMINAL_COOLDOWN';return;}
+  const offers=orders(room,RESOURCE_ENERGY,ORDER_SELL).filter(o=>o.price<=ceiling).map(o=>{
+    const from=/** @type {string} */(o.roomName);
+    const limit=Math.min(o.amount,need,config.marketBatch,Math.floor(credits/o.price));
+    const fee=Game.market.calcTransactionCost(limit,room.name,from);
+    const amount=terminalOps.affordableAmount(limit,false,terminal.store.energy,room.name,from);
+    const net=amount-Game.market.calcTransactionCost(amount,room.name,from);
+    return {o,amount,fee,limit,price:net>0 ? o.price*amount/net : Infinity,
+      stagedPrice:limit>fee ? o.price*limit/(limit-fee) : Infinity};
+  });
+  const quotes=offers.filter(q=>q.amount>=config.marketMinimumBatch && q.price<=ceiling)
+    .sort((a,b)=>a.price-b.price||a.o.id.localeCompare(b.o.id));
+  const best=quotes[0];
+  if(best && terminalOps.connected(room.name,/** @type {string} */(best.o.roomName)) &&
+    terminalOps.action(terminal,()=>Game.market.deal(best.o.id,best.amount,room.name))===OK){
+    delete state.feeWait;
+    if(record.industry)record.industry.marketAction=Game.time;
+    state.pending={id:best.o.id,room:room.name,tick:Game.time,buy:true};
+    state.reason='PURCHASE_SUBMITTED';return;
+  }
+  // Stage a fee from spendable storage when doing so unlocks a favorable ask.
+  const spendable=stock.spendable(record,room,reservations);
+  const stage=offers.filter(q=>q.limit>=config.marketMinimumBatch && q.stagedPrice<=ceiling &&
+    q.fee>terminal.store.energy && q.fee-terminal.store.energy<=spendable)
+    .sort((a,b)=>a.stagedPrice-b.stagedPrice || a.o.id.localeCompare(b.o.id))[0];
+  if(stage && record.industry && (!state.feeWait || state.feeWait.room!==room.name || Game.time-state.feeWait.tick<=200)){
+    if(state.feeWait?.room!==room.name)state.feeWait={room:room.name,tick:Game.time};
+    record.industry.marketStage={resource:RESOURCE_ENERGY,amount:stage.fee,until:Game.time+100};
+    state.reason='STAGE_DEAL_FEE';return;
+  }
+  delete state.feeWait;
+  const price=Math.floor(ceiling/1.05*1000)/1000;
+  const amount=Math.min(config.marketBatch,need,Math.floor(credits/(price*1.05)));
+  if(price<=0 || amount<config.marketMinimumBatch)return;
+  if(Game.market.createOrder({type:ORDER_BUY,resourceType:RESOURCE_ENERGY,roomName:room.name,price,totalAmount:amount})===OK){
+    state.bid={room:room.name,price,amount,tick:Game.time};state.lastBuy=Game.time;state.reason='BID_PLACED';
+  }
+}
+
+/** Sell a native mineral only above both local stock commitments and all outstanding owned-room demand.
+ * @param {ColonySnapshot} colony @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {number} energyValue @param {Map<string,number>} reservations */
+function sell(colony,colonies,memory,energyValue,reservations){
+  const room=colony.room,record=memory.colonies[room.name],industry=record.industry,terminal=room.terminal,bank=room.storage;
+  if(!industry || !terminal || !bank || terminal.cooldown || industry.haul || industry.shipment)return false;
+  const mineral=room.find(FIND_MINERALS)[0]?.mineralType;
+  if(!mineral)return false;
+  const keep=Math.max(industry.targets?.[mineral] ?? 3000,industry.demand[mineral] || 0);
+  const others=colonies.reduce((sum,c)=>{
+    const s=memory.colonies[c.room.name].industry;
+    return !s || c===colony ? sum : sum+Math.max(0,(s.demand[mineral]||0)-stock.total(s,mineral));
+  },0);
+  const listed=Object.values(Game.market.orders).filter(o=>o.roomName===room.name && o.type===ORDER_SELL && o.resourceType===mineral)
+    .reduce((sum,o)=>sum+o.remainingAmount,0);
+  const surplus=Math.min((industry.stock[mineral]||0)-keep-others-listed,(bank.store[mineral]||0)+(terminal.store[mineral]||0)-
+    (reservations.get('pickup:'+bank.id+':'+mineral)||0));
+  const freeEnergy=bank.store.energy+terminal.store.energy-growth.importTarget(record)-(reservations.get('pickup:'+bank.id)||0);
+  if(surplus<config.marketMinimumBatch || freeEnergy<=0)return false;
+  const floor=average(mineral);
+  if(!floor)return false;
+  const quotes=orders(room,mineral,ORDER_BUY).map(o=>{
+    const amount=Math.min(1000,surplus,o.amount);
+    const fee=Game.market.calcTransactionCost(amount,room.name,/** @type {string} */(o.roomName));
+    return {o,amount,fee,price:o.price-energyValue*fee/amount};
+  }).filter(q=>q.amount>=config.marketMinimumBatch && q.fee<=freeEnergy && q.price>=floor*0.8)
+    .sort((a,b)=>b.price-a.price||a.o.id.localeCompare(b.o.id));
+  const best=quotes[0];
+  if(!best)return false;
+  if(terminal.store.energy<best.fee)industry.marketStage={resource:RESOURCE_ENERGY,amount:best.fee,until:Game.time+99};
+  else if((terminal.store[mineral] || 0)<best.amount)industry.marketStage={resource:mineral,amount:best.amount,until:Game.time+99};
+  else if(terminalOps.connected(room.name,/** @type {string} */(best.o.roomName)) &&
+    terminalOps.action(terminal,()=>Game.market.deal(best.o.id,best.amount,room.name))===OK){
+    industry.marketAction=Game.time;
+    const state=memory.market;
+    if(state)state.pending={id:best.o.id,room:room.name,tick:Game.time,buy:false};
+    return true;
+  }
+  return false;
+}
+
+/** Account for resolved trades in currently owned rooms. The dealer pays the energy fee.
+ * @param {BotMemory} memory @param {NonNullable<BotMemory['market']>} state */
+function receipts(memory,state){
+  const since=state.lastReceiptTick ?? Game.time-1;
+  for(const incoming of [true,false]){
+    const transactions=incoming ? Game.market.incomingTransactions : Game.market.outgoingTransactions;
+    for(const tx of transactions || []){
+      if(!tx.order || tx.time<=since || tx.time>=Game.time)continue;
+      const name=incoming ? tx.to : tx.from;
+      if(!Game.rooms[name]?.controller?.my || !memory.colonies[name])continue;
+      const pending=state.pending;
+      if(pending && pending.id===tx.order.id && pending.room===name && pending.buy===incoming && tx.time>=pending.tick){
+        state.reason=incoming ? 'BOUGHT_ENERGY' : 'SOLD_OVERFLOW';
+        if(incoming)state.lastBuy=tx.time;
+        delete state.pending;
+      }
+      const totals=growth.flows(memory.colonies[name]);
+      if(incoming)totals.creditsSpent+=tx.order.price*tx.amount;
+      else totals.creditsEarned+=tx.order.price*tx.amount;
+      if(tx.resourceType===RESOURCE_ENERGY){
+        if(incoming)totals.energyIn+=tx.amount;
+        else totals.energyOut+=tx.amount;
+      }
+      if(tx.order.type===(incoming ? ORDER_SELL : ORDER_BUY))totals.marketFees+=Game.market.calcTransactionCost(tx.amount,tx.from,tx.to);
+    }
+  }
+  if(state.pending && Game.time-state.pending.tick>10){state.reason='DEAL_UNCONFIRMED';delete state.pending;}
+  state.lastReceiptTick=Game.time-1;
+}
+
+/** @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {Map<string,number>} reservations */
+function run(colonies,memory,reservations){
+  if(!Game.market?.getHistory)return;
+  if(Game.time%100!==0){
+    if(memory.market?.pending)receipts(memory,memory.market);
+    if(memory.market?.bid && !memory.market.bid.id)reconcileBid(memory.market,undefined,memory);
+    return;
+  }
+  const state=memory.market ||= {reason:'OBSERVING'};
+  receipts(memory,state);
+  if(!require('core.runtime').optionalWorkAllowed())return;
+  const hubs=colonies.filter(c=>c.room.terminal?.isActive() && c.room.storage?.isActive() && !c.hostiles.length &&
+    memory.colonies[c.room.name].growth);
+  if(!hubs.length && !state.bid)return;
+  const needs=new Map(hubs.map(c=>[c.room.name,deficit(c,colonies,memory,reservations)]));
+  const ceiling=Math.min(config.marketDeliveredCeiling,average(RESOURCE_ENERGY));
+  const open=Object.values(Game.market.orders);
+  const committed=open.filter(o=>o.type===ORDER_BUY).reduce((sum,o)=>sum+o.remainingAmount*o.price,0);
+  if(state.bid && (state.bid.price*1.05>ceiling+0.000001 || Game.market.credits-committed<config.marketCreditFloor))
+    needs.set(state.bid.room,0);
+  reconcileBid(state,needs,memory);
+  if(!ceiling){state.reason='WAIT_MARKET_HISTORY';return;}
+  const buyer=hubs.slice().sort((a,b)=>(needs.get(b.room.name)||0)-(needs.get(a.room.name)||0))[0];
+  const need=buyer && needs.get(buyer.room.name) || 0;
+  if(buyer && need>=config.marketMinimumBatch){
+    const covered=state.bid || open.some(o=>o.roomName===buyer.room.name && o.type===ORDER_BUY && o.resourceType===RESOURCE_ENERGY && o.remainingAmount>0);
+    if(!covered && (state.lastBuy===undefined || Game.time-state.lastBuy>=CREEP_LIFE_TIME)){
+      buy(buyer.room,need,ceiling,Game.market.credits-config.marketCreditFloor-committed,state,memory.colonies[buyer.room.name],reservations);
+      if(state.pending || state.feeWait)return;
+    }
+  }
+  for(const c of hubs){
+    if(!require('core.runtime').optionalWorkAllowed())return;
+    if(!needs.get(c.room.name) && sell(c,colonies,memory,ceiling,reservations)){state.reason='SALE_SUBMITTED';return;}
+  }
+}
+module.exports={run};

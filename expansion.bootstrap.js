@@ -2,6 +2,12 @@
 const mission=require('expansion.mission');
 const movement=require('movement.remote');
 const intel=require('territory.intel');
+/** @param {ColonyRecord | undefined} record */
+function developmentReserve(record){
+  if(!record)return 0;
+  return (record.growth?.extra || 0)+(record.forwardReserve || 0)+(record.campaignReserve || 0)+require('economy.growth').bridgeReserve(record);
+}
+
 /** @param {BotMemory} memory */
 function update(memory){
   const m=memory.claimMission;if(m?.phase!=='support')return;
@@ -15,7 +21,7 @@ function update(memory){
   const sites=room.find(FIND_MY_CONSTRUCTION_SITES).filter(s=>s.structureType===STRUCTURE_SPAWN);
   const participants=Object.values(Game.creeps).filter(c=>c.memory.missionId===m.id);
   const pioneers=participants.filter(c=>c.memory.role==='pioneer' && c.room.name===m.target);
-  const account=memory.colonies[m.home];const floor=mission.sponsorFloor(home, !spawns.length);
+  const account=memory.colonies[m.home];const floor=mission.sponsorFloor(home, !spawns.length)+developmentReserve(account);
   const safe=home?.controller?.my && !home.find(FIND_HOSTILE_CREEPS).length && intel.safe(memory.intel[m.target],home.controller.owner?.username||'') &&
     require('expansion.ranking').distances(memory,m.home,home.controller.owner?.username||'').has(m.target);
   stage.reason=!safe?'SUPPLY_ROUTE_BLOCKED':stage.sponsorEnergy<floor?'SPONSOR_RESERVE_LOW':!spawns.length?'BUILD_FIRST_SPAWN':'VERIFY_LOCAL_REPLACEMENT';
@@ -84,7 +90,7 @@ function request(colony,memory){
   if(!role)return null;
   const body=role==='pioneer'?[WORK,WORK,WORK,CARRY,CARRY,CARRY,MOVE,MOVE,MOVE]:Array.from({length:6},()=>[CARRY,MOVE]).flat();
   const extraWave=m.spawnTicks<body.length*CREEP_SPAWN_TIME;
-  const floor=mission.sponsorFloor(colony.room,false);
+  const floor=mission.sponsorFloor(colony.room,false)+developmentReserve(memory.colonies[m.home]);
   const load=Object.values(Game.creeps).filter(c=>c.memory.home===m.home).reduce((n,c)=>n+c.body.length*CREEP_SPAWN_TIME,0);
   if(extraWave && (m.remaining+600+floor>(colony.room.storage?.store.energy||0) ||
     load+body.length*CREEP_SPAWN_TIME>colony.spawns.length*CREEP_LIFE_TIME*require('core.config').maxSpawnUtilization)){
@@ -107,7 +113,7 @@ function run(c,memory){
     }
     if(c.room.name!==m.home){mission.travel(c,memory,m.home);return;}
     if(stage.reason==='SPONSOR_RESERVE_LOW')return;
-    const amount=Math.min(m.remaining,c.store.getFreeCapacity(RESOURCE_ENERGY),Math.max(0,home.storage.store.energy-mission.sponsorFloor(home)));
+    const amount=Math.min(m.remaining,c.store.getFreeCapacity(RESOURCE_ENERGY),Math.max(0,home.storage.store.energy-mission.sponsorFloor(home)-developmentReserve(memory.colonies[m.home])));
     if(amount<=0)return;
     const result=c.withdraw(home.storage,RESOURCE_ENERGY,amount);
     if(result===OK){m.remaining-=amount;memory.colonies[m.home].claimReserve=m.remaining;}

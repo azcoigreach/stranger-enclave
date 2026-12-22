@@ -2,18 +2,36 @@
 
 const movement = require('defense.movement');
 const runtime = require('core.runtime');
+const growth = require('economy.growth');
+
+/** Pick a usable endpoint before a young colony has storage. The room's workers consume buffer energy.
+ * @param {Room} room @param {Map<string,number>} reservations */
+function receiver(room,reservations) {
+  if (room.storage?.my && room.storage.isActive()) return room.storage;
+  const consumers=Object.values(Game.creeps).filter(c=>c.room.name===room.name && !c.spawning && c.memory.role==='bootstrap');
+  const targets=[...room.find(FIND_STRUCTURES).filter(s=>
+    (s.structureType===STRUCTURE_CONTAINER && consumers.some(c=>c.pos.inRangeTo(s,3))) ||
+    ((s.structureType===STRUCTURE_SPAWN || s.structureType===STRUCTURE_EXTENSION) && s.my && s.isActive?.()!==false)),...consumers];
+  return targets.filter(s=>'store' in s && s.store.getFreeCapacity(RESOURCE_ENERGY)>(reservations.get(s.id)||0))
+    .map(s=>/** @type {Creep|StructureSpawn|StructureExtension|StructureContainer} */(s))
+    .sort((a,b)=>(b.store.getFreeCapacity(RESOURCE_ENERGY)-(reservations.get(b.id)||0))-
+      (a.store.getFreeCapacity(RESOURCE_ENERGY)-(reservations.get(a.id)||0)) || a.id.localeCompare(b.id))[0];
+}
 
 /** Candidate storage-to-storage load when a terminal endpoint is missing.
  * @param {Room} home @param {Room} room @param {BotMemory} memory @param {Map<string,number>} reservations */
 function cargo(home,room,memory,reservations) {
-  const bank=home.storage, dest=room.storage, donor=memory.colonies[home.name], child=memory.colonies[room.name];
-  if (!bank?.my || !dest?.my || !bank.isActive() || !dest.isActive() ||
-      home.terminal?.isActive() && room.terminal?.isActive() || !donor?.budget || !child?.budget) return;
-  const space=dest.store.getFreeCapacity() - (reservations.get(dest.id) || 0);
-  const energy=bank.store.energy - donor.budget.reserveFloor - (reservations.get('pickup:'+bank.id) || 0);
+  const bank=home.storage, dest=receiver(room,reservations), donor=memory.colonies[home.name], child=memory.colonies[room.name];
+  if (!bank?.my || !dest || !bank.isActive() ||
+      home.terminal?.isActive() && room.terminal?.isActive() || !donor?.budget || !child) return;
+  if(!room.storage && child.groundHub && child.groundHub!==home.name)return;
+  const spare=room.storage ? growth.importTarget(donor) : growth.target(donor);
+  const space=dest.store.getFreeCapacity(RESOURCE_ENERGY) - (reservations.get(dest.id) || 0);
+  const energy=bank.store.energy - spare - (reservations.get('pickup:'+bank.id) || 0);
   if (space<=0 || energy<=0) return;
-  const shortfall=child.budget.reserveFloor - dest.store.energy - (room.terminal?.store.energy || 0);
-  if (shortfall>room.energyCapacityAvailable) return {resource:RESOURCE_ENERGY,amount:Math.min(space,energy,shortfall)};
+  const shortfall=room.storage ? growth.importTarget(child)-dest.store.energy-(room.terminal?.store.energy || 0) : child.growth?.importNeed || 0;
+  if (shortfall>=(room.storage ? Math.max(1,Math.min(1000,room.energyCapacityAvailable)) : 1)) return {resource:RESOURCE_ENERGY,amount:Math.min(space,energy,shortfall)};
+  if(!room.storage || !child.budget)return;
   for (const [key,goal] of Object.entries(child.industry?.demand || {})){
     const resource=/** @type {ResourceConstant} */ (key);
     if(resource===RESOURCE_ENERGY)continue;
@@ -35,7 +53,7 @@ function request(colony,memory,record) {
   const spawn=colony.spawns.find(s=>!s.spawning);
   const unit=[WORK,CARRY,MOVE], cost=600;
   if (!spawn || !bank?.my || !budget || home.energyAvailable<cost ||
-      bank.store.energy<budget.reserveFloor+cost || (budget.measuredSpawnLoad || 0)>=require('core.config').maxSpawnUtilization ||
+      bank.store.energy<growth.target(record)+cost || (budget.measuredSpawnLoad || 0)>=require('core.config').maxSpawnUtilization ||
       colony.hostiles.length || !runtime.optionalWorkAllowed() || Game.time%25!==0) return null;
   const username=colony.controller.owner?.username || '';
   for (const name of Object.values(Game.map.describeExits(home.name) || {}).sort()) {
@@ -44,7 +62,8 @@ function request(colony,memory,record) {
     if (previous && (Game.creeps[previous.worker] || Game.time<=previous.readyAt+1)) continue;
     const anchor=Object.values(Game.spawns).find(s=>s.room.name===name);
     const load=cargo(home,room,memory,new Map());
-    if(load && room.storage && movement.path(bank.pos,room.storage.pos,1,memory,username)){
+    const endpoint=load && receiver(room,new Map());
+    if(load && endpoint && movement.path(bank.pos,endpoint.pos,1,memory,username)){
       return {role:'reliefCarrier',targetRoom:name,body:Array.from({length:6},()=>[CARRY,MOVE]).flat(),
         priority:4,reason:'GROUND_SUPPLY'};
     }
@@ -102,7 +121,7 @@ function localCarrier(creep,memory){
 function haul(creep,memory,reservations){
   if(creep.spawning)return;
   const home=Game.rooms[creep.memory.home || ''],dest=Game.rooms[creep.memory.targetRoom || ''];
-  const bank=home?.storage, receiver=dest?.storage;
+  const bank=home?.storage, endpoint=dest && receiver(dest,reservations);
   if(!bank?.my){
     if(creep.room.controller?.my){
       const storage=creep.room.storage;
@@ -114,13 +133,14 @@ function haul(creep,memory,reservations){
     return;
   }
   const user=movement.username(creep,memory);
-  const safe=dest?.controller?.my && receiver?.my && movement.safe(dest.name,memory,user) &&
+  const safe=dest?.controller?.my && movement.safe(dest.name,memory,user) &&
     movement.safe(home.name,memory,user) && !creep.memory.reliefReturning;
   const resource=/** @type {ResourceConstant|undefined} */ (Object.keys(creep.store).find(k=>creep.store[/** @type {ResourceConstant} */(k)]>0));
   if(resource){
-    const to=safe && receiver.store.getFreeCapacity()>0 ? receiver : bank;
+    const to=safe && endpoint && (resource===RESOURCE_ENERGY || endpoint===dest.storage) &&
+      (endpoint.store.getFreeCapacity(resource)||0)>(reservations.get(endpoint.id)||0) ? endpoint : bank;
     creep.memory.task=to===bank?'RETURN_RELIEF_CARGO':'DELIVER_RELIEF_CARGO';
-    const amount=Math.min(creep.store[resource],to.store.getFreeCapacity()-(reservations.get(to.id)||0));
+    const amount=Math.min(creep.store[resource],(to.store.getFreeCapacity(resource)||0)-(reservations.get(to.id)||0));
     if(amount<=0)return;
     if(creep.room.name!==to.room.name || !creep.pos.inRangeTo(to,1)){
       creep.memory.lastMove=movement.move(creep,to.pos,1,memory);
@@ -150,4 +170,4 @@ function haul(creep,memory,reservations){
     reservations.set(key,(reservations.get(key)||0)+amount);
   }
 }
-module.exports={request,run,haul};
+module.exports={request,run,haul,receiver};

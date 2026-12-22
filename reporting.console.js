@@ -19,6 +19,15 @@ function status() {
     } : null,
     passage:memory.passage,lastPassage:memory.lastPassage,
     campaign:memory.campaign, lastPressure:memory.lastPressureCampaign?.pressure,
+    growth:Object.keys(memory.colonies).filter(n=>Game.rooms[n]?.controller?.my).reduce((sum,n)=>{
+      const g=memory.colonies[n].growth;
+      if(g){
+        sum.rooms++;sum.local+=g.local;sum.remoteNet+=g.remoteNet;sum.spending+=g.spending;
+        sum.importNeed+=g.importNeed;sum.exportable+=g.exportable;
+      }
+      return sum;
+    },{rooms:0,local:0,remoteNet:0,spending:0,importNeed:0,exportable:0}),
+    market:memory.market,
     claimMission:memory.claimMission, claimDecision:memory.claimDecision, defense:memory.defense, alerts: memory.alerts,
   };
 }

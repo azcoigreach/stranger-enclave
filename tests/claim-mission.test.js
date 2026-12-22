@@ -41,3 +41,25 @@ test('a surveyed room across an impassable entry cannot acquire a funding commit
  const w=world();w.h.context.PathFinder.search=()=>({incomplete:true,path:[],cost:0});
  w.update();assert.equal(w.m.claimMission,undefined);assert.equal(w.m.claimDecision.reason,'ROUTE_OR_SURVEY');
 });
+
+test('a claim cannot spend the operating bridge needed by its former mine sponsor',()=>{
+  const w=world(),{a,b,m}=w,r=m.colonies[a.room.name];
+  r.growth={balance:0,target:50000,local:10,remoteNet:5,spending:15,extra:0};
+  r.expansion={remotes:[{room:b.room.name,reason:'ACTIVE',travel:20,carry:5,reserve:false,deliverySample:{rate:6,tick:1}}]};
+  a.room.storage.store.energy=50000;w.update();
+  assert.equal(m.claimMission,undefined);assert.equal(m.claimDecision.reason,'REMOTE_INCOME_BRIDGE');
+  a.room.storage.store.energy=65000;w.h.Game.time+=25;w.update();
+  assert.ok(m.claimMission);assert.ok(r.incomeBridge.amount>0);
+  w.h.reset();w.api().release(w.h.Memory.enclave,'ROUTE_LOST');
+  assert.equal(w.h.Memory.enclave.colonies[a.room.name].incomeBridge,undefined);
+});
+
+test('income pledged to an interior room cannot also replace the mine displaced by a claim',()=>{
+  const w=world(),{a,b,m}=w,origin=m.colonies[a.room.name];
+  origin.growth={balance:6,extra:0};origin.exportDemand=6;
+  origin.expansion={remotes:[{room:b.room.name,reason:'ACTIVE',travel:20,carry:5,reserve:false,deliverySample:{rate:6}}]};
+  a.room.storage.store.energy=50000;
+  assert.equal(w.api().assess(m,a.room.name,b.room.name).reason,'REMOTE_INCOME_BRIDGE');
+  delete origin.exportDemand;
+  assert.equal(w.api().assess(m,a.room.name,b.room.name).reason,'FUNDED');
+});

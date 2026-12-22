@@ -62,6 +62,8 @@ creep('engineer', 'engineer', ['work', 'carry', 'move', 'move'] * 5, 40, 27)
 fixture = root / 'tests/fixtures' / sys.argv[2]
 variant = sys.argv[4] if len(sys.argv) > 4 else ''
 scenario = runpy.run_path(str(fixture), init_globals=dict(obj=obj, creep=creep, objs=objs, home=home, remote=remote, foe=foe, dest=dest, variant=variant, json=json))
+if 'configure_database' in scenario:
+    scenario['configure_database'](d, cs)
 room_terrain = scenario.get('room_terrain', {})
 active = list(room_terrain) or [home, remote]
 env['activeRooms'] = active

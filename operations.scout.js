@@ -38,12 +38,15 @@ function run(creep,memory) {
     }
     return;
   }
+  if(memory.defense?.rooms[creep.room.name]?.reason==='VERIFYING_CLEARANCE'){
+    creep.memory.task='VERIFY_MINE_CLEARANCE';return;
+  }
   const blocked=creep.memory.scoutBlocked || (creep.memory.scoutBlocked={});
   for (const name of Object.keys(blocked)) if (blocked[name] <= Game.time) delete blocked[name];
   let target=creep.memory.targetRoom;
   const fresh=(/** @type {string} */ name)=>memory.intel[name] && Game.time-memory.intel[name].lastSeen<=250;
   if (target && (target===creep.room.name || fresh(target))) target=undefined;
-  if (target && Game.time-(creep.memory.scoutSince || 0) > 300) {blocked[target]=Game.time+500;target=undefined;}
+  if (target && creep.memory.scoutSince!==undefined && Game.time-creep.memory.scoutSince > 300) {blocked[target]=Game.time+500;target=undefined;}
   if (target && !movement.route(creep.room.name,target,memory,home,true,blockedExits)) target=undefined;
   if (!target) {
     if (!require('core.runtime').optionalWorkAllowed()) {creep.memory.task='SCOUT_DEFERRED_CPU';return;}
