@@ -24,9 +24,11 @@ module.exports.loop=function(){
     op.grossIncome=1;
     stat.repriced={tick:Game.time,sourceId:op.sourceId,remaining:rec.investment.remaining};
   }
-  if(stat.repriced && !stat.reconciled && Game.time>stat.repriced.tick &&
-      rec.investment?.sourceId!==stat.repriced.sourceId){
-    stat.reconciled={tick:Game.time,spent:stat.spent || 0};
+  if(stat.repriced && !stat.reconciled && Game.time>stat.repriced.tick){
+    // The engine exposes the accepted body on the next tick, independently of bot spending.
+    const crew=Object.values(Game.creeps).filter(c=>c.spawning && c.memory.sourceId===stat.repriced.sourceId);
+    if(crew.length)stat.nativeCrew=crew.map(c=>c.name);
+    if(rec.investment?.sourceId!==stat.repriced.sourceId)stat.reconciled={tick:Game.time,spent:stat.spent || 0};
   }
   if(op?.startupPaid && !stat.commissioned)stat.commissioned={tick:Game.time,spent:op.spawnEnergy};
   if(op?.spawnEnergy && !Memory.firstSpend)Memory.firstSpend=Game.time;

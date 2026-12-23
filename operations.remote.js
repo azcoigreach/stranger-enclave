@@ -222,9 +222,9 @@ function request(colony,memory,record) {
   if (!observation || observation.kind !== 'controller' || !intel.safe(observation,colony.controller.owner?.username || '')) continue;
   // A miner on site has not earned income yet. Authorize the missing startup crew
   // from current evidence, even before reconciliation or legacy pledge recovery.
-  if(storage && record.budget && !op.delivered){
+  if(record.budget && !op.delivered){
     const pledge=record.investment;
-    if(!storage.my || pledge?.sourceId===op.sourceId &&
+    if(!storage?.my || pledge?.sourceId===op.sourceId &&
         Game.time-Math.min(pledge.checked,pledge.advanced)>CREEP_LIFE_TIME)continue;
     const source=observation.sources?.find(s=>s.id===op.sourceId);
     if(colony.controller.level<3 || !source?.slots.length || !territory.contains(op.room,memory.block) ||
