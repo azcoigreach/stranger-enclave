@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.119]
+
 - Colonies protect the next profitable remote crew, report its funding gap and payback, and forecast reserve recovery from settled operating surplus (#108, #111).
+
+[PR #119](https://github.com/azcoigreach/stranger-enclave/pull/119)
 
 ## [0.2.118]
 
