@@ -218,3 +218,139 @@ test('a late delivery crossing the economic cutoff does not replace a measured y
   assert.ok(Math.abs(before.desiredRemoteSources-after.desiredRemoteSources)<=1);
   assert.equal(before.recommendedAction,after.recommendedAction);
 });
+
+test('an admitted mine with a failed path is interrupted, while an inaccessible prospect stays enclosed', () => {
+  const {record,info,policy}=fixture();
+  const candidate=record.expansion.ranking[0];
+  candidate.travel=null; candidate.reason='NO_ECONOMIC_ROUTE';
+  assert.equal(policy().territoryStatus,'enclosed');
+  assert.equal(policy().currentRemoteSources,0);
+  const op={sourceId:candidate.sourceId,room:candidate.room,travel:40,carry:18,
+    checked:1200,delivered:8000,spawnEnergy:500,reserve:true,deliverySample:{rate:8,tick:1200}};
+  record.expansion.remotes=[op];
+  for(const [routeValid,reason] of [[false,'ACTIVE'],[undefined,'NO_ECONOMIC_ROUTE'],[false,'NO_ECONOMIC_ROUTE']]){
+    Object.assign(op,{routeValid,reason});
+    const p=policy();
+    assert.equal(p.territoryStatus,'interrupted');
+    assert.equal(p.currentRemoteSources,1);
+    assert.equal(p.projectedRemoteIncome,0);
+    assert.equal(p.recommendedAction,'RESTORE_ROUTE');
+    assert.equal(p.roles.includes('interior'),false);
+    assert.ok(p.desiredRemoteSources>0);
+  }
+  info.sources[0].slots=[];
+  assert.equal(policy().territoryStatus,'interrupted');
+  op.retiring=true;
+  assert.equal(policy().territoryStatus,'enclosed');
+});
+
+function supplyFixture() {
+  const f=fixture(), {h,m,room,record,home}=f;
+  const donor=h.addRoom('W5N4',{level:6});
+  const name=donor.room.name;
+  h.Game.map.describeExits=n=>n===home ? {5:name} : {1:home};
+  for(const r of [room,donor.room]) {
+    m.intel[r.name]={kind:'owned',owner:'test',lastSeen:h.Game.time};
+    r.storage={...f.storage(r===room ? 98000 : 150000),id:'bank-'+r.name,pos:r.getPositionAt(25,24)};
+  }
+  m.colonies[name]={lastSeen:1200,budget:{reserveFloor:100000},industry:{demand:{},stock:{energy:150000},transit:{}}};
+  record.industry={demand:{},stock:{energy:98000},transit:{}};
+  record.supplyHome=name;
+  // Respect the same occupant matrix the real ground path builds. A surrounded
+  // endpoint is unreachable even though the rooms share an exit.
+  const openPath=()=>{h.context.PathFinder.search=(origin,goal,opts)=>{
+    const mat=opts.roomCallback(goal.pos.roomName);
+    const {x,y}=goal.pos;
+    let open=false;
+    for(let dx=-1;dx<=1;dx++) for(let dy=-1;dy<=1;dy++)
+      if((dx||dy) && mat.get(x+dx,y+dy)!==255) open=true;
+    return {incomplete:!open,path:open ? [goal.pos] : []};
+  };};
+  openPath();
+  return {...f,donor,name,openPath};
+}
+
+test('a storage colony can use adjacent supplyHome before a carrier exists and after a runtime reset', () => {
+  const {h,room,policy,name,openPath}=supplyFixture();
+  const before=JSON.stringify(h.Memory);
+  for(let i=0;i<2;i++){
+    const p=policy();
+    assert.equal(p.recommendedAction,'REQUEST_IMPORT');
+    assert.equal(p.importSupplier,name);
+    assert.equal(p.importAmount,2000);
+    assert.equal(JSON.stringify(h.Memory),before);
+    assert.equal(room.siteCalls.length,0);
+    assert.equal(Object.values(h.Game.spawns).flatMap(s=>s.calls).length,0);
+    h.reset();openPath();
+  }
+});
+
+test('dual active terminal endpoints cannot fall back to ground when disconnected', () => {
+  const {h,room,record,donor,name,storage,policy}=supplyFixture();
+  record.groundHub=name;
+  room.terminal=storage(0); donor.room.terminal=storage(5000);
+  h.Game.map.hasTerminalConnection=()=>false;
+  assert.equal(policy().importSupplier,null);
+  assert.equal(policy().recommendedAction,'SEEK_SUPPLIER');
+  h.Game.map.hasTerminalConnection=()=>true;
+  assert.equal(policy().recommendedAction,'REQUEST_IMPORT');
+  assert.equal(policy().importAmount,1000);
+});
+
+test('ground capacity excludes full stores, blocked approaches and same-tick reservations', () => {
+  const {h,m,record,room,policy,name}=supplyFixture();
+  record.groundHub=name;
+  const bank=room.storage;
+  bank.store=store(98000,98000);
+  assert.equal(policy().importSupplier,null);
+  bank.store=store(98000,98100);
+  for(let dx=-1;dx<=1;dx++) for(let dy=-1;dy<=1;dy++) if(dx||dy) {
+    const c=h.addWorker(room,'occupant'+dx+','+dy);
+    c.pos=room.getPositionAt(bank.pos.x+dx,bank.pos.y+dy);
+  }
+  assert.equal(policy().importSupplier,null);
+  delete h.Game.creeps['occupant1,1'];
+  assert.equal(policy().importAmount,100);
+  // The end-of-tick observer receives the actual delivery map. Reservations
+  // are readable for this tick only, including when storage is the endpoint.
+  m.observation.current.version=h.load('version');
+  const map=new Map([[bank.id,100]]);
+  h.load('reporting.observation').record([],m,false,{},map);
+  assert.equal(policy().importSupplier,null);
+  assert.equal(map.get(bank.id),100);
+  h.Game.time++;
+  assert.equal(policy().importAmount,100);
+});
+
+test('ground demand of 999 remains potential and reaching 1000 makes the assigned load actionable', () => {
+  const {room,record,policy,name}=supplyFixture();
+  record.groundHub=name;
+  room.storage.store.energy=99001;
+  const p=policy();
+  assert.ok(p.incomeShortfall>0);
+  assert.equal(p.importSupplier,name);
+  assert.equal(p.recommendedAction,'WAIT_FOR_IMPORT');
+  assert.equal(p.limitingConstraint,'DELIVERY_THRESHOLD');
+  assert.equal(p.importAmount,0);
+  room.storage.store.energy--;
+  assert.equal(policy().recommendedAction,'REQUEST_IMPORT');
+  assert.equal(policy().importAmount,1000);
+});
+
+test('pre-storage ground hubs and live relief assignments retain valid routes, and threatened donors cannot supply', () => {
+  const {h,home,room,record,donor,policy,name}=supplyFixture();
+  delete record.supplyHome;
+  const helper=h.addWorker(donor.room,'assigned');
+  Object.assign(helper.memory,{role:'reliefCarrier',home:name,targetRoom:home});
+  record.relief={worker:helper.name,sponsor:name,readyAt:1100};
+  assert.equal(policy().importSupplier,name);
+  delete h.Game.creeps[helper.name];
+  assert.equal(policy().importSupplier,null);
+  delete room.storage;
+  record.groundHub=name; record.growth={importNeed:80};
+  const endpoint=Object.values(h.Game.spawns).find(s=>s.room.name===home);
+  endpoint.store.energy=220;
+  assert.equal(policy().importAmount,80);
+  donor.objects[h.constants.FIND_HOSTILE_CREEPS]=[{getActiveBodyparts:()=>0}];
+  assert.equal(policy().importSupplier,null);
+});
