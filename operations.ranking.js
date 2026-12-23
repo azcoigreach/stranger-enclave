@@ -62,6 +62,9 @@ function survey(colony, memory, ops) {
       /** @type {RemoteCandidate} */
       const result = {room,sourceId:source.id,travel:null,reason:'NO_MINING_SPACE'};
       ranking.push(result);
+      const retry=memory.colonies[home]?.expansion?.investmentRetry;
+      if(retry?.sourceId===source.id && retry.after>Game.time){result.reason='STARTUP_STALLED';continue;}
+      if(memory.claimMission?.target===room){result.reason='CLAIM_COMMITTED';continue;}
       if (!source.slots.length) continue;
       const routeKey = source.id + JSON.stringify(source.slots);
       let travel = cache.distances.get(routeKey);
@@ -84,8 +87,14 @@ function survey(colony, memory, ops) {
       result.costs = economics.costBreakdown(op);
       result.grossIncome = grossIncome;
       result.netIncome = op.netIncome = economics.remoteNet(op);
+      let constraint;
+      if(colony.room.storage && memory.colonies[home]?.budget){
+        const quote=require('economy.investment').quote(colony.room,memory.colonies[home],memory,op,shared);
+        constraint=quote.constraint;result.netIncome=op.netIncome=quote.net;result.startupCost=quote.cost;result.payback=quote.net>0 ? quote.payback : null;
+      }
       result.spawnLoad = existingLoad + economics.remoteSpawnLoad(op);
-      if (result.netIncome<config.minimumRemoteNet) result.reason='UNPROFITABLE_REMOTE';
+      if(constraint)result.reason=constraint;
+      else if (result.netIncome<config.minimumRemoteNet) result.reason='UNPROFITABLE_REMOTE';
       else if (result.spawnLoad>colony.spawns.length*config.maxSpawnUtilization) result.reason='SPAWN_CAPACITY';
       else {
         result.reason='ELIGIBLE';
@@ -96,7 +105,8 @@ function survey(colony, memory, ops) {
   pending.delete(key);
   ranking.sort((a,b)=>Number(b.reason==='ELIGIBLE')-Number(a.reason==='ELIGIBLE') ||
     (b.netIncome ?? -Infinity)-(a.netIncome ?? -Infinity) || a.room.localeCompare(b.room) || a.sourceId.localeCompare(b.sourceId));
-  const best = ranking[0];
+  const held=memory.colonies[home]?.investment?.sourceId;
+  const best = ranking.find(r=>r.sourceId===held && r.reason==='ELIGIBLE') || ranking[0];
   return {ranking,resurvey,best,operation:best && proposals.get(best.sourceId)};
 }
 /** @param {string} storage */ function invalidate(storage){pending.delete(storage);}

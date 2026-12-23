@@ -28,11 +28,14 @@ module.exports = Object.freeze({
   marketMinimumBatch: 250,
   marketBatch: 5000,
   minimumRemoteNet: 2,
+  minePaybackLifetimes: 2,
   maxRemoteTravel: 200,
   maxSpawnUtilization: 0.8,
   reserveFloor: 10000,
   reserveTarget: 50000,
   reserveRecoveryTicks: 5000,
+  reserveRecoveryMaxTicks: 30000,
+  reserveRecoveryShare: 1, // Maximum share of settled surplus committed to reserve recovery.
   fortificationHorizon: 3000,
   maxEngineerWork: 10,
   // Advisory growth hypotheses. Index by RCL (index zero is unused).

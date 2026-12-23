@@ -20,6 +20,10 @@ function run(creep,colony,block,reservations) {
   const towerCover=critical && require('defense.basic').repairTarget(colony)===critical && !colony.hostiles.length && colony.structures.some(s=>s.structureType===STRUCTURE_TOWER &&
     s.my && s.store.getUsedCapacity(RESOURCE_ENERGY)>=500);
   const urgent=towerCover && recovery.some(s=>s!==critical) ? undefined : critical;
+  const site=colony.sites.slice().sort((a,b)=>{
+    const priority=(/** @type {BuildableStructureConstant} */ t)=>t===STRUCTURE_RAMPART ? 0 : t===STRUCTURE_WALL ? 2 : 1;
+    return priority(a.structureType)-priority(b.structureType)||a.id.localeCompare(b.id);
+  }).find(()=>true);
   const energy=creep.store.getUsedCapacity(RESOURCE_ENERGY);
   if (!energy) {
     const guard=record.perimeterMigration?.guard;
@@ -29,7 +33,10 @@ function run(creep,colony,block,reservations) {
     if(!urgent && guard?.creep!==creep.name && workAhead>=budget.engineerWork){creep.memory.task='ENGINEER_FUNDING_PAUSE';return;}
 
     const reserved=reservations.get(`pickup:${storage.id}`)||0;
-    const floor=urgent ? 0 : recovery.length ? policy.operatingReserve(colony,record) : budget.reserveFloor;
+    const funding=require('economy.funding');
+    const project=site && funding.industryTypes.some(type=>type===site.structureType) && guard?.creep!==creep.name;
+    const floor=urgent ? 0 : recovery.length ? policy.operatingReserve(colony,record) :
+      funding.protectedCash(record,project ? 'construction' : undefined,stored);
     const available=stored-reserved-floor;
     const amount=Math.min(available,creep.store.getFreeCapacity(RESOURCE_ENERGY));
     if (amount<=0) {creep.memory.task='ENGINEER_RESERVE_PAUSE';return;}
@@ -51,10 +58,6 @@ function run(creep,colony,block,reservations) {
   const tier=policy.tier(colony,record,barriers);
   const repairable=barriers.filter(s=>s.hits<Math.min(tier,goal(s),s.hitsMax));
   const saved=repairable.find(s=>s.id===creep.memory.workTarget);
-  const site=colony.sites.slice().sort((a,b)=>{
-    const priority=(/** @type {BuildableStructureConstant} */ t)=>t===STRUCTURE_RAMPART ? 0 : t===STRUCTURE_WALL ? 2 : 1;
-    return priority(a.structureType)-priority(b.structureType)||a.id.localeCompare(b.id);
-  }).find(()=>true);
   const recovering=recovery.filter(s=>!towerCover || s!==critical);
   const stage=policy.tier(colony,record,recovering);
   const candidates=recovering.filter(s=>s.hits<stage);

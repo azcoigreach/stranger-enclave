@@ -26,7 +26,11 @@ function assess(memory,home,target){
   const existing=record && record.incomeBridge;
   const prior=existing && existing.mission!==m?.id ? growth.bridgeReserve(record) : 0;
   const operatingGap=Math.ceil(Math.max(0,record ? -growth.uncommittedIncome(record) : 0)*CREEP_LIFE_TIME);
-  const required=floor+(record?.growth?.extra || 0)+(record?.forwardReserve || 0)+prior+operatingGap;
+  const funding=require('economy.funding');
+  const continuing=m?.home===home && m.target===target;
+  const capital=continuing ? 0 : (record?.investment?.remaining || 0)+(record?.replacementReserve || 0);
+  const allocated=record ? Math.max(record.growth?.extra || 0,funding.project(record))+capital : 0;
+  const required=floor+allocated+(record?.forwardReserve || 0)+prior+operatingGap;
   let shortfall=Math.max(0,required+(record?.campaignReserve||0)+remaining-(storage?.store.getUsedCapacity(RESOURCE_ENERGY)||0));
   const result=(/** @type {string} */ reason)=>({reason,shortfall,bridges});
   if(!room?.controller?.my || !storage?.my || !storage.isActive())return result('NEED_STORAGE');
@@ -67,7 +71,8 @@ function assess(memory,home,target){
     if(!amount)continue;
     if(origin.incomeBridge && origin.incomeBridge.mission!==m?.id)return result('REMOTE_INCOME_BRIDGE');
     const protection=name===home ? required+(record.campaignReserve || 0)+remaining :
-      (origin.budget?.reserveFloor || 0)+origin.growth.extra+(origin.forwardReserve || 0);
+      funding.floor(origin)+Math.max(origin.growth.extra,funding.project(origin))+(origin.forwardReserve || 0)+
+      (continuing ? 0 : (origin.investment?.remaining || 0)+(origin.replacementReserve || 0));
     shortfall=Math.max(0,protection+amount-(bank?.store.energy || 0));
     if(shortfall)return result('REMOTE_INCOME_BRIDGE');
     bridges[name]=amount;

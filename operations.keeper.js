@@ -62,7 +62,7 @@ function update(memory){
     const candidates=[];
     for(const home of Object.keys(memory.colonies).sort()){
       const store=Game.rooms[home]?.storage,budget=memory.colonies[home].budget;
-      if(!store||!budget||budget.stored-budget.reserveFloor<10000||Game.rooms[home].energyCapacityAvailable<3800)continue;
+      if(!store||!budget||budget.stored-require('economy.funding').protectedCash(memory.colonies[home])<10000||Game.rooms[home].energyCapacityAvailable<3800)continue;
       for(const room of Object.keys(memory.intel).sort()){
         const info=memory.intel[room];
         if(!territory.contains(room,memory.block)||!['keeper','center'].includes(info.outpost?.kind||''))continue;
@@ -120,7 +120,7 @@ function update(memory){
 /** @param {ColonySnapshot} colony @param {BotMemory} memory @returns {SpawnRequest|null} */
 function request(colony,memory){
   const op=memory.keeper,b=memory.colonies[colony.room.name]?.budget;
-  if(!op||op.home!==colony.room.name||!b||b.stored-b.reserveFloor<5000||colony.hostiles.length||
+  if(!op||op.home!==colony.room.name||!b||b.stored-require('economy.funding').protectedCash(memory.colonies[colony.room.name])<5000||colony.hostiles.length||
     ['ROUTE_THREAT','BLOCKED_ROUTE','DEPLETED'].includes(op.reason)||memory.intel[op.room]?.outpost?.kind==='stronghold')return null;
   for(const role of ['keeperGuard','keeperMiner','keeperHauler']){
     const parts=body(role),lead=parts.length*CREEP_SPAWN_TIME+op.travel+25;

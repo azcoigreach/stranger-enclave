@@ -119,3 +119,11 @@ test('exhausted frontier suppliers leave the shortage available to the market an
  assert.equal(m.colonies[other.room.name].exportDemand,0);
  assert.equal(assess(other).reason,'FUNDED');
 });
+
+test('saving for an unfunded mine cannot revoke an already funded claim',()=>{
+  const w=world(),bank=w.a.room.storage,rec=w.m.colonies[w.a.room.name];
+  bank.store.energy=50000;w.update();const id=w.m.claimMission.id;
+  rec.investment={remaining:2650,available:0};
+  w.update();assert.equal(w.m.claimMission?.id,id);
+  bank.store.energy--;w.update();assert.equal(w.m.claimMission,undefined);
+});

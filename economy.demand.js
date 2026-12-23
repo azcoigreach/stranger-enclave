@@ -20,7 +20,8 @@ function savingForIndustry(colony) {
 // A working storage starts reserve recovery as soon as the room budget is sampled.
 /** @param {ColonySnapshot} colony */
 function recovering(colony) {
-  const floor = Memory.enclave?.colonies[colony.room.name]?.budget?.reserveFloor;
+  const record=Memory.enclave?.colonies[colony.room.name];
+  const floor=record?.budget ? require('economy.funding').protectedCash(record) : undefined;
   const storage = colony.room.storage;
   return floor !== undefined && storage?.my && (storage.store.getUsedCapacity(RESOURCE_ENERGY) < floor || savingForIndustry(colony));
 }

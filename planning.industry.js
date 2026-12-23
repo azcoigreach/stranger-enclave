@@ -2,12 +2,12 @@
 const mature = require('planning.mature');
 const layout = require('planning.layout');
 
-/** @param {ColonySnapshot} colony @param {ColonyRecord} record @param {()=>boolean} allowed */
-function build(colony, record, allowed) {
+/** @param {ColonySnapshot} colony @param {ColonyRecord} record @param {()=>boolean} allowed @param {ColonyRecord["industryProject"]} [priorProject] */
+function build(colony, record, allowed,priorProject=record.industryProject) {
   const plan = record.mature;
   if (colony.controller.level < 6 || record.perimeterProposal || record.perimeter?.version !== 2 ||
       plan?.status !== 'RESERVED' || plan.policyKey !== mature.policyKey()) return false;
-  const order = [STRUCTURE_EXTRACTOR, STRUCTURE_TERMINAL, STRUCTURE_LAB, STRUCTURE_FACTORY, STRUCTURE_OBSERVER, STRUCTURE_POWER_SPAWN];
+  const order = require('economy.funding').industryTypes;
   const existing = [...colony.structures, ...colony.sites];
   const input = (/** @type {BuildingPosition} */ p) => plan.labInputs?.findIndex(i => i.x === p.x && i.y === p.y) ?? -1;
   let blocked;
@@ -28,15 +28,17 @@ function build(colony, record, allowed) {
       continue;
     }
     const backlog = colony.sites.reduce((sum,s) => sum + s.progressTotal - s.progress, 0);
-    if (require('industry.stock').spendable(record,colony.room) < backlog + CONSTRUCTION_COST[type]) {
-      if (record.budget) record.industryProject = {type,requiredStorage:record.budget.reserveFloor + backlog + CONSTRUCTION_COST[type]};
+    const ledger=priorProject?.type===type ? {...record,industryProject:priorProject} : record;
+    const required=backlog+CONSTRUCTION_COST[type];
+    if (require('industry.stock').spendable(ledger,colony.room,undefined,'industry') < required) {
+      if (record.budget) record.industryProject = {type,cost:required,requiredStorage:record.budget.reserveFloor+required};
       record.planning = 'INDUSTRY_WAIT_RESERVE_' + type;
       return true;
     }
     if (!allowed()) { record.planning = 'DEFERRED_CPU'; return true; }
     if (!mature.safePosition(slot, record.perimeter)) { record.planning = 'INDUSTRY_INVALID_RESERVATION_' + type; return true; }
     const result = colony.room.createConstructionSite(slot.x, slot.y, type);
-    if (result === OK) layout.rememberSite(record, slot);
+    if (result === OK) {layout.rememberSite(record, slot);delete record.industryProject;}
     record.planning = result === OK ? 'PLACED_RESERVED_' + type : 'INDUSTRY_SITE_FAILED_' + type + '_' + result;
     return true;
   }

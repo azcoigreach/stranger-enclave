@@ -25,7 +25,7 @@ test('defense budget accounts for rampart decay and grows remote demand with for
  assert.equal(work.desiredEngineerWork,15);assert.ok(work.engineerWork>0 && work.engineerWork<=15);assert.ok(work.remoteTarget>idle.remoteTarget);
  assert.ok(work.remoteTarget<=4);assert.equal(work.reserveFloor,50000);
  bank.store.energy=17000;budget.update(colony(),record);assert.equal(record.budget.engineerWork,1);
- assert.equal(record.budget.reason,'RESERVE_RECOVERY');assert.ok(record.budget.reserveRecovery>0);
+ assert.equal(record.budget.reason,'RESERVE_RECOVERY');assert.ok(record.budget.recovery.desired>0);assert.equal(record.budget.reserveRecovery,0);assert.equal(record.budget.recovery.reason,'OBSERVING_SURPLUS');
  for(const s of colony().structures)if(s.structureType==='rampart')s.hits=100000;
  budget.update(colony(),record);assert.equal(record.budget.engineerWork,0);
 });

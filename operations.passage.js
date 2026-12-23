@@ -124,7 +124,7 @@ function plan(m,g,origin,strength,committedWalls){
 function floor(m,g){
   const record=m.colonies[g.home];
   return g.kind==='access' ? 2*(Game.rooms[g.home]?.energyCapacityAvailable||0)+(record?.claimReserve||0)+(record?.campaignReserve||0)
-    : record?.budget?.reserveFloor||0;
+    : record ? require('economy.funding').protectedCash(record) : 0;
 }
 /** @param {BotMemory} m @param {PassageGoal} goal */
 function propose(m,goal){

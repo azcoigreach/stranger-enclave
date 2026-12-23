@@ -1,5 +1,6 @@
 'use strict';
 const config=require('core.config');
+const funding=require('economy.funding');
 const policy=require('defense.policy');
 /** @param {Pick<RemoteOperation,"travel"|"carry"|"reserve"|"reservationShare">} op */
 function costBreakdown(op){
@@ -34,7 +35,8 @@ function update(colony,record){
   const storage=colony.room.storage,level=colony.controller.level;
   if(!storage || !storage.my || level<config.defenseMinimumLevel)return;
   const stored=storage.store.getUsedCapacity(RESOURCE_ENERGY),old=record.budget;
-  const reserveFloor=Math.max(config.reserveFloor,colony.room.energyCapacityAvailable*10,config.defenseReserveFloor[level]||0)+(record.claimReserve||0)+(record.campaignReserve||0);
+  const baseFloor=Math.max(config.reserveFloor,colony.room.energyCapacityAvailable*10,config.defenseReserveFloor[level]||0);
+  const reserveFloor=baseFloor+(record.claimReserve||0)+(record.campaignReserve||0);
   const fortificationHits=policy.target(level,record);
   const barriers=colony.structures.filter(s=>(s.structureType===STRUCTURE_WALL || s.structureType===STRUCTURE_RAMPART && s.my) && policy.goal(colony,record,s)>0);
   const planned=policy.plan(record)?.tiles || [];
@@ -44,12 +46,22 @@ function update(colony,record){
     missing.reduce((sum,p)=>sum+missingGoal(p)*REPAIR_COST,0);
   const constructionEnergy=colony.sites.reduce((sum,s)=>sum+Math.max(0,s.progressTotal-s.progress),0)+
     missing.filter(p=>!colony.sites.some(s=>s.structureType===p.type && s.pos.x===p.x && s.pos.y===p.y)).length;
+  const industryBacklog=colony.sites.reduce((sum,s)=>sum+
+    (funding.industryTypes.some(type=>type===s.structureType) ? Math.max(0,s.progressTotal-s.progress) : 0),0);
   const gatePositions=new Set([...colony.structures.filter(s=>s.structureType===STRUCTURE_RAMPART && s.my).map(s=>`${s.pos.x},${s.pos.y}`),
     ...planned.filter(p=>p.type===STRUCTURE_RAMPART).map(p=>`${p.x},${p.y}`)]);
   const rampartUpkeep=gatePositions.size*RAMPART_DECAY_AMOUNT/RAMPART_DECAY_TIME*REPAIR_COST;
   // Long-term wall HP is not a demand to fill storage with the entire repair bill.
   const reserveTarget=Math.max(config.defenseReserveTarget[level]||config.reserveTarget,2*reserveFloor)+Math.min(50000,constructionEnergy);
-  const reserveRecovery=Math.max(0,(reserveTarget-stored)/config.reserveRecoveryTicks);
+  if(!record.recoverySample || Game.time-record.recoverySample.tick>=100){
+    const rates=funding.observe(Memory.enclave?.observation,colony.room.name,record.recoverySample);
+    record.recoverySample={tick:Game.time,rates};
+  }
+  const project=Math.max(industryBacklog,funding.project(record));
+  const obligations=(record.investment?.remaining || 0)+(record.replacementReserve || 0)+funding.bridge(record)+
+    Math.max(0,project-Math.min(50000,constructionEnergy))+(record.forwardReserve || 0);
+  const recoveryForecast=funding.forecast(record.recoverySample.rates,stored,reserveTarget,obligations,record.exportDemand || 0);
+  const reserveRecovery=recoveryForecast.planned;
   const reserveDraw=Math.max(0,(stored-reserveTarget)/config.reserveRecoveryTicks);
   const emergency=barriers.some(s=>s.structureType===STRUCTURE_RAMPART && s.hits<Math.min(config.defenseEmergencyHits,policy.goal(colony,record,s)));
   const needed=Math.ceil((fortificationEnergy+constructionEnergy/BUILD_POWER)/config.fortificationHorizon+rampartUpkeep);
@@ -95,18 +107,25 @@ function update(colony,record){
   const recovery=stored<=reserveFloor && stored>policy.operatingReserve(colony,record) &&
     policy.recoveryTargets(colony,record,barriers).length>0;
   const saving=record.industryProject && !colony.sites.length && !colony.hostiles.length;
-  const fundedWork=stored>reserveFloor ? Math.min(desiredEngineerWork,Math.max(emergency?1:0,affordable)) : (emergency || recovery) ? 1 : 0;
+  const fundedWork=stored>reserveFloor+(record.investment?.remaining || 0)+(record.replacementReserve || 0) ? Math.min(desiredEngineerWork,Math.max(emergency?1:0,affordable)) : (emergency || recovery) ? 1 : 0;
   // Keep one engineer available for the adopted perimeter while banking discretionary energy.
   const engineerWork=saving && !emergency ? Math.min(1,fundedWork) : fundedWork;
   const spending=engineerWork*(consumption+engineerReplacement)+rampartUpkeep;
   const count=ops.filter(op=>!op.retiring).length;
   const weakest=Math.max(0,Math.min(...productive.map(op=>op.netIncome||0)));
-  const pressure=balance>=2 ? 'grow' : count && -balance>=weakest+1 && stockDeltaPerTick>=0 && stored>=reserveTarget ? 'retire' : 'hold';
+  // Admit at most one recovery prospect while a measured surplus cannot rebuild the target on schedule.
+  // A mature room can survey its first mine during ledger warm-up. A complete
+  // local economy window and the ordinary demand hysteresis are still required.
+  const pilot=!count && observed && record.growth && record.growth.balance<(reserveTarget-stored)/config.reserveRecoveryMaxTicks;
+  const slow=recoveryForecast.surplus===null ? pilot : recoveryForecast.eta===null || recoveryForecast.eta>config.reserveRecoveryMaxTicks;
+  const needsMine=stored<reserveTarget && slow &&
+    ops.every(op=>op.retiring || op.reason==='ACTIVE' && op.lastProductive && op.spawnEnergy>0 && op.delivered>=op.spawnEnergy);
+  const pressure=balance>=2 || needsMine ? 'grow' : count && -balance>=weakest+1 && stockDeltaPerTick>=0 && stored>=reserveTarget ? 'retire' : 'hold';
   const pressureSince=old?.pressure===pressure ? old.pressureSince ?? Game.time : Game.time;
   // Target reports long-term demand. Admissions separately require sustained evidence.
-  const remoteTarget=pressure==='grow' ? Math.min(config.maxRemoteRooms,count+Math.ceil(remoteShortfall/Math.max(2,remoteNetIncome))) :
+  const remoteTarget=pressure==='grow' ? Math.min(config.maxRemoteRooms,count+Math.max(needsMine ? 1 : 0,Math.ceil(remoteShortfall/Math.max(2,remoteNetIncome)))) :
     pressure==='retire' ? Math.max(0,count-1) : count;
-  record.budget={pressure,pressureSince,measuredSpawnLoad,expansionProvision,stored,reserveFloor,reserveTarget,constructionEnergy,fortificationEnergy,rampartUpkeep,spending,engineerWork,
+  record.budget={baseFloor,industryBacklog,recovery:recoveryForecast,pressure,pressureSince,measuredSpawnLoad,expansionProvision,stored,reserveFloor,reserveTarget,constructionEnergy,fortificationEnergy,rampartUpkeep,spending,engineerWork,
     desiredEngineerWork,desiredSpending,activeRemoteIncome,remoteDemand,remoteShortfall,reserveDraw,
     remoteTarget,remoteNetIncome,localNetIncome,reserveRecovery,stockDeltaPerTick,sampleTick,sampleStore,fortificationHits,
     fortificationStage:policy.tier(colony,record,barriers),

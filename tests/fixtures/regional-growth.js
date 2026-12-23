@@ -25,6 +25,12 @@ module.exports.loop=function(){
     const meter=Memory.fixtureMeter ||= {ticks:0,cpu:0,peak:0,busy:0,capacity:0};
     const spawns=Object.values(Game.spawns),cpu=Game.cpu.getUsed();
     meter.ticks++;meter.cpu+=cpu;meter.peak=Math.max(meter.peak,cpu);
+    // Record source extraction independently of the bot's settled home deliveries.
+    for(const remote of Object.values(Game.rooms).filter(r=>!r.controller?.my)){
+      const sources=new Set(remote.find(FIND_SOURCES).map(s=>s.id));
+      for(const event of remote.getEventLog())if(event.event===EVENT_HARVEST && sources.has(event.data.targetId))
+        meter.remoteHarvest=(meter.remoteHarvest || 0)+event.data.amount;
+    }
     meter.capacity+=spawns.length;meter.busy+=spawns.filter(s=>s.spawning).length;
   }
   const sponsor = mem.colonies[home];
@@ -57,7 +63,7 @@ module.exports.loop=function(){
       built:r.find(FIND_MY_STRUCTURES).length,flows:c.tradeFlows,bridge:c.incomeBridge,relief:c.relief?.worker,
       reason:c.expansion?.capacityReason,growth:c.growth,terminal:r.terminal?.store.energy};
   });
-  console.log('OBS '+JSON.stringify({t:Game.time,generation,alerts:mem.alerts,rooms,policy,
+  console.log('OBS '+JSON.stringify({t:Game.time,generation,bytes:compare ? JSON.stringify(mem).length : undefined,bucket:Game.cpu.bucket,alerts:mem.alerts,rooms,policy,
     version:compare ? require('version') : undefined, meter:compare ? Memory.fixtureMeter : undefined,
     observationBytes:compare && mem.observation && Game.time%1500===0 ? JSON.stringify(mem.observation).length : undefined,
     observation:compare && Game.time%1500===0 && global.economyReport ? economyReport() : undefined,

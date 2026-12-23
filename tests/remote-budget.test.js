@@ -16,18 +16,28 @@ function world(twoSources=false) {
  const update=t=>{h.context.PathFinder.search=()=>({incomplete:false,cost:25,path:[{}]});h.Game.time=t;for(const x of [home,a,b])h.load('territory.intel').observe(x.room,h.Memory.enclave);h.load('operations.remote').update(colony(),h.Memory.enclave,h.Memory.enclave.colonies[home.room.name]);};
  return {h,home,a,b,mem,record,colony,role,update};
 }
+// Multi-route tests start the second survey after the first startup has been paid.
+// Model accepted bodies during the 1,000-tick gap omitted by these arbitration fixtures.
+function finishStartup(h,record){
+ const op=record.expansion.remote,bodies=h.load('economy.remotecrew'),invest=h.load('economy.investment');
+ for(const [role,body] of [['remoteMiner',bodies.miner],['reserver',bodies.reserver],['remoteHauler',bodies.hauler(op.carry)]]){
+   if(!record.investment)break;
+   invest.spawned(record,op,{role,body},role,bodies.price(body));
+ }
+ assert.equal(record.investment,undefined);
+}
 test('remote fleet grows one room at a time, obeys reserve gates and survives legacy migration',()=>{
  const {h,home,record,update}=world();update(19);assert.equal(record.expansion.remotes.length,1);
  const first=record.expansion.remote;update(44);assert.equal(record.expansion.remotes.length,1);
  // A legacy singleton must migrate without losing delivered energy or duplicating its source.
- first.delivered=12345;delete record.expansion.remotes;h.reset();
+ finishStartup(h,record);first.delivered=12345;delete record.expansion.remotes;h.reset();
  home.room.storage.store.energy=19999;update(1019);let state=h.Memory.enclave.colonies[home.room.name].expansion;
  assert.equal(state.remotes.length,1);assert.equal(state.remote.delivered,12345);
  home.room.storage.store.energy=220000;update(1044);assert.equal(state.remotes.length,2);
  assert.notEqual(state.remotes[0].room,state.remotes[1].room);assert.equal(state.remote,state.remotes[0]);
 });
 test('multiple operations attribute deliveries exactly once and route roles by their assigned source',()=>{
- const {h,home,record,colony,role,update}=world();update(19);update(1019);
+ const {h,home,record,colony,role,update}=world();update(19);finishStartup(h,record);update(1019);
  const [one,two]=record.expansion.remotes,ha=role('ha','remoteHauler',one),hb=role('hb','remoteHauler',two);
  update(1020);home.room.getEventLog=()=>[{event:12,objectId:ha.id,data:{targetId:'bank',resourceType:'energy',amount:50}},
  {event:12,objectId:hb.id,data:{targetId:'bank',resourceType:'energy',amount:75}}];
@@ -43,7 +53,7 @@ test('established remote replacements continue through barrier and link construc
  record.layout.buildings.push({type:'tower',x:21,y:21});assert.equal(h.load('operations.remote').request(colony(),mem,record),null);
 });
 test('surplus operations retire after hysteresis, bring cargo home and receive no replacement',()=>{
- const {h,home,record,colony,role,update}=world();update(19);update(1019);
+ const {h,home,record,colony,role,update}=world();update(19);finishStartup(h,record);update(1019);
  const [one,two]=record.expansion.remotes;one.netIncome=6;two.netIncome=2;
  const c=role('returner','remoteHauler',two,h.Game.rooms[two.room]);c.store.energy=25;
  record.budget.remoteTarget=1;update(1044);assert.equal(two.retiring,undefined);update(2019);assert.equal(two.retiring,true);
@@ -59,7 +69,7 @@ test('remote budget uses delivered rates and includes replacement and reservatio
 });
 
 test('remote capacity failures remain visible between survey ticks',()=>{
- const {h,record,update}=world();update(19);h.Game.map.describeExits=()=>({3:record.expansion.remote.room});
+ const {h,record,update}=world();update(19);finishStartup(h,record);h.Game.map.describeExits=()=>({3:record.expansion.remote.room});
  update(1019);const reason=record.expansion.capacityReason;assert.equal(reason,'WAIT_SAFE_ADJACENT_INTEL');
  update(1020);assert.equal(record.expansion.capacityReason,reason);
 });
@@ -95,7 +105,7 @@ test('an established remote pauses when a longer replacement route becomes uneco
 });
 
 function reservationWorld(){
- const w=world();w.update(19);w.update(1019);
+ const w=world();w.update(19);finishStartup(w.h,w.record);w.update(1019);
  const scout=w.h.addWorker(w.home.room,'scout');scout.memory.role='scout';
  for(const [i,op] of w.record.expansion.remotes.entries()){
   op.reserve=true;op.carry=52;op.delivered=100;
@@ -138,7 +148,7 @@ test('rank all eligible sources before admitting the most profitable route',()=>
  assert.ok(state.ranking.some(c=>c.travel===null && c.reason==='NO_ECONOMIC_ROUTE'));
 });
 test('a shared reservation makes the second source preferable and both crews stay independent',()=>{
- const w=world(true);w.update(19);w.update(1019);
+ const w=world(true);w.update(19);finishStartup(w.h,w.record);w.update(1019);
  const [one,two]=w.record.expansion.remotes;
  assert.equal(one.room,two.room);assert.notEqual(one.sourceId,two.sourceId);
  assert.equal(w.record.expansion.candidate.costs.reservation,0);
@@ -185,7 +195,7 @@ test('the scout is asked to refresh missing intel and unreserved income uses neu
  assert.equal(w.record.expansion.candidate.costs.reservation,0);
 });
 test('a room reserver keeps working when its original source retires',()=>{
- const w=world(true);w.update(19);w.update(1019);
+ const w=world(true);w.update(19);finishStartup(w.h,w.record);w.update(1019);
  const [one,two]=w.record.expansion.remotes;
  one.retiring=true;one.reason='RETIRING_SURPLUS';
  const c=w.role('keeper','reserver',one,w.h.Game.rooms[two.room]);
@@ -209,7 +219,8 @@ test('short demand spikes wait, sustained deficits reserve startup energy, and h
  const w=world();Object.assign(w.record.budget,{pressure:'grow',pressureSince:19});
  w.update(19);assert.equal(w.record.expansion.capacityReason,'OBSERVING_DEMAND');
  w.home.room.storage.store.energy=20001;w.update(519);
- assert.equal(w.record.expansion.capacityReason,'ACTIVE');
+ assert.equal(w.record.expansion.capacityReason,'STARTUP_SHORTFALL');
+ assert.equal(w.record.expansion.remotes.length,0);assert.ok(w.record.investment.gap>0);
  w.home.room.storage.store.energy=90000;w.update(544);assert.equal(w.record.expansion.remotes.length,1);
  w.record.budget.remoteTarget=0;w.home.objects[w.h.constants.FIND_HOSTILE_CREEPS]=[{id:'raider',owner:{username:'Invader'},pos:position(20,20,w.home.room.name),body:[{type:'attack',hits:100}],hits:100,hitsMax:100}];
  w.update(2044);assert.equal(w.record.expansion.capacityReason,'HOME_THREAT');assert.equal(w.record.expansion.remotes.length,1);
@@ -225,15 +236,16 @@ test('loss of the last local carrier uses available spawn energy before any remo
 
 test('funded child spending and a falling reserve influence the residual once',()=>{
  const w=world(),budget=w.h.load('economy.budget'),record=w.record;
- w.home.room.storage.store.energy=100000;budget.update(w.colony(),record);const before=record.budget.remoteShortfall;
- record.claimReserve=15000;budget.update(w.colony(),record);assert.equal(record.budget.remoteShortfall,before+10);
+ record.staffing={requiredWorkerWork:25};
+ w.home.room.storage.store.energy=100000;budget.update(w.colony(),record);const before=record.budget.remoteDemand;
+ record.claimReserve=15000;budget.update(w.colony(),record);assert.equal(record.budget.remoteDemand,before+10);
  record.claimReserve=0;w.h.Game.time+=500;w.home.room.storage.store.energy-=25000;
  budget.update(w.colony(),record);assert.equal(record.budget.stockDeltaPerTick,-50);
  assert.equal(record.budget.remoteShortfall,50);
 });
 
 test('falling below reserve after admission defers startup but preserves an established profitable replacement',()=>{
- const w=world();w.update(19);w.update(1019);const [first,op]=w.record.expansion.remotes;
+ const w=world();w.update(19);finishStartup(w.h,w.record);w.update(1019);const [first,op]=w.record.expansion.remotes;
  first.reason='UNSAFE_REMOTE';
  const scout=w.h.addWorker(w.home.room,'scout');scout.memory.role='scout';
  w.home.room.storage.store.energy=w.record.budget.reserveFloor-1;
@@ -276,4 +288,89 @@ test('a pre-storage mine recomputes its net from actual home deliveries',()=>{
   delete w.record.budget;delete w.home.room.storage;
   op.deliverySample={tick:19,delivered:0,rate:0};w.update(20);
   assert.ok(op.netIncome<0);
+});
+
+test('a recovering sponsor holds one affordable source, recalculates a deficit, and releases only accepted bodies',()=>{
+ const w=world(true),bank=w.home.room.storage,rec=w.record;
+ bank.store.energy=rec.budget.reserveFloor+800;
+ rec.budget.recovery={surplus:2};
+ w.update(19);
+ const first=rec.investment;
+ assert.equal(rec.expansion.remotes.length,0);assert.equal(first.available,800);
+ assert.equal(first.gap,first.cost-800);assert.equal(first.eta,Math.ceil(first.gap/2));
+ assert.ok(first.net>0 && first.payback>0);
+ assert.equal(w.h.load('industry.stock').spendable(rec,w.home.room)<0,true);
+ w.h.reset();
+ const restored=w.h.Memory.enclave.colonies[w.home.room.name];
+ bank.store.energy=restored.budget.reserveFloor+first.cost;
+ w.update(44);
+ assert.equal(restored.investment.sourceId,first.sourceId);assert.equal(restored.investment.gap,0);
+ assert.equal(restored.expansion.remotes.length,1);
+ const op=restored.expansion.remote,model=w.h.load('economy.investment'),bodies=w.h.load('economy.remotecrew');
+ const body=bodies.hauler(Math.min(12,op.carry));
+ model.spawned(restored,op,{role:'remoteHauler',body},'accepted',bodies.price(body));
+ assert.equal(restored.investment.remaining,first.cost-bodies.price(body));
+ const pending=model.quote(w.home.room,restored,w.h.Memory.enclave,op,false);
+ assert.equal(pending.cost,restored.investment.remaining);
+ const ha=w.role('accepted','remoteHauler',op);ha.spawning=true;ha.body=body.map(type=>({type,hits:100}));
+ assert.equal(model.quote(w.home.room,restored,w.h.Memory.enclave,op,false).cost,pending.cost);
+ w.update(1069);assert.equal(restored.expansion.remotes.length,1);
+});
+
+test('unsafe intel pauses the same escrow; failed routes, ownership, cancellation and stale plans release it',()=>{
+ for(const cause of ['path','sponsor','claim','cancel','stalled']){
+  const w=world(),rec=w.record;
+  if(cause==='cancel')w.home.room.storage.store.energy=rec.budget.reserveFloor;
+  w.update(19);const id=rec.investment.sourceId,room=rec.investment.room,op=rec.expansion.remote;
+  w.h.Game.time=20;w.mem.intel[room].unsafeUntil=100;
+  const model=w.h.load('economy.investment'),reconcile=()=>model.reconcile(w.colony(),rec,w.mem);
+  reconcile();assert.equal(rec.investment.decision,'ROUTE_INTERRUPTED');assert.equal(rec.investment.sourceId,id);
+  delete w.mem.intel[room].unsafeUntil;w.h.Game.time=25;reconcile();assert.equal(rec.investment.sourceId,id);
+  if(cause==='path')op.routeValid=false;
+  if(cause==='sponsor'){
+   const other=w.h.addRoom('E01S01');w.mem.colonies[other.room.name]={expansion:{remotes:[{room,sourceId:'peer'}]}};
+  }
+  if(cause==='claim')w.mem.claimMission={target:room};
+  if(cause==='cancel')rec.budget.remoteTarget=0;
+  if(cause==='stalled'){w.h.Game.time=1600;rec.investment.checked=1599;w.mem.intel[room].lastSeen=1600;}
+  reconcile();assert.equal(rec.investment,undefined,cause);
+ }
+});
+
+test('legacy unpaid startup and shared productive replacements reserve only missing viable bodies',()=>{
+ const w=world(true);w.update(19);const rec=w.record,one=rec.expansion.remote;
+ delete rec.investment;delete rec.replacementReserve;
+ w.h.Game.time=25;const model=w.h.load('economy.investment');
+ model.reconcile(w.colony(),rec,w.mem);assert.equal(rec.investment.sourceId,one.sourceId);
+ delete rec.investment;one.delivered=10000;
+ const two={...one,sourceId:'second',delivered:5000};rec.expansion.remotes.push(two);
+ const haul=w.role('partial','remoteHauler',one);haul.body=[{type:'carry',hits:100},{type:'move',hits:100}];
+ const expiring=w.role('old','remoteMiner',two);expiring.ticksToLive=1;
+ model.reconcile(w.colony(),rec,w.mem);
+ assert.equal(rec.replacementReserve,2*750+(2*one.carry-1)*100+1300);
+ w.mem.intel[one.room].reservation='test';w.mem.intel[one.room].reservationUntil=4000;
+ model.reconcile(w.colony(),rec,w.mem);assert.equal(rec.replacementReserve,2*750+(2*one.carry-1)*100);
+});
+
+test('new evidence that a funded startup cannot repay releases cash before another crew is ordered',()=>{
+ const w=world(true);w.update(19);const rec=w.record,op=rec.expansion.remote;
+ rec.expansion.remotes.push({...op,sourceId:'comparable',room:w.a.room.name,deliverySample:{tick:20,from:1,rate:1},delivered:200});
+ w.h.Game.time=25;w.h.load('economy.investment').reconcile(w.colony(),rec,w.mem);
+ assert.equal(rec.investment,undefined);
+ assert.equal(op.retiring,true);
+});
+
+test('a proposal with positive recurring net but excessive repayment time is ineligible',()=>{
+ const w=world();const op={room:w.a.room.name,sourceId:'large',travel:125,carry:59,reserve:true,grossIncome:9.95};
+ const model=w.h.load('economy.investment'),q=model.quote(w.home.room,w.record,w.mem,op,false);
+ assert.ok(q.net>=2 && q.payback>3000);
+ assert.equal(model.propose(w.home.room,w.record,w.mem,op),'PAYBACK_TOO_LONG');
+ assert.equal(w.record.investment,undefined);
+});
+
+test('a room keeps its viable savings candidate when relative survey scores change',()=>{
+ const w=world(true);w.home.room.storage.store.energy=w.record.budget.reserveFloor;
+ w.update(19);const chosen=w.record.investment.sourceId;
+ w.h.load('movement.remote').distance=(_,p)=>p.roomName===w.record.investment.room ? 35 : 12;
+ w.update(44);assert.equal(w.record.investment.sourceId,chosen);
 });

@@ -6,6 +6,8 @@ const runtime = require('core.runtime');
 const config = require('core.config');
 const economics = require('economy.budget');
 const ranking = require('operations.ranking');
+const bodies=require('economy.remotecrew');
+const investment=require('economy.investment');
 const threat = require('defense.threat');
 
 /** @param {string} home @param {string} role @param {string} [target] @param {string} [sourceId] */
@@ -17,20 +19,11 @@ function population(home,role,target,sourceId) {
 function viable(creep,travel) {
   return creep.spawning || (creep.ticksToLive || 0) > creep.body.length * CREEP_SPAWN_TIME + travel + 20;
 }
-/** @param {number} pairs @returns {BodyPartConstant[]} */
-function carryBody(pairs) {
-  /** @type {BodyPartConstant[]} */
-  const body = [];
-  for (let i=0;i<pairs;i++) body.push(CARRY,MOVE);
-  return body;
-}
-/** @param {RemoteOperation} op */
-function startupCost(op){return 750+100*op.carry+(op.reserve && op.reservationShare ? 1300 : 0);}
 /** Update state independently of spawn arbitration. One operation per source, bounded by the colony budget.
  * Metrics count resolved transfer events, never accepted intents as deliveries.
- * @param {ColonySnapshot} colony @param {BotMemory} memory @param {ColonyRecord} record
+ * @param {ColonySnapshot} colony @param {BotMemory} memory @param {ColonyRecord} record @param {ReadonlyMap<string,number>} [reservations]
  */
-function update(colony,memory,record) {
+function update(colony,memory,record,reservations) {
   const state = record.expansion || (record.expansion = {reason:'WAIT_STORAGE'});
   const home = colony.room.name, storage = colony.room.storage;
   const anchor = storage?.my ? storage : colony.spawns[0];
@@ -104,7 +97,8 @@ function update(colony,memory,record) {
     else delete op.signTarget;
     state.reason = op.reason;
   }
-  const target=record.budget ? record.budget.remoteTarget : 1;
+  investment.reconcile(colony,record,memory);
+  const target=Math.min(config.maxRemoteRooms,record.budget?.remoteTarget ?? 1);
   const active=ops.filter(op=>!op.retiring);
   const budget=record.budget;
   if(colony.hostiles.some(threat.armed)){state.capacityReason='HOME_THREAT';return;}
@@ -113,7 +107,7 @@ function update(colony,memory,record) {
     const existing=population(home,'remoteHauler',blocked.room,blocked.sourceId).reduce((sum,c)=>sum+c.getActiveBodyparts(CARRY),0);
     const load=active.reduce((sum,op)=>sum+economics.remoteSpawnLoad(op),colony.workers.reduce((sum,c)=>sum+c.body.length*CREEP_SPAWN_TIME/(CREEP_LIFE_TIME-50),0));
     if((budget.measuredSpawnLoad||0)>=config.maxSpawnUtilization || load+4*CREEP_SPAWN_TIME/(CREEP_LIFE_TIME-blocked.travel)>colony.spawns.length*config.maxSpawnUtilization){state.capacityReason='SPAWN_CAPACITY';return;}
-    if(existing>=blocked.carry && Game.time-(state.capacityChanged||0)>=config.remoteResizeInterval && storage && storage.store.getUsedCapacity(RESOURCE_ENERGY)>=budget.reserveFloor+200){
+    if(existing>=blocked.carry && Game.time-(state.capacityChanged||0)>=config.remoteResizeInterval && storage && storage.store.getUsedCapacity(RESOURCE_ENERGY)>=require('economy.funding').protectedCash(record)+200){
       blocked.extraCarry=(blocked.extraCarry||0)+2;blocked.carry+=2;state.capacityChanged=Game.time;
     }
     state.capacityReason='IMPROVE_HAULING';return;
@@ -137,7 +131,9 @@ function update(colony,memory,record) {
   if(ops.length && Game.time-(state.capacityChanged||0)<config.remoteResizeInterval) return;
   if (!canMine) {state.reason=state.capacityReason='WAIT_HOME_CAPACITY';return;}
   if (colony.hostiles.some(threat.armed)) {state.reason=state.capacityReason='HOME_THREAT';return;}
-  if (ops.length && (storage?.store.getUsedCapacity(RESOURCE_ENERGY) || 0) < (record.budget ? record.budget.reserveFloor+2000 : 2000)) {state.reason=state.capacityReason='WAIT_STORAGE_RESERVE';return;}
+  if(record.investment && ops.some(op=>op.sourceId===record.investment?.sourceId)){
+    state.capacityReason=record.investment.decision;return;
+  }
   if (!runtime.optionalWorkAllowed()) {state.reason=state.capacityReason='DEFERRED_CPU';return;}
   // Bound expensive path searches; keep failed surveys visible without retrying every tick.
   if ((Game.time + home.length) % 25 !== 0) return;
@@ -147,7 +143,9 @@ function update(colony,memory,record) {
   state.ranking=result.ranking;
   state.resurvey=result.resurvey;
   state.candidate=result.best;
+  if(record.investment?.decision==='ROUTE_INTERRUPTED')return;
   if(!result.operation || !result.best){
+    if(record.investment && record.investment.decision!=='ROUTE_INTERRUPTED')delete record.investment;
     for(const row of result.ranking.filter(r=>r.travel===null&&r.reason==='NO_ECONOMIC_ROUTE')){
       const source=memory.intel[row.room]?.sources?.find(s=>s.id===row.sourceId);
       if(source)require('operations.passage').propose(memory,{home,room:row.room,x:source.x,y:source.y,range:1,kind:'mine',id:source.id});
@@ -155,11 +153,12 @@ function update(colony,memory,record) {
     state.reason=state.capacityReason=result.best?.reason ?? 'WAIT_SAFE_ADJACENT_INTEL';
     return;
   }
-  const startup=startupCost(result.operation);
-  if(ops.length && (storage?.store.getUsedCapacity(RESOURCE_ENERGY)||0)<(budget?.reserveFloor||0)+startup){
-    state.capacityReason='STARTUP_SHORTFALL';return;
+  if((budget?.measuredSpawnLoad||0)>=config.maxSpawnUtilization){delete record.investment;state.capacityReason='SPAWN_CAPACITY';return;}
+  if(memory.claimMission?.target===result.operation.room){delete record.investment;state.capacityReason='CLAIM_COMMITTED';return;}
+  if(storage && budget){
+    const decision=investment.propose(colony.room,record,memory,result.operation,reservations);
+    if(decision!=='FUNDED'){state.capacityReason=decision;return;}
   }
-  if((budget?.measuredSpawnLoad||0)>=config.maxSpawnUtilization){state.capacityReason='SPAWN_CAPACITY';return;}
   result.best.reason='ADMITTED';
   ops.push(result.operation);
   state.remote=ops[0];
@@ -198,40 +197,33 @@ function request(colony,memory,record) {
   /** @type {SpawnRequest[]} */
   const requests=[];
   for(const op of ops) {
-  if(op.reason!=='ACTIVE' || op.retiring || ranking.sponsor(memory,op.room)!==home) continue;
+  if(op.reason!=='ACTIVE' || op.retiring || memory.claimMission?.target===op.room || Game.rooms[op.room]?.controller?.my || ranking.sponsor(memory,op.room)!==home) continue;
   // Existing income must survive lengthy barricade work. A new operation still waits for ordinary buildings.
   const established=op.delivered>0 || population(home,'remoteMiner',op.room,op.sourceId).length>0;
-  if(op!==ops[0] && !established && record.budget && (storage?.store.getUsedCapacity(RESOURCE_ENERGY)||0)<record.budget.reserveFloor+startupCost(op))continue;
+  if(storage && record.budget && (!established || record.investment?.sourceId===op.sourceId && !op.delivered)){
+    const quote=investment.quote(colony.room,record,memory,op,investment.shared(record,op));
+    if(investment.progress(colony.room,record,quote.cost).gap || memory.claimMission?.target===op.room)continue;
+  }
   if(!established && missingBuildings.some(b=>b.type!==STRUCTURE_WALL && b.type!==STRUCTURE_RAMPART)) continue;
   // Spawn arbitration precedes optional state updates; validate today's safety observations directly.
   const observation=memory.intel[op.room];
   if (!observation || Game.time-observation.lastSeen>500 || observation.kind !== 'controller' || !intel.safe(observation,colony.controller.owner && colony.controller.owner.username || '')) continue;
-  const assigned = (/** @type {string} */ role) => population(home,role,op.room,role==='reserver' ? undefined : op.sourceId).filter(c => viable(c,op.travel));
-  const miners=assigned('remoteMiner'), haulers=assigned('remoteHauler'), reservers=assigned('reserver');
-  const capacity=colony.room.energyCapacityAvailable;
+  const plan=bodies.crew(colony.room,op,observation,record);
   const common={targetRoom:op.room,sourceId:op.sourceId,priority:11};
-  const carry=haulers.reduce((sum,c) => sum+c.getActiveBodyparts(CARRY),0);
+  const {carry,pairs}=plan;
   // Bootstrap transport and production before optional reservation, across all rooms.
-  if (carry > 0 && !miners.length && capacity >= 750) {
-    requests.push({...common,role:'remoteMiner',body:[WORK,WORK,WORK,WORK,WORK,MOVE,MOVE,MOVE,MOVE,MOVE],reason:'REMOTE_SOURCE'});continue;
+  if (carry > 0 && !plan.mining) {
+    requests.push({...common,role:'remoteMiner',body:bodies.miner,reason:'REMOTE_SOURCE'});continue;
   }
   if(carry===0){
-    const pairs=Math.min(op.carry,12,Math.floor(capacity/100));
-    if(pairs)requests.push({...common,role:'remoteHauler',body:carryBody(pairs),reason:'REMOTE_TRANSPORT'});
+    if(pairs)requests.push({...common,role:'remoteHauler',body:bodies.hauler(pairs),reason:'REMOTE_TRANSPORT'});
     continue;
   }
-  const username=colony.controller.owner?.username;
-  const remaining=observation.reservation===username ? Math.max(0,(observation.reservationUntil||0)-Game.time) : 0;
-  const lead=Math.max(config.reservationLeadTicks,op.travel+4*CREEP_SPAWN_TIME+20);
-  // Hauling demand assumes reserved output. Do not wait to fill that whole fleet
-  // before enabling the source output it was sized for. Banked reservation lasts
-  // beyond a reserver's lifetime, so replacements follow expiry, not presence alone.
-  if (miners.length && op.reserve!==false && !reservers.length && capacity >= 1300 && remaining<=lead) {
-    requests.push({...common,priority:12,role:'reserver',body:[CLAIM,CLAIM,MOVE,MOVE],reason:'REMOTE_RESERVATION'});continue;
+  if (plan.mining && plan.reserve) {
+    requests.push({...common,priority:12,role:'reserver',body:bodies.reserver,reason:'REMOTE_RESERVATION'});continue;
   }
   if (carry < op.carry) {
-    const pairs=Math.min(op.carry-carry,12,Math.floor(capacity/100));
-    if (pairs) requests.push({...common,priority:13,role:'remoteHauler',body:carryBody(pairs),reason:'REMOTE_TRANSPORT'});
+    if (pairs) requests.push({...common,priority:13,role:'remoteHauler',body:bodies.hauler(pairs),reason:'REMOTE_TRANSPORT'});
   }
   }
   requests.sort((a,b)=>a.priority-b.priority || (a.targetRoom||'').localeCompare(b.targetRoom||''));
