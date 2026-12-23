@@ -374,3 +374,165 @@ test('a room keeps its viable savings candidate when relative survey scores chan
  w.h.load('movement.remote').distance=(_,p)=>p.roomName===w.record.investment.room ? 35 : 12;
  w.update(44);assert.equal(w.record.investment.sourceId,chosen);
 });
+
+function fundedStartup(){
+ const w=world();
+ w.update(19);
+ const op=w.record.expansion.remote;
+ assert.equal(w.record.investment.decision,'FUNDED');
+ assert.equal(w.record.investment.remaining,3250);
+ w.h.addWorker(w.home.room,'surveyor').memory.role='scout';
+ const record=()=>w.h.Memory.enclave.colonies[w.home.room.name];
+ const request=()=>w.h.load('operations.remote').request(w.colony(),w.h.Memory.enclave,record());
+ return {...w,op,recordNow:record,request};
+}
+
+// Independent settled receipts change the startup estimate. A fully staffed peer
+// should never be the reason the spawn coordinator declines the new source.
+function addPeer(w,staffed=true){
+ const away=w.op.room===w.a.room.name?w.b:w.a;
+ const peer={...w.op,room:away.room.name,sourceId:away.objects[w.h.constants.FIND_SOURCES][0].id,
+  delivered:500,deliverySample:{tick:20,from:1,delivered:500,rate:1}};
+ w.record.expansion.remotes.push(peer);
+ if(staffed){
+  w.role('peerMiner','remoteMiner',peer);
+  const haul=w.role('peerHauler','remoteHauler',peer);
+  haul.body=w.h.load('economy.remotecrew').hauler(peer.carry).map(type=>({type,hits:100}));
+  w.role('peerReserve','reserver',peer).body=[{type:'claim',hits:100}];
+ }
+ return peer;
+}
+
+test('a funded 3250 startup repriced to -2.58 net cannot request its first 1200 hauler',()=>{
+ const w=fundedStartup();
+ assert.equal(w.h.load('economy.remotecrew').price(w.request().body),1200);
+ addPeer(w);
+ const q=w.h.load('economy.investment').quote(w.home.room,w.record,w.mem,w.op,false);
+ assert.equal(q.net.toFixed(2),'-2.58');
+ assert.equal(q.constraint,'UNPROFITABLE_REMOTE');
+ assert.equal(w.request(),null);
+});
+
+test('a funded route whose positive net now exceeds the payback limit cannot buy a body',()=>{
+ const w=fundedStartup(),model=w.h.load('economy.investment');
+ Object.assign(w.op,{travel:125,carry:59,grossIncome:9.95});
+ const q=model.quote(w.home.room,w.record,w.mem,w.op,false);
+ assert.ok(q.net>=2 && q.payback>3000);
+ assert.equal(q.constraint,'PAYBACK_TOO_LONG');
+ assert.equal(w.request(),null);
+});
+
+for(const legacy of [false,true])test('partial startup cannot buy remaining crew after repricing, retained pledge '+!legacy,()=>{
+ const w=fundedStartup(),bodies=w.h.load('economy.remotecrew');
+ w.h.load('economy.investment').spawned(w.record,w.op,{role:'remoteMiner',body:bodies.miner},'installed',750);
+ w.op.spawnEnergy=750;
+ w.role('installed','remoteMiner',w.op);
+ if(legacy)delete w.record.investment;
+ addPeer(w);
+ w.h.reset();
+ assert.equal(w.request(),null);
+ assert.equal(w.recordNow().expansion.remotes[0].spawnEnergy,750);
+ assert.equal(w.recordNow().investment?.remaining,legacy?undefined:2500);
+});
+
+test('an unprofitable startup yields the spawn to a profitable established replacement',()=>{
+ const w=fundedStartup(),peer=addPeer(w,false);
+ // An arbitration tie would otherwise choose the unproductive source.
+ assert.ok(w.op.room.localeCompare(peer.room)<0);
+ peer.grossIncome=10;peer.deliverySample.rate=5;
+ w.op.grossIncome=1;
+ assert.ok(w.h.load('economy.budget').remoteNet(peer)>0);
+ assert.equal(w.request()?.sourceId,peer.sourceId);
+ assert.equal(w.request().role,'remoteHauler');
+ assert.equal(w.record.investment.remaining,3250);
+});
+
+for(const cause of ['shortfall','claim','unsafe','route','source','path refresh','home capacity'])
+ test('current startup authorization respects '+cause,()=>{
+ const w=fundedStartup(),info=w.mem.intel[w.op.room];
+ if(cause==='shortfall')w.home.room.storage.store.energy=w.record.budget.reserveFloor+3249;
+ if(cause==='claim')w.mem.claimMission={target:w.op.room};
+ if(cause==='unsafe')info.unsafeUntil=100;
+ if(cause==='route')w.op.routeValid=false;
+ if(cause==='source')info.sources[0].slots=[];
+ if(cause==='path refresh'){w.h.Game.time=119;w.h.load('movement.remote').distance=()=>null;}
+ if(cause==='home capacity')w.home.controller.level=2;
+ assert.equal(w.request(),null);
+});
+
+test('a legacy second startup can draw only cash beyond the funded source commitment',()=>{
+ const w=fundedStartup(),peer=addPeer(w,false);
+ peer.delivered=0;delete peer.deliverySample;
+ // The owner is temporarily unsafe; the other source still has a safe route.
+ w.mem.intel[w.op.room].unsafeUntil=100;
+ w.home.room.storage.store.energy=w.record.budget.reserveFloor+3250;
+ assert.equal(w.request(),null);
+ w.home.room.storage.store.energy+=3250;
+ assert.equal(w.request()?.sourceId,peer.sourceId);
+ assert.equal(w.record.investment.remaining,3250);
+});
+
+// Keep the colony's local staffing fulfilled. Run the real main loop, arbiter,
+// spawn intent, accounting and reconciliation. Capture amounts at the boundary
+// because main replaces the colony record and update can remove a retired mine.
+function runStartupTick(w,tick){
+ const h=w.h,events=[];
+ h.Game.time=tick;
+ h.load('economy.production').request=()=>null;
+ const remote=h.load('operations.remote'),model=h.load('economy.investment');
+ const originalRequest=remote.request,originalReconcile=model.reconcile;
+ remote.request=(...args)=>{events.push('arbitrate');return originalRequest(...args);};
+ let before;
+ model.reconcile=(colony,rec,mem)=>{
+  events.push('reconcile');
+  const op=rec.expansion.remotes.find(o=>o.sourceId===w.op.sourceId);
+  before={spent:op.spawnEnergy,held:rec.investment?.remaining,pending:rec.pendingRemote?.role};
+  return originalReconcile(colony,rec,mem);
+ };
+ try{h.tick();}finally{remote.request=originalRequest;model.reconcile=originalReconcile;}
+ assert.deepEqual(events,['arbitrate','reconcile']);
+ assert.deepEqual(Object.keys(h.Memory.enclave.alerts),[]);
+ return before;
+}
+
+for(const tick of [24,25])test('main rejects repriced startup before reconciliation on tick '+tick,()=>{
+ const w=fundedStartup();addPeer(w);
+ w.h.addWorker(w.home.room,'local1');w.h.addWorker(w.home.room,'local2');
+ w.h.reset();
+ const protectedCash=w.h.load('economy.funding').protectedCash;
+ const before=runStartupTick(w,tick);
+ assert.deepEqual(w.home.spawn.calls.map(c=>c.opts.memory.role),[]);
+ assert.deepEqual(before,{spent:0,held:3250,pending:undefined});
+ if(tick===24){
+  assert.equal(w.recordNow().investment.remaining,3250);
+  runStartupTick(w,25);
+ }
+ const rec=w.recordNow();
+ assert.equal(rec.investment,undefined);
+ assert.ok(!rec.expansion.remotes.some(o=>o.sourceId===w.op.sourceId && !o.retiring));
+ assert.equal(protectedCash(rec),protectedCash(rec,'startup'));
+ assert.equal(w.home.spawn.calls.length,0);
+});
+
+for(const result of [0,-6])test('main charges a funded startup exactly once only on accepted intent, result '+result,()=>{
+ const w=fundedStartup();
+ w.h.addWorker(w.home.room,'local1');w.h.addWorker(w.home.room,'local2');
+ w.home.spawn.result=result;w.h.reset();
+ const before=runStartupTick(w,24),calls=w.home.spawn.calls;
+ assert.equal(calls.length,1);assert.equal(calls[0].opts.memory.sourceId,w.op.sourceId);
+ assert.equal(w.h.load('economy.remotecrew').price(calls[0].body),1200);
+ assert.deepEqual(before,result===0?{spent:1200,held:2050,pending:'remoteHauler'}:{spent:0,held:3250,pending:undefined});
+ assert.equal(w.recordNow().investment.remaining,before.held);
+});
+
+test('a separately affordable legacy startup cannot debit another mine or its replacement reserve',()=>{
+ const w=fundedStartup(),peer=addPeer(w,false);
+ peer.delivered=0;delete peer.deliverySample;
+ w.record.replacementReserve=1700;
+ w.mem.intel[w.op.room].unsafeUntil=100;
+ const request=w.request();
+ assert.equal(request?.sourceId,peer.sourceId);
+ w.h.load('economy.investment').spawned(w.record,peer,request,'accepted',1200);
+ assert.equal(w.record.investment.remaining,3250);
+ assert.equal(w.record.replacementReserve,1700);
+});

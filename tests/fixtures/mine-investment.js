@@ -19,6 +19,15 @@ module.exports.loop=function(){
     stat.spent=op.spawnEnergy;
   }
   if(rec.investment && !stat.firstQuote)stat.firstQuote={tick:Game.time,...rec.investment};
+  // Change the expected yield after admission, before the next real spawn arbitration.
+  if('SCENARIO_VARIANT'==='reprice' && !stat.repriced && op && rec.investment?.decision==='FUNDED'){
+    op.grossIncome=1;
+    stat.repriced={tick:Game.time,sourceId:op.sourceId,remaining:rec.investment.remaining};
+  }
+  if(stat.repriced && !stat.reconciled && Game.time>stat.repriced.tick &&
+      rec.investment?.sourceId!==stat.repriced.sourceId){
+    stat.reconciled={tick:Game.time,spent:stat.spent || 0};
+  }
   if(op?.startupPaid && !stat.commissioned)stat.commissioned={tick:Game.time,spent:op.spawnEnergy};
   if(op?.spawnEnergy && !Memory.firstSpend)Memory.firstSpend=Game.time;
   if(op?.delivered && !Memory.firstDelivery)Memory.firstDelivery=Game.time;
