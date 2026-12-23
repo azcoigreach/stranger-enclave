@@ -351,3 +351,26 @@ test('legacy unpaid startup and shared productive replacements reserve only miss
  w.mem.intel[one.room].reservation='test';w.mem.intel[one.room].reservationUntil=4000;
  model.reconcile(w.colony(),rec,w.mem);assert.equal(rec.replacementReserve,2*750+(2*one.carry-1)*100);
 });
+
+test('new evidence that a funded startup cannot repay releases cash before another crew is ordered',()=>{
+ const w=world(true);w.update(19);const rec=w.record,op=rec.expansion.remote;
+ rec.expansion.remotes.push({...op,sourceId:'comparable',room:w.a.room.name,deliverySample:{tick:20,from:1,rate:1},delivered:200});
+ w.h.Game.time=25;w.h.load('economy.investment').reconcile(w.colony(),rec,w.mem);
+ assert.equal(rec.investment,undefined);
+ assert.equal(op.retiring,true);
+});
+
+test('a proposal with positive recurring net but excessive repayment time is ineligible',()=>{
+ const w=world();const op={room:w.a.room.name,sourceId:'large',travel:125,carry:59,reserve:true,grossIncome:9.95};
+ const model=w.h.load('economy.investment'),q=model.quote(w.home.room,w.record,w.mem,op,false);
+ assert.ok(q.net>=2 && q.payback>3000);
+ assert.equal(model.propose(w.home.room,w.record,w.mem,op),'PAYBACK_TOO_LONG');
+ assert.equal(w.record.investment,undefined);
+});
+
+test('a room keeps its viable savings candidate when relative survey scores change',()=>{
+ const w=world(true);w.home.room.storage.store.energy=w.record.budget.reserveFloor;
+ w.update(19);const chosen=w.record.investment.sourceId;
+ w.h.load('movement.remote').distance=(_,p)=>p.roomName===w.record.investment.room ? 35 : 12;
+ w.update(44);assert.equal(w.record.investment.sourceId,chosen);
+});

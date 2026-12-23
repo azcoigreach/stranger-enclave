@@ -6,6 +6,12 @@ module.exports.loop=function(){
   const mem=Memory.enclave, room=Game.rooms.W7N6, rec=mem.colonies[room.name];
   const stat=Memory.fixtureMeter ||= {cpu:0,busy:0,capacity:0,ticks:0,min:1000000};
   stat.cpu+=Game.cpu.getUsed();stat.ticks++;stat.busy+=Number(!!Object.values(Game.spawns)[0].spawning);stat.capacity++;
+  // Record source extraction independently of the bot's settled home deliveries.
+    for(const remote of Object.values(Game.rooms).filter(r=>!r.controller?.my)){
+      const sources=new Set(remote.find(FIND_SOURCES).map(s=>s.id));
+      for(const event of remote.getEventLog())if(event.event===EVENT_HARVEST && sources.has(event.data.targetId))
+        stat.remoteHarvest=(stat.remoteHarvest || 0)+event.data.amount;
+    }
   stat.min=Math.min(stat.min,room.storage.store.energy);
   const op=rec.expansion?.remotes?.[0];
   if(op && op.spawnEnergy>(stat.spent || 0)){

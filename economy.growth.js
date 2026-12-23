@@ -18,10 +18,10 @@ function measuredNet(op) {
 /** @param {ColonyRecord} record */
 const bridgeReserve=require('economy.funding').bridge;
 
-/** @param {ColonyRecord} record */
-function target(record) {
+/** @param {ColonyRecord} record @param {number} [stored] */
+function target(record,stored) {
   const funding=require('economy.funding');
-  return funding.protectedCash(record,'forward')+Math.max(0,(record.growth?.extra || 0)-funding.project(record));
+  return funding.protectedCash(record,'forward',stored)+(record.claimReserve ? 0 : Math.max(0,(record.growth?.extra || 0)-funding.project(record)));
 }
 
 /** @param {ColonyRecord} record */
@@ -99,7 +99,9 @@ function update(colony,record,memory) {
   const growthBuffer=room.energyCapacityAvailable+Math.ceil(ENERGY_REGEN_TIME*(upgrading+building+Math.max(0,-balance)));
   const startup=!record.investment && neighbors.length && record.budget?.pressure==='grow' ? Math.max(2000,room.energyCapacityAvailable*2) : 0;
   const extra=Math.max(growthBuffer,startup,(record.industryProject?.requiredStorage || 0)-floor);
-  const goal=require('economy.funding').protectedCash(record)+Math.max(0,extra-require('economy.funding').project(record));
+  const funding=require('economy.funding');
+  const goal=funding.protectedCash(record)+Math.max(0,extra-funding.project(record))-
+    (record.claimReserve ? Math.max(0,(record.growth?.extra || 0)-funding.project(record)) : 0);
   const liquid=(room.storage?.store.energy || 0)+(room.terminal?.store.energy || 0);
   record.growth={local,remoteNet,spending,balance,extra,target:goal,frontier:neighbors.length,
     importNeed:room.storage ? Math.max(0,goal-liquid) : Math.max(0,Math.ceil(-balance*ENERGY_REGEN_TIME)),

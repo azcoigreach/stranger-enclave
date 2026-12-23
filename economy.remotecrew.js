@@ -17,9 +17,9 @@ function crew(room,op,intel,rec){
     const m=c.memory;
     if(m.home!==room.name || m.targetRoom!==op.room || !c.spawning &&
         (c.ticksToLive || 0)<=c.body.length*CREEP_SPAWN_TIME+op.travel+20)continue;
-    if(m.role==='reserver')reserved=true;
+    if(m.role==='reserver' && (c.spawning || c.getActiveBodyparts(CLAIM)>0))reserved=true;
     if(m.sourceId!==op.sourceId)continue;
-    if(m.role==='remoteMiner')mining=true;
+    if(m.role==='remoteMiner' && (c.spawning || c.getActiveBodyparts(WORK)>0))mining=true;
     if(m.role==='remoteHauler')carry+=c.getActiveBodyparts(CARRY);
   }
   const pending=rec.pendingRemote;

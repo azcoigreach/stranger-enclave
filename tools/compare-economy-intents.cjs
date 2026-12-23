@@ -9,7 +9,8 @@ const {gunzipSync} = require('node:zlib');
 
 const args = process.argv.slice(2);
 const compareReports = args[0] === '--policy-parity';
-if (compareReports) args.shift();
+const isolateReports = args[0] === '--report-isolation';
+if (compareReports || isolateReports) args.shift();
 const [server, world, inputs, ...builds] = args;
 if (builds.length < 2) throw Error('Expected server, fixture world, inputs, baseline checkout and comparison checkout(s)');
 const packages = path.resolve(server, 'package/node_modules');
@@ -38,15 +39,16 @@ const modules = builds.map(dir => Object.fromEntries(fs.readdirSync(dir)
 async function run(input, build, cpu) {
   const userId = String(build);
   await vms.create({userId, staticTerrainData:{buffer,roomOffsets}, staticTerrainDataSize:size, codeTimestamp:1});
+  const entry=isolateReports ? 'bot' : 'fixture';
   const userCode = {...modules[build], fixture:input.userCode.main,
-    main:`module.exports.loop=function(){Game.cpu.getUsed=()=>${cpu};require('fixture').loop();};`};
-  if (compareReports) {
+    main:`module.exports.loop=function(){Game.cpu.getUsed=()=>${cpu};require('${entry}').loop();};`};
+  if (compareReports || isolateReports && build>0) {
     // Hold the observation version constant to exercise a mature ledger in
     // both builds. The default replay separately checks the real version transition.
     userCode.version=modules[0].version;
     userCode.main = `module.exports.loop=function(){
       Game.cpu.getUsed=()=>${cpu};
-      require('fixture').loop();
+      require('${entry}').loop();
       const before=JSON.stringify(Memory), region=status();
       const owned=Object.values(Game.rooms).filter(r=>r.controller?.my);
       if (${build}>0 && region.policy?.rooms!==owned.length) throw Error('Missing regional policy');
@@ -69,7 +71,7 @@ async function run(input, build, cpu) {
     const memory = JSON.parse(result.memory.data);
     assert.equal(memory.enclave.samples.at(-1).cpu,cpu);
     assert.deepEqual(memory.enclave.alerts,{});
-    if (!compareReports) delete memory.enclave.observation;
+    if (!compareReports && !isolateReports) delete memory.enclave.observation;
     const sources=compareReports && build>0
       ? result.console.log.map(entry=>entry.message).filter(line=>line.startsWith('POLICY_SOURCES ')).sort() : [];
     if (compareReports && build>0) assert.ok(sources.length,'Missing source-equivalent reports');

@@ -66,7 +66,7 @@ function assess(c,memory){
     const b=memory.colonies[c.home]?.budget,spawnCount=Object.values(Game.spawns).filter(s=>s.room.name===c.home).length;
     const busy=Object.values(Game.creeps).filter(a=>a.memory.home===c.home).reduce((n,a)=>n+a.body.length*3,0);
     if(!home?.controller?.my||home.find(FIND_HOSTILE_CREEPS).length||!b||!home.storage||
-      home.storage.store.energy<require('economy.funding').protectedCash(memory.colonies[c.home])-(memory.colonies[c.home].campaignReserve||0)+c.budget-c.spent||
+      home.storage.store.energy<require('economy.funding').protectedCash(memory.colonies[c.home],memory.colonies[c.home].campaignReserve ? 'campaign' : undefined,home.storage.store.energy)-(memory.colonies[c.home].campaignReserve||0)+c.budget-c.spent||
       home.energyCapacityAvailable<price||busy+(c.minimum-c.members.length)*30>spawnCount*1200)return fail('SPONSOR_CAPACITY');
     c.objective=target.id;
     return {reason:'VIABLE_DISRUPTION',signature:JSON.stringify([target.id,enemies.damage,enemies.heal,tower,lead,home.energyCapacityAvailable])};

@@ -28,6 +28,7 @@ module.exports = Object.freeze({
   marketMinimumBatch: 250,
   marketBatch: 5000,
   minimumRemoteNet: 2,
+  minePaybackLifetimes: 2,
   maxRemoteTravel: 200,
   maxSpawnUtilization: 0.8,
   reserveFloor: 10000,

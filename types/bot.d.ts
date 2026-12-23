@@ -149,7 +149,7 @@ interface PerimeterPlan {
   legacyWalls?: Array<{x:number;y:number}>; version:number; status:string; plannedAt:number; tiles:BuildingPosition[]; inside:number[]; gates:number; cutSize:number }
 interface LinkPlan { hub:{x:number;y:number}; controller:{x:number;y:number}; status:string; transfer?:{tick:number; amount:number; result:number} }
 interface ColonyBudget {
-  baseFloor?:number; recovery?:ReturnType<typeof import('../economy.funding').forecast>;
+  baseFloor?:number; industryBacklog?:number; recovery?:ReturnType<typeof import('../economy.funding').forecast>;
 
   pressureSince?:number; pressure?:"grow"|"retire"|"hold"; measuredSpawnLoad?:number; expansionProvision?:number; stored:number; reserveFloor:number; reserveTarget:number; constructionEnergy:number; fortificationEnergy:number;
   rampartUpkeep:number; spending:number; engineerWork:number; remoteTarget:number; remoteNetIncome:number;

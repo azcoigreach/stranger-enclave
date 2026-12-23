@@ -1,6 +1,6 @@
 """Recovering RCL4 sponsor with surveyed adjacent territory and no remote crew."""
 next(o for o in objs if o['type']=='controller').update(level=4,downgradeTime=40001)
-next(o for o in objs if o['type']=='storage')['store']['energy']=24500
+next(o for o in objs if o['type']=='storage')['store']['energy']=21500 if variant=='tight' else 24500
 extensions=[o for o in objs if o['type']=='extension']
 for o in extensions[:20]:
     o['storeCapacityResource']['energy']=o['store']['energy']=50

@@ -252,3 +252,31 @@ python3 tools/check-economy-baseline.py --shadow-policy "$lab/baseline/samples.j
 ```
 
 The first replay exercises the actual version transition. The second supplies the baseline version module to both builds so both see the identical mature observation ledger. It calls the public room and regional reports, verifies byte-identical serialized Memory across the calls, then compares native intents and the complete resulting Memory including the ledger. To check an advisory-only review correction, pass the reviewed policy checkout between the baseline and the candidate in both commands. The report replay also compares each owned room’s desired source equivalents between the two policy builds on every captured input. Both modes exercise the high CPU deferral gate. The live fixture measures the extra regional policy computation and all room computations separately after the bot's normal turn every 100 ticks. The checker reconciles the policy rates with the underlying retained observation windows.
+
+### Mine investment and reserve recovery (#111)
+
+Run `npm run validate` from the topic checkout. The investment, remote-budget, industry and claim-mission regressions cover migration, funding gaps, disjoint cash, real body and reservation costs, revalidation, expiry and repayment. The recovery fixture starts with an established RCL4 workforce, 1,300 spawn capacity, a 20,000 emergency floor and a 75,000 target. The ordinary and tight seeds have 24,500 and 21,500 storage energy. The control removes the neighboring source. The engine resets at tick 600 and introduces a hostile at 1,900. The eleven-room case retains the existing intervention at 900.
+
+Use two disposable worktrees. The harness on both sides must be identical. Each launcher needs two unused loopback ports. Set `server` to the local stock launcher directory.
+
+```bash
+here=$(pwd)
+lab=$(mktemp -d)
+git worktree add --detach "$lab/base" 153265aa5204b7f7370fa9e8d73a8820fd5b9542
+cp tests/fixtures/{regional-growth.js,mine-investment.py,mine-investment.js} "$lab/base/tests/fixtures/"
+mkdir "$lab/inputs"
+python3 "$lab/base/tools/run-private-world.py" "$server" regional-growth.py "$lab/base11" footprint 33500 4500
+COMPARE_WORLD="$lab/head11" COMPARE_INPUTS="$lab/inputs" NODE_OPTIONS="--require=$here/tools/capture-economy-ticks.cjs" \
+  python3 tools/run-private-world.py "$server" regional-growth.py "$lab/head11" footprint 33502 4500
+for variant in recovery tight; do
+  python3 "$lab/base/tools/run-private-world.py" "$server" mine-investment.py "$lab/base-$variant" "$variant" 33504 6000
+  python3 tools/run-private-world.py "$server" mine-investment.py "$lab/head-$variant" "$variant" 33506 6000
+done
+python3 tools/run-private-world.py "$server" mine-investment.py "$lab/control" control 33508 6000
+python3 tools/check-mine-investment.py --footprint "$lab/base11" "$lab/head11" \
+  --recovery "$lab/base-recovery" "$lab/head-recovery" "$lab/base-tight" "$lab/head-tight" --control "$lab/control"
+"$server/resources/node" --no-node-snapshot tools/compare-economy-intents.cjs --report-isolation \
+  "$server" "$lab/head11" "$lab/inputs" "$here" "$here"
+```
+
+The stock replay runs the candidate twice on each captured input at ordinary and deferred CPU levels. One copy additionally queries every room and regional report. All native intents and the full serialized Memory must match. The verifier reconciles accepted crew purchases with the settled observation ledger, checks the minimum recovery-room bank on every tick, and requires actual delivery and repayment after investment. For repeatability checks, add independently seeded footprint directories to `--footprint`.

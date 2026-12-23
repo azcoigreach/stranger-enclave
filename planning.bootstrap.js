@@ -87,6 +87,7 @@ function deliveryBuffer(colony,record,allowed){
 /** @param {ColonySnapshot} colony @param {ColonyRecord} record @param {() => boolean} allowed */
 function run(colony, record, allowed) {
   layout.observe(colony, record);
+  const priorProject=record.industryProject;
   delete record.industryProject;
   if (colony.hostiles.length) { record.planning = 'HOSTILES_PRESENT'; return; }
 
@@ -111,7 +112,7 @@ function run(colony, record, allowed) {
     if(deliveryBuffer(colony,record,allowed))return;
     if(links.run(colony,record,preservesAccess,allowed)) return;
     if(perimeter.build(colony,record,allowed)) return;
-    if(require("planning.industry").build(colony,record,allowed)) return;
+    if(require("planning.industry").build(colony,record,allowed,priorProject)) return;
     record.planning = record.perimeter && record.perimeter.status !== 'ENCLOSED' ? `PERIMETER_${record.perimeter.status}` : 'BOOTSTRAP_PHASE_COMPLETE'; return;
   }
   if(record.perimeterProposal) {record.planning='WAIT_VALIDATED_PERIMETER';return;}

@@ -46,18 +46,22 @@ function update(colony,record){
     missing.reduce((sum,p)=>sum+missingGoal(p)*REPAIR_COST,0);
   const constructionEnergy=colony.sites.reduce((sum,s)=>sum+Math.max(0,s.progressTotal-s.progress),0)+
     missing.filter(p=>!colony.sites.some(s=>s.structureType===p.type && s.pos.x===p.x && s.pos.y===p.y)).length;
+  const industryBacklog=colony.sites.reduce((sum,s)=>sum+
+    (funding.industryTypes.some(type=>type===s.structureType) ? Math.max(0,s.progressTotal-s.progress) : 0),0);
   const gatePositions=new Set([...colony.structures.filter(s=>s.structureType===STRUCTURE_RAMPART && s.my).map(s=>`${s.pos.x},${s.pos.y}`),
     ...planned.filter(p=>p.type===STRUCTURE_RAMPART).map(p=>`${p.x},${p.y}`)]);
   const rampartUpkeep=gatePositions.size*RAMPART_DECAY_AMOUNT/RAMPART_DECAY_TIME*REPAIR_COST;
   // Long-term wall HP is not a demand to fill storage with the entire repair bill.
   const reserveTarget=Math.max(config.defenseReserveTarget[level]||config.reserveTarget,2*reserveFloor)+Math.min(50000,constructionEnergy);
   if(!record.recoverySample || Game.time-record.recoverySample.tick>=100){
-    const rates=funding.observe(Memory.enclave?.observation,colony.room.name);
+    const rates=funding.observe(Memory.enclave?.observation,colony.room.name,record.recoverySample);
     record.recoverySample={tick:Game.time,rates};
   }
-  const obligations=(record.investment?.remaining || 0)+(record.replacementReserve || 0)+funding.bridge(record)+funding.project(record)+(record.forwardReserve || 0);
+  const project=Math.max(industryBacklog,funding.project(record));
+  const obligations=(record.investment?.remaining || 0)+(record.replacementReserve || 0)+funding.bridge(record)+
+    Math.max(0,project-Math.min(50000,constructionEnergy))+(record.forwardReserve || 0);
   const recoveryForecast=funding.forecast(record.recoverySample.rates,stored,reserveTarget,obligations,record.exportDemand || 0);
-  const reserveRecovery=recoveryForecast.sustainable;
+  const reserveRecovery=recoveryForecast.planned;
   const reserveDraw=Math.max(0,(stored-reserveTarget)/config.reserveRecoveryTicks);
   const emergency=barriers.some(s=>s.structureType===STRUCTURE_RAMPART && s.hits<Math.min(config.defenseEmergencyHits,policy.goal(colony,record,s)));
   const needed=Math.ceil((fortificationEnergy+constructionEnergy/BUILD_POWER)/config.fortificationHorizon+rampartUpkeep);
@@ -121,7 +125,7 @@ function update(colony,record){
   // Target reports long-term demand. Admissions separately require sustained evidence.
   const remoteTarget=pressure==='grow' ? Math.min(config.maxRemoteRooms,count+Math.max(needsMine ? 1 : 0,Math.ceil(remoteShortfall/Math.max(2,remoteNetIncome)))) :
     pressure==='retire' ? Math.max(0,count-1) : count;
-  record.budget={baseFloor,recovery:recoveryForecast,pressure,pressureSince,measuredSpawnLoad,expansionProvision,stored,reserveFloor,reserveTarget,constructionEnergy,fortificationEnergy,rampartUpkeep,spending,engineerWork,
+  record.budget={baseFloor,industryBacklog,recovery:recoveryForecast,pressure,pressureSince,measuredSpawnLoad,expansionProvision,stored,reserveFloor,reserveTarget,constructionEnergy,fortificationEnergy,rampartUpkeep,spending,engineerWork,
     desiredEngineerWork,desiredSpending,activeRemoteIncome,remoteDemand,remoteShortfall,reserveDraw,
     remoteTarget,remoteNetIncome,localNetIncome,reserveRecovery,stockDeltaPerTick,sampleTick,sampleStore,fortificationHits,
     fortificationStage:policy.tier(colony,record,barriers),

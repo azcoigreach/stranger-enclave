@@ -118,7 +118,7 @@ function update(c,memory,team){
       home.energyCapacityAvailable<1200||home.find(FIND_HOSTILE_CREEPS).length){delete c.assault;return false;}
     c.phase='assembly';c.reason='FUNDED_SIEGE';c.minimum=3;c.budget=cost;c.started=Game.time;c.progress=Game.time;record.campaignReserve=cost;
   }
-  if(!home?.storage||!record.budget||home.storage.store.energy<require('economy.funding').protectedCash(record)-(record.campaignReserve||0)+c.budget-c.spent||Game.time-c.started>700||home?.find(FIND_HOSTILE_CREEPS).length)return retreat('SIEGE_SPONSOR_OR_TIME_LIMIT');
+  if(!home?.storage||!record.budget||home.storage.store.energy<require('economy.funding').protectedCash(record,'campaign',home.storage.store.energy)-(record.campaignReserve||0)+c.budget-c.spent||Game.time-c.started>700||home?.find(FIND_HOSTILE_CREEPS).length)return retreat('SIEGE_SPONSOR_OR_TIME_LIMIT');
   c.objective=objective.id;a.target=choice.target.id;a.opening=choice.target.id!==objective.id?choice.target.id:undefined;
   if(c.phase==='assembly'){
     const rally=new RoomPosition(c.rally.x,c.rally.y,c.home);

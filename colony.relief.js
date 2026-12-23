@@ -26,7 +26,7 @@ function groundCapacity(home,room,memory,reservations) {
   if (!bank?.my || !dest || !bank.isActive() ||
       home.terminal?.isActive() && room.terminal?.isActive() || !donor?.budget || !child) return;
   if (!room.storage && child.groundHub && child.groundHub!==home.name) return;
-  const spare=room.storage ? growth.importTarget(donor) : growth.target(donor);
+  const spare=room.storage ? growth.importTarget(donor) : growth.target(donor,bank.store.energy);
   const space=dest.store.getFreeCapacity(RESOURCE_ENERGY) - (reservations.get(dest.id) || 0);
   const energy=bank.store.energy - spare - (reservations.get('pickup:'+bank.id) || 0);
   if (space<=0 || energy<=0) return;

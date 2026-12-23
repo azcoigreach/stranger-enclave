@@ -57,3 +57,40 @@ test('a queued industry transfer and independent local pickup cannot both fund a
   const progress=h.load('economy.investment').progress(room,rec,2000,new Map([['pickup:bank',500]]));
   assert.equal(progress.available,1800);assert.equal(progress.gap,200);
 });
+
+test('a scheduled project retains its funded cash while a junior mine saves the balance',()=>{
+  const h=harness(),rec={budget:{reserveFloor:10000},industryProject:{cost:2000,requiredStorage:12000},
+    investment:{remaining:2650}},room={storage:{id:'bank',store:{energy:12300}}};
+  assert.equal(h.load('industry.stock').spendable(rec,room,undefined,'industry'),2000);
+  assert.ok(h.load('industry.stock').spendable(rec,room)<0);
+});
+
+test('construction converts the industry pledge into remaining progress without reserving the site twice',()=>{
+  const h=harness(),fund=h.load('economy.funding'),rec={budget:{reserveFloor:10000,industryBacklog:1200},
+    industryProject:{requiredStorage:13000,cost:3000},investment:{remaining:2500}};
+  assert.equal(fund.project(rec),3000);
+  assert.equal(fund.protectedCash(rec,'construction',13500),12300);
+  delete rec.industryProject;assert.equal(fund.project(rec),1200);
+  assert.equal(fund.protectedCash(rec,'construction',11700),10500);
+});
+
+test('abundant measured surplus can recover a small strategic gap sooner than the planning horizon',()=>{
+  const model=harness().load('economy.funding');
+  const rates={balance:12,imports:0,exports:2,trend:9};
+  const p=model.forecast(rates,249000,250000,0,0);
+  assert.equal(p.desired,0.2);assert.equal(p.planned,0.2);
+  assert.equal(p.sustainable,10);assert.equal(p.eta,100);
+});
+
+test('confirmed recurring imports survive rotation until the next independent sample is available',()=>{
+  const h=harness(),model=h.load('economy.funding');
+  const flows={localHarvest:0,spawnEnergy:0,upgradeEnergy:0,buildEnergy:0,repairEnergy:0,towerEnergy:0,linkLoss:0,
+    transferFees:0,marketFees:0,groundIn:0,groundOut:0,terminalIn:6000,terminalOut:0,externalOut:0,sold:0};
+  const row={flows,ticks:1500,routes:{},storageDelta:0,storageIntervals:1500};
+  const previous={from:1501,to:3000,rooms:{A:row}},current={from:3001,to:3001,rooms:{A:{...row,ticks:1}}};
+  const old={tick:2990,rates:{balance:0,exports:0,imports:3,trend:0}};
+  assert.equal(model.observe({previous,current},'A',old).imports,3);
+  assert.equal(model.observe({previous,current},'A').imports,0);
+  current.rooms.A={...row,ticks:300,flows:{...flows,terminalIn:0}};
+  assert.equal(model.observe({previous,current},'A',old).imports,0);
+});

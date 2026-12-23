@@ -14,7 +14,13 @@ function quote(room,rec,memory,op,shared){
   const comparable=peers.length ? peers.reduce((n,p)=>n+(p.deliverySample?.rate || 0),0)/peers.length : Infinity;
   const gross=Math.min(op.grossIncome ?? 10,comparable);
   const net=gross-economics.remoteCosts({...op,reservationShare:shared ? 0 : 1});
-  return {cost,reservation:shared ? 0 : plan.reserveCost,net,payback:net>0 ? Math.ceil(op.travel+cost/net) : Infinity};
+  const parts=(plan.minerCost ? bodies.miner.length : 0)+2*plan.hauling/bodies.price([CARRY,MOVE])+
+    (!shared && plan.reserveCost ? bodies.reserver.length : 0);
+  const lead=2*op.travel+parts*CREEP_SPAWN_TIME;
+  const payback=net>0 ? Math.ceil(lead+cost/net) : Infinity;
+  const constraint=net<config.minimumRemoteNet ? 'UNPROFITABLE_REMOTE' :
+    payback>config.minePaybackLifetimes*CREEP_LIFE_TIME ? 'PAYBACK_TOO_LONG' : null;
+  return {cost,reservation:shared ? 0 : plan.reserveCost,net,payback,constraint};
 }
 /** @param {Room} room @param {ColonyRecord} rec @param {number} required @param {ReadonlyMap<string,number>} [reservations] */
 function progress(room,rec,required,reservations){
@@ -38,7 +44,7 @@ function shared(rec,op){return ranking.operations(rec).some(p=>p.sourceId!==op.s
 /** @param {Room} room @param {ColonyRecord} rec @param {BotMemory} memory @param {RemoteOperation} op @param {ReadonlyMap<string,number>} [reservations] */
 function propose(room,rec,memory,op,reservations){
   const q=quote(room,rec,memory,op,shared(rec,op));
-  if(q.net<config.minimumRemoteNet)return 'UNPROFITABLE_REMOTE';
+  if(q.constraint)return q.constraint;
   const p=progress(room,rec,q.cost,reservations);
   const old=rec.investment, same=old?.sourceId===op.sourceId;
   const advanced=!same || p.gap<old.gap;
@@ -68,7 +74,12 @@ function reconcile(colony,rec,memory){
     }else if(!op && f.decision==='ROUTE_INTERRUPTED'){f.decision='RECHECK_ROUTE';}
     else if(op && op.reason==='ACTIVE' && (Game.time%25===0 || f.decision==='ROUTE_INTERRUPTED')){
       const q=quote(room,rec,memory,op,shared(rec,op));
-      if(q.cost===0)delete rec.investment;
+      if(q.cost===0){op.startupPaid=true;delete rec.investment;}
+      else if(q.constraint){
+        if(!op.delivered)op.retiring=true;
+        if(rec.expansion)rec.expansion.capacityReason=q.constraint;
+        delete rec.investment;
+      }
       else{
         const p=progress(room,rec,q.cost);
         if(q.cost<f.remaining || p.gap<f.gap)f.advanced=Game.time;

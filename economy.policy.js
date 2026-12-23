@@ -134,7 +134,7 @@ function capacity(room,rec,supply,memory) {
     if (!spawns.length || (room.controller?.level || 0)<3 || room.energyCapacityAvailable<750) {constraint='HOME_CAPACITY';break;}
     c.reservationShare=sharing.has(c.room) ? 0 : 1;
     const quote=require('economy.investment').quote(room,rec,memory,c,sharing.has(c.room));
-    if (quote.net<config.minimumRemoteNet) {constraint='ROUTE_YIELD';continue;}
+    if (quote.constraint) {constraint=quote.constraint==='PAYBACK_TOO_LONG' ? quote.constraint : 'ROUTE_YIELD';continue;}
     const cost=quote.cost;
     const held=rec.investment?.sourceId===c.sourceId ? rec.investment.remaining : 0;
     const bootstrap=!room.storage && current+added===0;
@@ -316,7 +316,7 @@ function roomPolicy(name,memory,owners) {
   const startup=rec.investment;
   const investment=startup ? {...startup,...require('economy.investment').progress(room,rec,startup.remaining)} : null;
   const sustainableObjective=observedIncome===null ? null : Math.min(
-    desiredIncome-reserveRecovery+(rec.budget?.recovery?.sustainable || 0),
+    desiredIncome-reserveRecovery+(rec.budget?.recovery?.planned || 0),
     observedIncome+(investment?.decision==='FUNDED' && !investment.gap && !supply.ops.some(o=>o.sourceId===investment.sourceId && o.delivered>0) ? investment.net : 0));
   return {mode:'shadow',theoreticalIncome:desiredIncome,sustainableObjective,
     reserves:{emergency:rec.budget?.baseFloor ?? rec.budget?.reserveFloor ?? 0,strategic:rec.budget?.reserveTarget ?? 0,
