@@ -537,3 +537,14 @@ test('a separately affordable legacy startup cannot debit another mine or its re
  assert.equal(w.record.investment.remaining,3250);
  assert.equal(w.record.replacementReserve,1700);
 });
+
+for(const cause of ['stalled','lost storage'])test('a startup awaiting cancellation cannot renew its pledge by spawning: '+cause,()=>{
+ const w=fundedStartup();
+ if(cause==='stalled'){
+  w.h.Game.time=1521;
+  w.record.investment.checked=w.op.checked=w.mem.intel[w.op.room].lastSeen=1520;
+ }else w.home.room.storage.my=false;
+ assert.equal(w.request(),null);
+ w.h.load('economy.investment').reconcile(w.colony(),w.record,w.mem);
+ assert.equal(w.record.investment,undefined);
+});
