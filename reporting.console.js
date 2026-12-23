@@ -2,13 +2,17 @@
 
 const territory = require('territory.policy');
 const config = require('core.config');
+const observation = require('reporting.observation');
+const economyReport = observation.report;
 
 /** Console functions read current Memory at call time, surviving reloads without stale captures. */
 function status() {
   const memory = Memory.enclave;
   if (!memory) return { reason: 'NOT_INITIALIZED' };
   const samples = memory.samples.map(s => s.cpu).sort((a, b) => a - b);
+  const observed = economyReport();
   return {
+    economy:observed && {from:observed.from, to:observed.to, ...observed.block, performance:observed.performance},
     tick: Game.time, schema: memory.version, home: memory.home, block: memory.block,
     colonies: Object.keys(memory.colonies).length, cpuBucket: Game.cpu.bucket,
     pixels: { ...memory.pixels, enabled: memory.pixels?.enabled ?? false, generated: memory.pixels?.generated ?? 0 },
@@ -37,7 +41,7 @@ function roomReport(name) {
   const memory = Memory.enclave;
   const record = memory && memory.colonies[name];
   const defense=memory?.defense?.rooms[name];
-  return record ? { room: name, defense, ...record, observationAge: Game.time - record.lastSeen } : { room: name, defense, reason: defense ? 'DEFENDED_REMOTE' : 'UNKNOWN_ROOM' };
+  return record ? { room: name, defense, ...record, production:observation.roomReport(name), observationAge: Game.time - record.lastSeen } : { room: name, defense, reason: defense ? 'DEFENDED_REMOTE' : 'UNKNOWN_ROOM' };
 }
 
 function territoryReport() {
@@ -60,7 +64,9 @@ function explain(name) {
   return creep ? { creep: name, ...creep.memory } : roomReport(name);
 }
 
+
 function install() {
+  global.economyReport = economyReport;
   global.approvePerimeter = require('planning.migration').approve;
   global.status = status;
   global.roomReport = roomReport;
@@ -81,4 +87,4 @@ function record(memory) {
   }
 }
 
-module.exports = { install, record, status, roomReport, territoryReport, explain };
+module.exports = { economyReport, install, record, status, roomReport, territoryReport, explain };

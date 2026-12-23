@@ -11,6 +11,7 @@ const defense = require('defense.basic');
 const planning = require('planning.bootstrap');
 const layout = require('planning.layout');
 const reporting = require('reporting.console');
+const observation = require('reporting.observation');
 const economyMetrics = require('economy.metrics');
 const controllerTraffic = require('movement.controller');
 const intel = require('territory.intel');
@@ -104,7 +105,8 @@ module.exports.loop = function loop() {
     }
     runtime.guard(memory, `sign:${name}`, () => require('reporting.signs').owned(colony, record));
   }
-  runtime.guard(memory,'regional-supply',()=>require('economy.growth').assign(colonies,memory));
+  let regionalSupply = false;
+  runtime.guard(memory,'regional-supply',()=>{ regionalSupply = !!require('economy.growth').assign(colonies,memory); });
   for (const colony of colonies) {
     runtime.guard(memory, 'industry:' + colony.room.name, () =>
       require('industry.local').run(colony,memory.colonies[colony.room.name],memory,evacuated));
@@ -119,10 +121,19 @@ module.exports.loop = function loop() {
     runtime.guard(memory, "site-access:" + colony.room.name, () => require("movement.yield").clearSites(colony));
     runtime.guard(memory, `operations:${colony.room.name}`, () => operations.update(colony,memory,memory.colonies[colony.room.name]));
   }
+  /** @type {Record<string,Record<string,number>>} */ const crewCpu = {};
+  const sampleCrew = Game.time % observation.SAMPLE_INTERVAL === 0;
   for (const creep of Object.values(Game.creeps).sort((a,b) => a.name.localeCompare(b.name))) {
     if(evacuated.has(creep.name))continue;
     if (!['scout','remoteMiner','remoteHauler','reserver'].includes(creep.memory.role || '')) continue;
+    const {role, home, sourceId} = creep.memory;
+    const timed = sampleCrew && home && sourceId && (role === 'remoteHauler' || role === 'remoteMiner');
+    const start = timed ? Game.cpu.getUsed() : 0;
     runtime.guard(memory, `traveler:${creep.name}`, () => travelers.run(creep,memory,deliveries));
+    if (timed) {
+      const roomCpu = crewCpu[home] ||= {};
+      roomCpu[sourceId] = (roomCpu[sourceId] || 0) + Game.cpu.getUsed() - start;
+    }
   }
   const spawns = colonies.reduce((sum, colony) => sum + colony.spawns.length, 0);
   if (!spawns) runtime.alert(memory, 'no-spawn', 'NO_SPAWN: bootstrap support is unavailable; setup/respawn is required if extinct');
@@ -143,4 +154,6 @@ module.exports.loop = function loop() {
     runtime.guard(memory,'claim-ranking',()=>require('expansion.ranking').update(memory));
   runtime.guard(memory, 'reporting', () => reporting.record(memory));
   runtime.guard(memory, 'pixels', () => require('economy.pixels').run(memory, colonies));
+  runtime.guard(memory, 'economy-observation', () =>
+    observation.record(colonies, memory, regionalSupply || memory.claimRanking?.tick === Game.time, crewCpu));
 };

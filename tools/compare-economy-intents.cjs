@@ -1,0 +1,90 @@
+'use strict';
+// Stock engine 4.3.0 offline replay. Start each build in a fresh isolate on each
+// captured input. Compare native intents and Memory, including the spawn decisions.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const v8 = require('node:v8');
+const {gunzipSync} = require('node:zlib');
+
+const [server, world, inputs, ...builds] = process.argv.slice(2);
+if (builds.length < 2) throw Error('Expected server, fixture world, inputs, baseline checkout and comparison checkout(s)');
+const packages = path.resolve(server, 'package/node_modules');
+const root = path.join(packages, '@screeps/driver');
+const driver = require(root);
+const vms = require(path.join(root, 'lib/runtime/user-vm'));
+const ivm = require(path.join(packages, 'isolated-vm'));
+
+const db = JSON.parse(fs.readFileSync(path.join(world, 'db.json')));
+const rows = name => db.collections.find(c => c.name === name).data;
+const terrain = rows('rooms.terrain');
+const worldSize = require(path.join(packages, '@screeps/common')).calcWorldSize(rows('rooms'));
+driver.getWorldSize = () => worldSize;
+require(path.join(root, 'lib/path-finder')).init(require(path.join(root, 'native/build/Release/native')), terrain);
+const size = terrain.length * 2500, buffer = new SharedArrayBuffer(size);
+const cells = new Uint8Array(buffer), roomOffsets = {};
+for (const [index, room] of terrain.entries()) {
+  roomOffsets[room.room] = index*2500;
+  cells.set(Array.from(room.terrain, Number), index*2500);
+}
+
+const modules = builds.map(dir => Object.fromEntries(fs.readdirSync(dir)
+  .filter(n => n.endsWith('.js'))
+  .map(n => [n === 'main.js' ? 'bot' : n.slice(0,-3), fs.readFileSync(path.join(dir,n),'utf8')])));
+
+async function run(input, build, cpu) {
+  const userId = String(build);
+  await vms.create({userId, staticTerrainData:{buffer,roomOffsets}, staticTerrainDataSize:size, codeTimestamp:1});
+  const userCode = {...modules[build], fixture:input.userCode.main,
+    main:`module.exports.loop=function(){Game.cpu.getUsed=()=>${cpu};require('fixture').loop();};`};
+  const data = new ivm.ExternalCopy({...input,userCode});
+  try {
+    const loop = await vms.get(userId).start.apply(undefined, [data.copyInto()]);
+    let result;
+    try { result = await loop.apply(undefined, [], {timeout:5000}); }
+    finally { loop.release(); }
+    assert.equal(result.error,undefined);
+    assert.equal(result.type,'done');
+    const memory = JSON.parse(result.memory.data);
+    assert.equal(memory.enclave.samples.at(-1).cpu,cpu);
+    assert.deepEqual(memory.enclave.alerts,{});
+    delete memory.enclave.observation;
+    return {intents:result.intentsList, memory};
+  } finally {
+    data.release();
+    vms.clear(userId);
+  }
+}
+
+async function compare() {
+  const files = fs.readdirSync(inputs).filter(n => n.endsWith('.v8.gz')).sort((a,b) => parseInt(a)-parseInt(b));
+  const ticks = new Set(files.map(n => parseInt(n)));
+  const samples = fs.readFileSync(path.join(world,'samples.jsonl'),'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(samples.at(-1).t,4500,'The comparison needs the complete footprint run');
+  const purchases = samples.flatMap(s => s.mineBirths || []);
+  assert.ok(purchases.length > 0,'Missing fixture purchase trace');
+  for (const t of [1,601,925,1500,1501,4500,...purchases.map(p => p.tick)])
+    assert.ok(ticks.has(t),'Missing footprint input at tick '+t);
+  for (const cpu of [10,220]) {
+    let spawnIntents = 0;
+    const mineSpawns = [];
+    for (const file of files) {
+      const input = v8.deserialize(gunzipSync(fs.readFileSync(path.join(inputs,file))));
+      const expected = await run(input,0,cpu);
+      for (let i=1;i<builds.length;i++) {
+        const actual = await run(input,i,cpu);
+        const where = `tick ${input.time}, CPU ${cpu}, ${builds[i]}`;
+        assert.deepEqual(actual.intents, expected.intents, 'Intent difference at '+where);
+        assert.deepEqual(actual.memory, expected.memory, 'Operational Memory difference at '+where);
+      }
+      for (const entity of Object.values(expected.intents)) {
+        if (!entity.createCreep) continue;
+        spawnIntents++;
+        const name = entity.createCreep.name;
+        if (/^(reserver|remoteMiner|remoteHauler)-W7N6-/.test(name)) mineSpawns.push(name);
+      }
+    }
+    console.log(JSON.stringify({cpu, inputs:files.length, builds:builds.length, spawnIntents, mineSpawns}));
+  }
+}
+compare().catch(e => { console.error(e); process.exitCode=1; });

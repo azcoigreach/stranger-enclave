@@ -194,3 +194,39 @@ The regional scenario seeds a working mine and charges its two initial bodies ag
 On stock engine 4.3.0 the regional mine delivered 19,553 energy against 13,750 of crew costs in the first 4,500 ticks. The new room had a completed spawn at the tick 6,100 sample. By tick 8,500 the interior room had received 63,520 through its terminal, delivered 3,105 to its pre-storage neighbor and recovered from a low of 99,150 in storage to 109,078. The donor used both income and accumulated stock, staying above its reserve floor at every sample. All three original rooms recorded controller and building progress. The donor still had a negative operating balance and remained ineligible to sponsor another claim.
 
 In the separate buffer scenario, remote haulers deposited 3,348 energy in the new container and controller progress reached 14,993. The direct market purchase settled 4,822 energy, consumed 159 energy for the deal and cost 433,980 credits. The standing bid settled all 5,000 units for 603,750 credits including its listing fee. Two sales of surplus hydrogen earned 360,000 credits, used 60 energy for fees and left 3,000 hydrogen in the colony.
+
+### Expansion economy baseline (#108, #109)
+
+Use the same fixture wrapper with the merged #107 game modules and the reporting build. The launcher creates a new database for each run. From the reporting worktree, set `server` to the installed private server directory and `lab` to a new scratch directory. Use unused loopback port pairs.
+
+```sh
+lab=$(mktemp -d)
+git worktree add --detach "$lab/base" 7c8eb243fb5790825ae8cfb4a2d54c63a3b25945
+cp tests/fixtures/{regional-growth.js,regional-growth.py,block-observation.py} "$lab/base/tests/fixtures/"
+python3 "$lab/base/tools/run-private-world.py" "$server" regional-growth.py "$lab/base11" footprint 33210 4500
+python3 tools/run-private-world.py "$server" regional-growth.py "$lab/candidate11" footprint 33212 4500
+python3 tools/check-economy-baseline.py "$lab/base11/samples.jsonl" "$lab/candidate11/samples.jsonl"
+```
+
+Repeat the pair with variant `observation` for #107's three-colony fixture, using new database directories. Run the `purchase` scenario and checker above to verify actual paid energy, credits and fees against a second player's sale. The baseline checker compares starting RCLs, reset, interruption, CPU, spawn occupancy and donor deliveries. It reconciles the three contiguous 1,500-tick reports with the engine observations. Record the engine and runtime versions, revisions, CPU limit and tick range alongside the output. Compare policy on identical replay inputs. Separate engine runs can diverge through path choices and optional CPU gating.
+
+The eleven-room fixture reflects shard0 at tick 79,911,761. It preserves the relative positions, 18 local sources, two RCL 2, three RCL 3, three RCL 4 and three RCL 6 colonies. E43S18 maps to W7N6, E42S18 to W8N6 and E43S17 to the interrupted W7N7 mine. Three other historical mining destinations are available. Workers, infrastructure, reserves, terrain and room connections are fixture inputs. Both builds start with the same funded miner and hauler, which cost 1,550 energy before the observation. The reset is requested at 600, the ten-tick visitor at 900 and the experiment stops before the GCL increase at 4,600.
+
+The [recorded comparison](validation/2026-12-22-expansion-economy.md) includes the three measured windows, CPU peaks, spawn utilization, stock trends and retained Memory size.
+
+To investigate differences between independent runs, the footprint wrapper also records the accepted spawn tick, cost, reason and remaining reservation for each seeded mine purchase. Compare repeated 4,500-tick runs of the *same* build as a control. Net for this fixture is the original operation’s delivered counter less its accepted spawn spend and the two seeded bodies (1,550 energy).
+
+For a same-input comparison, the stock 4.3.0 runner can also capture the inputs to those purchases, the reset, the interruption and window transitions. From the reporting worktree, with the `server`, `lab` and instrumented `$lab/base` checkout created above, run:
+
+```sh
+here=$(pwd)
+git worktree add --detach "$lab/original117" 913d0f1
+mkdir "$lab/inputs"
+COMPARE_WORLD="$lab/traced107" COMPARE_INPUTS="$lab/inputs" \
+  NODE_OPTIONS="--require=\"$here/tools/capture-economy-ticks.cjs\"" \
+  python3 "$lab/base/tools/run-private-world.py" "$server" regional-growth.py "$lab/traced107" footprint 33520 4500
+"$server/resources/node" --no-node-snapshot tools/compare-economy-intents.cjs \
+  "$server" "$lab/traced107" "$lab/inputs" "$lab/base" "$lab/original117" "$here"
+```
+
+The replay runs each build in a fresh engine isolate on the same terrain, room objects, event logs, markets, bucket and serialized Memory. Fixed CPU readings of 10 and 220 exercise both sides of the 210-CPU optional-work gate. It compares the complete native intent list and all Memory except the observation ledger. Replay outputs stay offline. The unmodified CPU readings in the independent runs measure actual workload.
