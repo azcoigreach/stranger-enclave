@@ -819,3 +819,18 @@ test('an accepted productive reserver draws only its own sampled provision after
  assert.equal(rec.replacementReserve,1700);
  assert.notEqual(w.request()?.sourceId,op.sourceId);
 });
+
+test('capacity changes reopen a physically reachable marginal route without reopening a failed path',()=>{
+ for(const distance of [150,null]){
+  const w=fundedStartup();let paths=0;
+  w.h.load('movement.remote').distance=()=>{paths++;return distance;};
+  w.update(119);
+  assert.equal(w.op.reason,'NO_ECONOMIC_ROUTE');assert.equal(paths,1);
+  w.h.Game.time=120;w.home.room.energyCapacityAvailable=1200;
+  assert.equal(w.request()?.role,distance===null?undefined:'remoteHauler');
+  w.update(120);
+  assert.equal(w.op.routeValid,distance!==null);assert.equal(paths,1);
+  w.home.room.energyCapacityAvailable=1800;
+  assert.equal(w.request(),null);assert.equal(paths,1);
+ }
+});
