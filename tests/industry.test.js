@@ -564,6 +564,17 @@ test('two buyers share one donor budget including fees regardless of room enumer
     assert.equal(calls[0][1].roomName,b.room.name);
     assert.equal(calls[0][1].totalAmount,5000);
   }
+  // When the first room already has a bid, direct the flexible donor to the other buyer.
+  const {a,colonies,calls,memory,orders,run}=marketWorld(['W5N1','W6N1','W7N1']);
+  colonies[2].room.storage.store.energy=15000;
+  run(100);
+  const bid=calls[0][1];
+  assert.equal(bid.roomName,a.room.name);
+  orders.active={...bid,id:'active',created:100,remainingAmount:5000};
+  colonies[2].room.storage.store.energy+=5500;
+  run(200);
+  assert.equal(memory.market.bid?.id,'active');
+  assert.equal(calls.length,1);
 });
 
 test('a pending small energy send covers only its payload and debits its donor for payload and fee',()=>{

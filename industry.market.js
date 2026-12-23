@@ -39,11 +39,15 @@ function residualNeeds(hubs,colonies,memory,reservations){
     return {colony,room,record,headroom,spare};
   }).sort((a,b)=>a.room.name.localeCompare(b.room.name));
   const hubsByName=new Set(hubs.map(c=>c.room.name));
+  const bidRoom=memory.market?.bid?.room;
+  // Cover other buyers first so flexible internal supply can coexist with a funded bid.
+  const destinations=rooms.filter(c=>hubsByName.has(c.room.name)).sort((a,b)=>
+    Number(a.room.name===bidRoom)-Number(b.room.name===bidRoom));
   /** @type {Map<string,number>} */ const needs=new Map();
   /** @type {Map<string,number>} */ const space=new Map();
-  for(const dest of rooms){
+  for(const dest of destinations){
     const {room,record}=dest;
-    if(!hubsByName.has(room.name) || !room.terminal || !record.growth)continue;
+    if(!room.terminal || !record.growth)continue;
     const incoming=inbound.get(room.name);
     const free=Math.max(0,room.terminal.store.getFreeCapacity()-(incoming?.cargo || 0));
     space.set(room.name,free);
