@@ -56,3 +56,22 @@ With two accessible home sources, full local harvest and healthy reserves, the d
 - **#116, rollout evidence.** Include lower-throughput frontiers, enclosed rooms and mature RCL8 with and without demand. Match engine inputs for parity, then use repeated worlds and a larger footprint to measure the consequences of enabling each subsequent policy. Growth improvement, higher mining limits and claim speed remain questions for those trials.
 
 [Instructions for reproducing the private worlds and native replay](../TESTING.md#shadow-growth-policy-110)
+
+## Review corrections and readiness
+
+The reviewed head was `29c6cf5`. Six regressions in `e1b890b` failed on that implementation. Runtime corrections are in `02c0efd`. All 474 tests and both deterministic fixtures passed on the corrected code.
+
+| Scenario | Verified result |
+| --- | --- |
+| Failed admitted mine, including the legacy operation shape | A false path flag or `NO_ECONOMIC_ROUTE` records an interruption with zero forecast. The report retains the operation, its measured economics and the specific recovery reason. An inaccessible prospect by itself leaves the colony enclosed. |
+| Assigned adjacent `supplyHome` | A stored colony can request an energy load before the carrier exists. The complete path, donor funding and receiving space must all be available. The same result survives serialized Memory and a VM reset. |
+| Active terminal pair | Disconnected endpoints give no supply route despite a saved ground assignment. Connected endpoints with a funded energy request can use the terminal. A threatened donor is excluded on either transport mode. |
+| Full, occupied or reserved ground endpoint | A full store, blocked approach or fully reserved receiving space prevents a request. Reopening the approach or freeing 100 capacity permits at most 100. A reserved pickup reduces available donor energy. Tick-local reservations expire across ticks and resets. |
+| Delivery thresholds | With a 1,000-energy ground threshold, a stock deficit of 999 names the potential supplier with zero actionable energy. At 1,000 the report and the operational relief request agree. A loaded carrier suppresses a duplicate request. |
+| Terminal relief in transit | Both the reporter and terminal dispatcher wait below the threshold after inbound relief is counted. At the threshold, the reported 1,000-energy load matches the actual send intent. |
+
+The same 26 captured stock-engine inputs were replayed at CPU 10 and 220 against v0.2.117, the reviewed PR and the correction. All native intents and operational Memory matched. The second replay queried the public room and regional reports against identical mature ledgers. Complete Memory remained identical. All **572 room-level desired source counts** matched the reviewed policy on identical inputs. The deterministic high-demand fixture still reports 22 desired, one affordable and an operational target of two.
+
+A fresh eleven-room stock-engine world ran ticks 1–4,500 with the same reset and hostile interruption as the baseline. The footprint checker reconciled all three observation windows, confirmed resumed deliveries and found zero alerts. Across 45 probes (495 room reports), one report recommended an actionable import and 80 retained a potential supplier while waiting (67 below the stock threshold and 13 pending terminal work). The observer measured zero persistent Memory changes across every probe. The regional policy query averaged 0.973 CPU. All eleven room queries together averaged 0.567 CPU.
+
+At tick 1,900, W8N5 reported a 450-energy load from W9N5. The same tick recorded the new W9N5 relief carrier assigned to W8N5. At tick 4,500 W7N6 reported 23 desired source equivalents and 2 affordable sources. W8N6 reported `WAIT_FOR_IMPORT` with `DELIVERY_THRESHOLD`. Each room’s load is an eligibility assessment. The existing allocator, carrier and terminal code still own the actual delivery.

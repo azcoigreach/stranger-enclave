@@ -243,6 +243,8 @@ test('an admitted mine with a failed path is interrupted, while an inaccessible 
     assert.equal(p.roles.includes('interior'),false);
     assert.ok(p.desiredRemoteSources>0);
   }
+  delete record.expansion.remotes;
+  record.expansion.remote=op;
   info.sources[0].slots=[];
   assert.equal(policy().territoryStatus,'interrupted');
   op.retiring=true;
