@@ -281,8 +281,10 @@ function request(colony,memory,record) {
   }
   const heldView=held && views.get(held.sourceId);
   const heldPrice=heldView && storage?.my && !expired ? price(heldView) : undefined;
-  if(pledge && heldPrice && (!heldPrice.quote.constraint || heldPrice.quote.cost>pledge.remaining))
+  if(pledge && heldView && heldPrice &&
+      (heldPrice.quote.cost>pledge.remaining || (investment.eligibleRoute(heldView,memory) && !heldPrice.quote.constraint))){
     investment.revalue(colony.room,record,pledge,heldPrice.quote);
+  }
   const available=storage?.my && record.budget ? investment.progress(colony.room,record,0).available : Infinity;
   const authorizedOwners=new Set();
   /** @type {{request:SpawnRequest,productive:boolean}[]} */

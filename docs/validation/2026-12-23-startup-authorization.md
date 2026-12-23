@@ -1,8 +1,16 @@
 # Remote startup authorization after PR #119
 
+## Physical route failure during startup arbitration
+
+On reviewed commit `1b07761`, both a previously invalid route and a failed tick-119 path refresh produced an unconstrained 1,300-energy quote after a hauler arrived. With 4,550 available above the protected floor, arbitration reduced the existing 2,500 commitment and requested the competing 3,250 startup. Both cases failed in the test-only commit `ef89d90`. Reproduce with `node --test tests/remote-budget.test.js` on that commit. [Review discussion 5039103935](https://github.com/azcoigreach/stranger-enclave/pull/120#discussion_r5039103935)
+
+Arbitration now checks the current route before accepting a lower unconstrained quote. Both failed routes hold 2,500, block the competing request and release their commitments during ordinary reconciliation. On a failed route, losing the remaining crew raises the protected bill to 3,250. An eligible route releases 1,200 and admits the competing source. That revaluation leaves the last progress at tick 19 and the stalled investment expires at tick 1,520.
+
+All 91 remote-budget cases and all 545 repository tests passed, along with TypeScript and syntax/import checks on 75 game modules. Both deterministic fixtures matched across processes, including reset and reversed order. Native replays compared the correction to `1b07761` on 26 saved eleven-room ticks at CPU usage 10 and 220. All 52 comparisons matched on intents and Memory, and all 572 room-level desired-source results matched. Separately, calling the console reports produced identical intents and Memory in all 52 pairs on the corrected build.
+
 ## Seven review corrections on PR #120
 
-The reviewed revision was `cc7a4c0`. Commits `7ff1bc5` and `e1bc075` implement the seven requested corrections. Three related follow-up conversations arrived during verification. Commit `f67e86a` covers all three. With the final regression file, the reviewed runtime fails 26 of 87 remote-budget cases. The corrected runtime passes all 87, including every case from the original authorization fix. The first review test commit `0dc3e9c` introduced 14 failures before game-code edits. Later tests cover competing savings candidates, stalled commitments, handoff, detours and capacity-driven recovery. The existing productive-replacement fixture now identifies a real surveyed second source and retains its original financial assertions.
+The reviewed revision was `cc7a4c0`. Commits `7ff1bc5` and `e1bc075` implement the seven requested corrections. Three related follow-up conversations arrived during verification. Commit `f67e86a` covers all three. With the regression file at `1b07761`, the reviewed runtime fails 26 of 87 remote-budget cases. The corrected runtime passes all 87, including every case from the original authorization fix. The first review test commit `0dc3e9c` introduced 14 failures before game-code edits. Later tests cover competing savings candidates, stalled commitments, handoff, detours and capacity-driven recovery. The existing productive-replacement fixture now identifies a real surveyed second source and retains its original financial assertions.
 
 | Copilot thread | Reviewed behavior | Corrected behavior and regression |
 | --- | --- | --- |
