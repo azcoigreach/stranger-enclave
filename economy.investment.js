@@ -61,8 +61,10 @@ function quote(room,rec,memory,op,shared=reservationOwner(rec,op,memory)!==op.so
     payback>config.minePaybackLifetimes*CREEP_LIFE_TIME ? 'PAYBACK_TOO_LONG' : null;
   return {cost,reservation:shared ? 0 : plan.reserveCost,net,payback,constraint};
 }
-/** @param {Room} room @param {ColonyRecord} rec @param {number} required @param {ReadonlyMap<string,number>} [reservations] */
-function progress(room,rec,required,reservations){
+/** Balance after senior obligations, including productive replacements. Keep any
+ * deficit when evaluating a draw on a specific replacement provision.
+ * @param {Room} room @param {ColonyRecord} rec @param {ReadonlyMap<string,number>} [reservations] */
+function startupCash(room,rec,reservations){
   const bank=room.storage,haul=rec.industry?.haul;
   const queued=bank && haul?.from===bank.id && haul.resource===RESOURCE_ENERGY ? haul.amount : 0;
   const pickup=reservations?.get('pickup:'+bank?.id) || 0;
@@ -72,7 +74,24 @@ function progress(room,rec,required,reservations){
     const job=c.memory.industryJob;
     return sum+(job && job.from===bank?.id && job.to===haul?.to && job.resource===RESOURCE_ENERGY ? c.store.energy : 0);
   },0) : 0;
-  const available=Math.max(0,(room.storage?.store.energy || 0)-funding.protectedCash(rec,'startup')-pickup-Math.max(0,queued-inTransit));
+  return (room.storage?.store.energy || 0)-funding.protectedCash(rec,'startup')-pickup-Math.max(0,queued-inTransit);
+}
+/** @param {ColonyRecord} rec @param {RemoteOperation} op @param {string} owner
+ * @param {number} cost @param {number} available Balance after all senior obligations. */
+function canFundReserver(rec,op,owner,cost,available){
+  const pledge=rec.investment;
+  // Without a competing startup, the established owner keeps its ordinary replacement priority.
+  if(!pledge && op.delivered && op.sourceId===owner)return true;
+  const provision=op.delivered ? Math.min(cost,rec.replacementReserve || 0,rec.replacementProvisions?.[op.sourceId]?.reserver || 0) : 0;
+  let held=pledge && pledge.sourceId!==op.sourceId ? pledge.remaining : 0;
+  // A fully provisioned replacement can draw its own cash while a junior startup
+  // is still saving. Preserve every unit the startup has actually accumulated.
+  if(pledge && provision===cost)held=Math.max(0,held-pledge.gap);
+  return held+cost<=available+provision;
+}
+/** @param {Room} room @param {ColonyRecord} rec @param {number} required @param {ReadonlyMap<string,number>} [reservations] */
+function progress(room,rec,required,reservations){
+  const available=Math.max(0,startupCash(room,rec,reservations));
   const gap=Math.max(0,required-available);
   const surplus=rec.budget?.recovery?.surplus || 0;
   return {available,gap,eta:!gap ? 0 : surplus>0 ? Math.ceil(gap/surplus) : null};
@@ -184,4 +203,4 @@ function spawned(rec,op,req,name,cost){
     rec.replacementReserve=Math.max(0,(rec.replacementReserve || 0)-released);
   }
 }
-module.exports={eligibleRoute,progress,quote,surveyedPledge,reservationOwner,revalue,propose,reconcile,spawned};
+module.exports={eligibleRoute,startupCash,canFundReserver,progress,quote,surveyedPledge,reservationOwner,revalue,propose,reconcile,spawned};

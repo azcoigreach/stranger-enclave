@@ -1,5 +1,21 @@
 # Remote startup authorization after PR #119
 
+## Funding a shared reserver after its startup route fails
+
+On `ae96889`, a saved route failure and a failed same-tick refresh each promoted a productive peer and authorized its 1,300-energy reserver using the only 1,300 held for the startup. With an interrupted route, arbitration also reduced the startup commitment to zero before reconciliation. The test-only commit `6c95338` reproduced these failures. Commit `74e1909` adds controls for ordinary productive replacements and partially funded startups. The final test-only commit `26a3a3a` checks the one-energy boundary on earmarked funds. Run `node --test tests/remote-budget.test.js` there to reproduce all 13 failures against the reviewed runtime. [Discussion 5039378252](https://github.com/azcoigreach/stranger-enclave/pull/120#discussion_r5039378252)
+
+| Scenario | Verified outcome |
+| --- | --- |
+| Previously failed route, same-tick path failure, or interrupted startup | After a global reset, repeated arbitration holds the full 1,300. A spare 1,299 cannot authorize the peer. A spare 1,300 permits one reserver request. The same-tick failure takes one path search. |
+| Extra 1,300 assigned to another source, the peer’s hauler, an aggregate replacement balance, or a queued industry pickup | Each obligation blocks spending that energy on the promoted reserver. Losing storage before reconciliation also blocks the draw. |
+| Fully funded provision for the peer’s own reserver | The peer can draw its provision when the startup has saved either zero or 500 of its 1,300 bill. In each case, one energy below the combined funded balances blocks the purchase. A merely recorded provision cannot claim the same 1,300 already backing the startup. A funded alternate can cover the room when the preferred owner lacks funds in either iteration order. |
+| Valid original owner or ordinary productive replacement | The funded startup retains the request while its route is valid. An established owner with no startup commitment keeps its normal replacement priority at a low storage balance. |
+| Rejected and accepted spawn intents | The spawn coordinator records zero spend on rejection. A subsequent success charges the productive peer exactly 1,300 and draws its reserver provision once when present. Repeated arbitration, a VM reset and the pending creep becoming visible produce no second purchase. Normal reconciliation releases the canceled startup. |
+
+All 106 remote-budget cases passed. `npm run validate` passed all 560 tests, TypeScript, syntax/import checks for 75 game modules and both isolated-process deterministic fixtures. The fixtures matched across time zones, reversed order and a runtime reset with SHA-256 `986e5e728ca606b9d1fd48cfc74ef5d9e5a85570624e312da1d339b5f183bc84`.
+
+The native engine replay used identical inputs from 26 eleven-room ticks at CPU usage 10 and 220. Across all 52 comparisons against `ae96889`, intents and Memory matched, including 17 spawn intents at each CPU level. All 572 room-level desired-source results matched. Separate replays of the corrected build with and without console reporting also matched on intents and Memory in all 52 pairs.
+
 ## Physical route failure during startup arbitration
 
 On reviewed commit `1b07761`, both a previously invalid route and a failed tick-119 path refresh produced an unconstrained 1,300-energy quote after a hauler arrived. With 4,550 available above the protected floor, arbitration reduced the existing 2,500 commitment and requested the competing 3,250 startup. Both cases failed in the test-only commit `ef89d90`. Reproduce with `node --test tests/remote-budget.test.js` on that commit. [Review discussion 5039103935](https://github.com/azcoigreach/stranger-enclave/pull/120#discussion_r5039103935)

@@ -281,11 +281,12 @@ function request(colony,memory,record) {
   }
   const heldView=held && views.get(held.sourceId);
   const heldPrice=heldView && storage?.my && !expired ? price(heldView) : undefined;
-  if(pledge && heldView && heldPrice &&
-      (heldPrice.quote.cost>pledge.remaining || (investment.eligibleRoute(heldView,memory) && !heldPrice.quote.constraint))){
-    investment.revalue(colony.room,record,pledge,heldPrice.quote);
+  if(pledge && heldView && heldPrice){
+    const quote=heldPrice.quote;
+    if(quote.cost>pledge.remaining || (heldView.reason==='ACTIVE' && !quote.constraint && investment.eligibleRoute(heldView,memory)))
+      investment.revalue(colony.room,record,pledge,quote);
   }
-  const available=storage?.my && record.budget ? investment.progress(colony.room,record,0).available : Infinity;
+  const available=storage?.my && record.budget ? investment.startupCash(colony.room,record) : pledge ? -Infinity : Infinity;
   const authorizedOwners=new Set();
   /** @type {{request:SpawnRequest,productive:boolean}[]} */
   const alternateReservers=[];
@@ -299,25 +300,24 @@ function request(colony,memory,record) {
     if(!established && missingBuildings.some(b=>b.type!==STRUCTURE_WALL && b.type!==STRUCTURE_RAMPART)) continue;
     const observation=memory.intel[saved.room];
     if (!observation || observation.kind !== 'controller' || !intel.safe(observation,colony.controller.owner?.username || '')) continue;
-    let plan,owner;
+    let plan,owner,startupQuote;
     if(!op.delivered){
       if(colony.controller.level<3 || !observation.sources ||
           !territory.contains(op.room,memory.block) || !Object.values(Game.map.describeExits(home) || {}).includes(op.room))continue;
       if(pledge && (!storage?.my || !heldPrice))continue;
       const priced=saved===held ? heldPrice : price(op);
       if(!priced || priced.quote.constraint)continue;
-      ({plan,owner}=priced);
+      ({plan,owner,quote:startupQuote}=priced);
       const other=pledge && pledge.sourceId!==op.sourceId ? pledge.remaining : 0;
       // A junior source cannot treat another unpaid owner's reserver as free. A
       // current pledge or that owner's recorded replacement provision already holds it.
       const covered=owner===op.sourceId || owner===pledge?.sourceId && pledge.reservation>0 ||
         (record.replacementProvisions?.[owner]?.reserver || 0)>=plan.reserveCost;
-      if(priced.quote.cost+other+(covered ? 0 : plan.reserveCost)>available)continue;
+      if(priced.quote.cost+other+(covered ? 0 : plan.reserveCost)>Math.max(0,available))continue;
     }else{
       plan=bodies.crew(colony.room,op,observation,record,roster);
       owner=investment.reservationOwner(record,op,memory,current);
     }
-    if(owner===op.sourceId)authorizedOwners.add(op.room);
     const common={targetRoom:op.room,sourceId:op.sourceId,priority:11};
     const {carry,pairs}=plan;
     // Bootstrap transport and production before optional reservation, across all rooms.
@@ -329,15 +329,13 @@ function request(colony,memory,record) {
       continue;
     }
     if (plan.mining && plan.reserve) {
-      const request={...common,priority:12,role:'reserver',body:bodies.reserver,reason:'REMOTE_RESERVATION'};
-      if(owner===op.sourceId){requests.push(request);continue;}
-      // A rejected owner keeps its pledge until reconciliation. Another source
-      // may cover the room only from its own provision or independently free cash.
-      const other=pledge && pledge.sourceId!==op.sourceId ? pledge.remaining : 0;
-      const ownProvision=op.delivered ? record.replacementProvisions?.[op.sourceId]?.reserver || 0 : 0;
-      const bill=op.delivered ? null : investment.quote(colony.room,record,memory,op,false,plan);
-      if(!bill?.constraint && other+(bill?.cost ?? plan.reserveCost)<=available+ownProvision)
+      // A startup taking over a shared reservation must price the whole crew as its payer.
+      const bill=startupQuote && owner!==op.sourceId ? investment.quote(colony.room,record,memory,op,false,plan) : startupQuote;
+      if(!bill?.constraint && investment.canFundReserver(record,op,owner,bill?.cost ?? plan.reserveCost,available)){
+        const request={...common,priority:12,role:'reserver',body:bodies.reserver,reason:'REMOTE_RESERVATION'};
+        if(owner===op.sourceId){authorizedOwners.add(op.room);requests.push(request);continue;}
         alternateReservers.push({request,productive:op.delivered>0});
+      }
     }
     if (carry < op.carry) {
       if (pairs) requests.push({...common,priority:13,role:'remoteHauler',body:bodies.hauler(pairs),reason:'REMOTE_TRANSPORT'});
