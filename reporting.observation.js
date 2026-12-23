@@ -5,6 +5,12 @@ const {importTarget} = require('economy.growth');
 const version = require('version');
 const SAMPLE_INTERVAL = 11;
 const WINDOW = 1500;
+// Keep the completed tick's reservation map available to read-only console queries.
+/** @type {{tick:number, map:ReadonlyMap<string,number>}|undefined} */
+let deliveries;
+function currentReservations() {
+  return deliveries?.tick===Game.time ? deliveries.map : undefined;
+}
 
 function flows() {
   return {localHarvest:0, purchased:0, sold:0, purchaseCredits:0, saleCredits:0, bidListingCredits:0,
@@ -140,8 +146,9 @@ function spawnCost(c, row, ops, newBody) {
 
 /** Observe after intents and optional work. Persist only two windows and one tick of identities.
  * @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {boolean} regional
- * @param {Record<string,Record<string,number>>} crewCpu */
-function record(colonies, memory, regional, crewCpu) {
+ * @param {Record<string,Record<string,number>>} crewCpu @param {ReadonlyMap<string,number>} [reservations] */
+function record(colonies, memory, regional, crewCpu, reservations) {
+  if (reservations) deliveries={tick:Game.time,map:reservations};
   const old = memory.observation;
   if (old?.current.version === version && old.current.to === Game.time) return;
   const contiguous = old?.current.version === version && old.current.to === Game.time - 1;
@@ -298,4 +305,4 @@ function report(previous = false) {
     performance:{ordinary:performance(w.ordinary), regional:performance(w.regional),
       bucketStart:w.bucketStart, bucketEnd:w.bucketEnd, bucketMin:w.bucketMin}};
 }
-module.exports = {record, report, roomReport, SAMPLE_INTERVAL};
+module.exports = {currentReservations,record, report, roomReport, SAMPLE_INTERVAL};

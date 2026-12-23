@@ -6,9 +6,11 @@ const {job} = require('industry.reactions');
 /** One accepted send or room-based deal per terminal and tick. Failed intents leave it available.
  * @type {Map<string,number>} */
 const used = new Map();
+/** @param {StructureTerminal} terminal @param {string} roomName */
+function ready(terminal,roomName) { return !terminal.cooldown && used.get(roomName)!==Game.time; }
 /** @param {StructureTerminal} terminal @param {()=>number} act */
 function action(terminal, act) {
-  if (terminal.cooldown || used.get(terminal.room.name) === Game.time) return ERR_BUSY;
+  if (!ready(terminal,terminal.room.name)) return ERR_BUSY;
   const result = act();
   if (result === OK) used.set(terminal.room.name,Game.time);
   return result;
@@ -77,6 +79,32 @@ function affordableAmount(limit,includePayload,budget,from,to) {
   }
   return low;
 }
+/** @param {Room} room @param {IndustryRoom} state @param {ResourceConstant} resource
+ * @param {number} spendable @param {ReadonlyMap<string,number>} [reservations] */
+function surplus(room,state,resource,spendable,reservations) {
+  const bank=room.storage, terminal=room.terminal;
+  if (!bank || !terminal) return 0;
+  const stored=resource===RESOURCE_ENERGY ? spendable : Math.max(0,(bank.store[resource] || 0)-
+    (reservations?.get('pickup:'+bank.id+':'+resource) || 0));
+  return Math.min(stored+(terminal.store[resource] || 0),(state.stock[resource] || 0)-(state.demand[resource] || 0));
+}
+/** The dispatcher's energy request includes stock and energy already on its way.
+ * @param {Room} room @param {ColonyRecord} record @param {boolean} threatened @param {number} inboundEnergy */
+function reliefRequest(room,record,threatened,inboundEnergy) {
+  const floor=record.budget?.reserveFloor || 0;
+  const liquid=(room.storage?.store.energy || 0)+(room.terminal?.store.energy || 0)+
+    (record.industry?.transit?.energy || 0)+inboundEnergy;
+  const shortfall=(threatened ? floor : growth.importTarget(record))-liquid;
+  if (shortfall >= (threatened ? 1 : Math.max(1,Math.min(1000,room.energyCapacityAvailable))))
+    return {room,resource:RESOURCE_ENERGY,missing:shortfall,priority:threatened ? -3 : liquid<floor ? -2 : -1};
+}
+/** @param {ColonyRecord} record @param {Room} room */
+function incomingRelief(record,room) {
+  const carrier=record.relief && Game.creeps[record.relief.worker];
+  return carrier?.memory.role==='reliefCarrier' && carrier.memory.targetRoom===room.name &&
+    !carrier.memory.reliefReturning ? carrier.store : undefined;
+}
+
 /** @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {Map<string,number>} [reservations] */
 function run(colonies,memory,reservations) {
   const rooms = colonies.map(c=>c.room);
@@ -92,14 +120,9 @@ function run(colonies,memory,reservations) {
   const requests = receiving.flatMap(c=>{
     const state = /** @type {IndustryRoom} */ (memory.colonies[c.room.name].industry);
     const record = memory.colonies[c.room.name];
-    const carrier = record.relief && Game.creeps[record.relief.worker];
-    const inbound = carrier?.memory.role==='reliefCarrier' && carrier.memory.targetRoom===c.room.name &&
-      !carrier.memory.reliefReturning ? carrier.store : undefined;
-    const floor = record.budget?.reserveFloor || 0;
-    const liquid = (c.room.storage?.store.energy || 0) + (c.room.terminal?.store.energy || 0) + (state.transit.energy || 0) + (inbound?.energy || 0);
-    const shortfall = (c.hostiles.length ? floor : growth.importTarget(record)) - liquid;
-    const relief = shortfall >= (c.hostiles.length ? 1 : Math.max(1,Math.min(1000,c.room.energyCapacityAvailable))) ?
-      [{room:c.room,resource:RESOURCE_ENERGY,missing:shortfall,priority:c.hostiles.length ? -3 : liquid<floor ? -2 : -1}] : [];
+    const inbound=incomingRelief(record,c.room);
+    const request=reliefRequest(c.room,record,c.hostiles.length>0,inbound?.energy || 0);
+    const relief=request ? [request] : [];
     if (c.hostiles.length) return relief;
     return [...relief,...Object.entries(state.demand).map(([key,target])=>{
       const resource = /** @type {ResourceConstant} */ (key);
@@ -115,24 +138,22 @@ function run(colonies,memory,reservations) {
       const record = memory.colonies[room.name], state = /** @type {IndustryRoom} */ (record.industry);
       const bank = /** @type {StructureStorage} */ (room.storage), terminal = /** @type {StructureTerminal} */ (room.terminal);
       if (state.shipment || terminal.cooldown || stock.spendable(record,room) < 0) continue;
-      const local = state.demand[resource] || 0;
       const spendable = Math.max(0,stock.spendable(record,room,reservations));
-      const stored = resource === RESOURCE_ENERGY ? spendable : Math.max(0,(bank.store[resource] || 0) - (reservations?.get(`pickup:${bank.id}:${resource}`) || 0));
-      const surplus = Math.min(stored + (terminal.store[resource] || 0), (state.stock[resource] || 0) - local);
-      if (surplus <= 0) continue;
+      const availableSurplus=surplus(room,state,resource,spendable,reservations);
+      if (availableSurplus <= 0) continue;
       if (!connected(room.name,dest.name)) { state.terminal = 'DISCONNECTED_' + dest.name; continue; }
       // Local deliveries reserve first claim on their destination and source.
       const receiverState = /** @type {IndustryRoom} */ (memory.colonies[dest.name].industry);
       const free=receivingSpace(dest,receiverState); // Destinations with pending shipments were skipped above.
-      const limit = Math.min(1000,missing,surplus,free);
+      const limit = Math.min(1000,missing,availableSurplus,free);
       const exportable=Math.max(0,bank.store.energy+(terminal.store.energy || 0)-growth.importTarget(record)-
         (reservations?.get('pickup:'+bank.id) || 0));
-      const energyBudget = resource===RESOURCE_ENERGY ? Math.min(surplus,exportable) : Math.min(exportable,(terminal.store.energy || 0)+spendable,
+      const energyBudget = resource===RESOURCE_ENERGY ? Math.min(availableSurplus,exportable) : Math.min(exportable,(terminal.store.energy || 0)+spendable,
         Math.max(0,(terminal.store.energy || 0)+bank.store.energy-(state.demand.energy || 0)));
       const amount = affordableAmount(limit,resource===RESOURCE_ENERGY,energyBudget,room.name,dest.name);
       if (amount <= 0) {
         state.terminal = free===0 ? 'DESTINATION_FULL' : 'WAIT_FEE_ENERGY';
-        if (free===0) receiverState.haul ||= makeSpace(receiver,/** @type {StructureStorage} */ (dest.storage),resource,Math.min(missing,surplus));
+        if (free===0) receiverState.haul ||= makeSpace(receiver,/** @type {StructureStorage} */ (dest.storage),resource,Math.min(missing,availableSurplus));
         continue;
       }
       if (state.haul?.from === terminal.id || state.haul?.to === terminal.id) continue;
@@ -166,4 +187,4 @@ function run(colonies,memory,reservations) {
     }
   }
 }
-module.exports = {run,connected,action,affordableAmount,receivingSpace};
+module.exports = {run,connected,ready,action,affordableAmount,receivingSpace,reliefRequest,incomingRelief,surplus};

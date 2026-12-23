@@ -155,5 +155,5 @@ module.exports.loop = function loop() {
   runtime.guard(memory, 'reporting', () => reporting.record(memory));
   runtime.guard(memory, 'pixels', () => require('economy.pixels').run(memory, colonies));
   runtime.guard(memory, 'economy-observation', () =>
-    observation.record(colonies, memory, regionalSupply || memory.claimRanking?.tick === Game.time, crewCpu));
+    observation.record(colonies, memory, regionalSupply || memory.claimRanking?.tick === Game.time, crewCpu, deliveries));
 };

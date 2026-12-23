@@ -39,13 +39,25 @@ module.exports.loop=function(){
   const mineBirths = Memory.mineBirths;
   delete Memory.mineBirths;
   const names=footprint ? Object.keys(Game.rooms).filter(n=>Game.rooms[n].controller?.my).sort() : [home,middle,edge];
+  // Sample the optional shadow query after the bot turn. Keep fixture results
+  // outside bot Memory and fail if reports change even one serialized field.
+  let policy;
+  if (footprint && Game.time%100===0 && require('core.config').growthRemoteObjectives) {
+    const model=require('economy.policy'), before=JSON.stringify(Memory);
+    const start=Game.cpu.getUsed(), region=model.summary(mem), regionalCpu=Game.cpu.getUsed()-start;
+    const roomStart=Game.cpu.getUsed(), reports=names.map(n=>({name:n,...model.roomPolicy(n,mem)}));
+    const roomsCpu=Game.cpu.getUsed()-roomStart;
+    const after=JSON.stringify(Memory);
+    if(before!==after)throw Error('Shadow query changed persistent Memory');
+    policy={region,regionalCpu,roomsCpu,memoryByteDelta:after.length-before.length,reports};
+  }
   const rooms=names.map(n=>{
     const r=Game.rooms[n],c=mem.colonies[n];
     return {name:n,bank:r.storage?.store.energy,floor:c.budget?.reserveFloor,rcl:r.controller.level,progress:r.controller.progress,
       built:r.find(FIND_MY_STRUCTURES).length,flows:c.tradeFlows,bridge:c.incomeBridge,relief:c.relief?.worker,
       reason:c.expansion?.capacityReason,growth:c.growth,terminal:r.terminal?.store.energy};
   });
-  console.log('OBS '+JSON.stringify({t:Game.time,generation,alerts:mem.alerts,rooms,
+  console.log('OBS '+JSON.stringify({t:Game.time,generation,alerts:mem.alerts,rooms,policy,
     version:compare ? require('version') : undefined, meter:compare ? Memory.fixtureMeter : undefined,
     observationBytes:compare && mem.observation && Game.time%1500===0 ? JSON.stringify(mem.observation).length : undefined,
     observation:compare && Game.time%1500===0 && global.economyReport ? economyReport() : undefined,

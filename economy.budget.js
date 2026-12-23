@@ -1,7 +1,7 @@
 'use strict';
 const config=require('core.config');
 const policy=require('defense.policy');
-/** @param {RemoteOperation} op */
+/** @param {Pick<RemoteOperation,"travel"|"carry"|"reserve"|"reservationShare">} op */
 function costBreakdown(op){
   // Travel reduces the productive lifetime available to repay each replacement.
   const life = Math.max(1, CREEP_LIFE_TIME - op.travel);

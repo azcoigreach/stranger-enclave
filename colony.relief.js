@@ -5,7 +5,7 @@ const runtime = require('core.runtime');
 const growth = require('economy.growth');
 
 /** Pick a usable endpoint before a young colony has storage. The room's workers consume buffer energy.
- * @param {Room} room @param {Map<string,number>} reservations */
+ * @param {Room} room @param {ReadonlyMap<string,number>} reservations */
 function receiver(room,reservations) {
   if (room.storage?.my && room.storage.isActive()) return room.storage;
   const consumers=Object.values(Game.creeps).filter(c=>c.room.name===room.name && !c.spawning && c.memory.role==='bootstrap');
@@ -18,20 +18,32 @@ function receiver(room,reservations) {
       (a.store.getFreeCapacity(RESOURCE_ENERGY)-(reservations.get(a.id)||0)) || a.id.localeCompare(b.id))[0];
 }
 
-/** Candidate storage-to-storage load when a terminal endpoint is missing.
- * @param {Room} home @param {Room} room @param {BotMemory} memory @param {Map<string,number>} reservations */
-function cargo(home,room,memory,reservations) {
+/** Read-only capacity for one ground load, including the receiver chosen by
+ * the carrier and the shared tick's pickup and delivery reservations.
+ * @param {Room} home @param {Room} room @param {BotMemory} memory @param {ReadonlyMap<string,number>} reservations */
+function groundCapacity(home,room,memory,reservations) {
   const bank=home.storage, dest=receiver(room,reservations), donor=memory.colonies[home.name], child=memory.colonies[room.name];
   if (!bank?.my || !dest || !bank.isActive() ||
       home.terminal?.isActive() && room.terminal?.isActive() || !donor?.budget || !child) return;
-  if(!room.storage && child.groundHub && child.groundHub!==home.name)return;
+  if (!room.storage && child.groundHub && child.groundHub!==home.name) return;
   const spare=room.storage ? growth.importTarget(donor) : growth.target(donor);
   const space=dest.store.getFreeCapacity(RESOURCE_ENERGY) - (reservations.get(dest.id) || 0);
   const energy=bank.store.energy - spare - (reservations.get('pickup:'+bank.id) || 0);
   if (space<=0 || energy<=0) return;
   const shortfall=room.storage ? growth.importTarget(child)-dest.store.energy-(room.terminal?.store.energy || 0) : child.growth?.importNeed || 0;
-  if (shortfall>=(room.storage ? Math.max(1,Math.min(1000,room.energyCapacityAvailable)) : 1)) return {resource:RESOURCE_ENERGY,amount:Math.min(space,energy,shortfall)};
-  if(!room.storage || !child.budget)return;
+  const minimum=room.storage ? Math.max(1,Math.min(1000,room.energyCapacityAvailable)) : 1;
+  return {dest,bank,space,energy,amount:shortfall>=minimum ? Math.min(space,energy,shortfall) : 0};
+}
+
+/** Candidate storage-to-storage load when a terminal endpoint is missing.
+ * @param {Room} home @param {Room} room @param {BotMemory} memory @param {Map<string,number>} reservations */
+function cargo(home,room,memory,reservations) {
+  const ground=groundCapacity(home,room,memory,reservations);
+  if (!ground) return;
+  if (ground.amount>0) return {resource:RESOURCE_ENERGY,amount:ground.amount};
+  const donor=memory.colonies[home.name], child=memory.colonies[room.name];
+  if (!room.storage || !child.budget) return;
+  const {bank,space}=ground;
   for (const [key,goal] of Object.entries(child.industry?.demand || {})){
     const resource=/** @type {ResourceConstant} */ (key);
     if(resource===RESOURCE_ENERGY)continue;
@@ -170,4 +182,4 @@ function haul(creep,memory,reservations){
     reservations.set(key,(reservations.get(key)||0)+amount);
   }
 }
-module.exports={request,run,haul,receiver};
+module.exports={request,run,haul,receiver,groundCapacity};

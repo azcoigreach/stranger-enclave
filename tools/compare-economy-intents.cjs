@@ -7,7 +7,10 @@ const path = require('node:path');
 const v8 = require('node:v8');
 const {gunzipSync} = require('node:zlib');
 
-const [server, world, inputs, ...builds] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const compareReports = args[0] === '--policy-parity';
+if (compareReports) args.shift();
+const [server, world, inputs, ...builds] = args;
 if (builds.length < 2) throw Error('Expected server, fixture world, inputs, baseline checkout and comparison checkout(s)');
 const packages = path.resolve(server, 'package/node_modules');
 const root = path.join(packages, '@screeps/driver');
@@ -37,6 +40,24 @@ async function run(input, build, cpu) {
   await vms.create({userId, staticTerrainData:{buffer,roomOffsets}, staticTerrainDataSize:size, codeTimestamp:1});
   const userCode = {...modules[build], fixture:input.userCode.main,
     main:`module.exports.loop=function(){Game.cpu.getUsed=()=>${cpu};require('fixture').loop();};`};
+  if (compareReports) {
+    // Hold the observation version constant to exercise a mature ledger in
+    // both builds. The default replay separately checks the real version transition.
+    userCode.version=modules[0].version;
+    userCode.main = `module.exports.loop=function(){
+      Game.cpu.getUsed=()=>${cpu};
+      require('fixture').loop();
+      const before=JSON.stringify(Memory), region=status();
+      const owned=Object.values(Game.rooms).filter(r=>r.controller?.my);
+      if (${build}>0 && region.policy?.rooms!==owned.length) throw Error('Missing regional policy');
+      for (const room of owned) {
+        const report=roomReport(room.name);
+        if (${build}>0 && report.policy?.mode!=='shadow') throw Error('Missing room policy');
+        if (report.policy) console.log('POLICY_SOURCES '+room.name+' '+report.policy.desiredRemoteSources);
+      }
+      if (JSON.stringify(Memory)!==before) throw Error('Console reports changed Memory');
+    };`;
+  }
   const data = new ivm.ExternalCopy({...input,userCode});
   try {
     const loop = await vms.get(userId).start.apply(undefined, [data.copyInto()]);
@@ -48,8 +69,11 @@ async function run(input, build, cpu) {
     const memory = JSON.parse(result.memory.data);
     assert.equal(memory.enclave.samples.at(-1).cpu,cpu);
     assert.deepEqual(memory.enclave.alerts,{});
-    delete memory.enclave.observation;
-    return {intents:result.intentsList, memory};
+    if (!compareReports) delete memory.enclave.observation;
+    const sources=compareReports && build>0
+      ? result.console.log.map(entry=>entry.message).filter(line=>line.startsWith('POLICY_SOURCES ')).sort() : [];
+    if (compareReports && build>0) assert.ok(sources.length,'Missing source-equivalent reports');
+    return {intents:result.intentsList, memory, sources};
   } finally {
     data.release();
     vms.clear(userId);
@@ -66,14 +90,20 @@ async function compare() {
   for (const t of [1,601,925,1500,1501,4500,...purchases.map(p => p.tick)])
     assert.ok(ticks.has(t),'Missing footprint input at tick '+t);
   for (const cpu of [10,220]) {
-    let spawnIntents = 0;
+    let spawnIntents = 0, sourceComparisons = 0;
     const mineSpawns = [];
     for (const file of files) {
       const input = v8.deserialize(gunzipSync(fs.readFileSync(path.join(inputs,file))));
       const expected = await run(input,0,cpu);
+      let originalSources;
       for (let i=1;i<builds.length;i++) {
         const actual = await run(input,i,cpu);
         const where = `tick ${input.time}, CPU ${cpu}, ${builds[i]}`;
+        if (compareReports && originalSources) {
+          assert.deepEqual(actual.sources,originalSources,'Desired source equivalents changed at '+where);
+          sourceComparisons+=actual.sources.length;
+        }
+        originalSources=actual.sources;
         assert.deepEqual(actual.intents, expected.intents, 'Intent difference at '+where);
         assert.deepEqual(actual.memory, expected.memory, 'Operational Memory difference at '+where);
       }
@@ -84,7 +114,7 @@ async function compare() {
         if (/^(reserver|remoteMiner|remoteHauler)-W7N6-/.test(name)) mineSpawns.push(name);
       }
     }
-    console.log(JSON.stringify({cpu, inputs:files.length, builds:builds.length, spawnIntents, mineSpawns}));
+    console.log(JSON.stringify({cpu, inputs:files.length, builds:builds.length, sourceComparisons, spawnIntents, mineSpawns}));
   }
 }
 compare().catch(e => { console.error(e); process.exitCode=1; });
