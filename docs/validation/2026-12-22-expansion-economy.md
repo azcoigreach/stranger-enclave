@@ -38,3 +38,25 @@ Block totals include all ordinary remote routes. Net remote energy charges crew 
 In a separate 1,300-tick purchase run, 4,942 energy settled for 444,780 credits. The buyer paid 163 energy in transport fees. The receipt appeared under purchases and local production contained only harvested energy. Deterministic regressions cover shared reservations, an active mine with zero delivery, one-sided transaction history, listing charges, bucket attribution and mid-spawn window boundaries.
 
 The reproducible commands and fixture assumptions are in the [testing guide](../TESTING.md#expansion-economy-baseline-108-109).
+
+## Review investigation of the 19.8% mine net difference
+
+The two archived eleven-room runs used the same pre-existing operation counters and the same 1,550-energy allowance for seeded bodies. The 1,654 difference between 8,359 and 6,705 breaks down into **354 fewer delivered energy** and **1,300 additional energy for one reserver**. The #117 windows sum to 17,055 delivered, 4,900 for miners and haulers, and 3,900 for reservers. That independently reconciles to the operation’s 17,055 delivered and 8,800 accepted spawn spending. The four reporting corrections do not enter the fixture’s net formula.
+
+The original #117 world accepted `reserver-W7N6-3848-221` at tick 3,848. The #107 world also requested a replacement. Its saved colony record at tick 4,408 showed `WAITING_FOR_1300_ENERGY_reserver` with 718 energy available, and the original operation recorded no third reserver by tick 4,500. Deliveries had already diverged by the tick 575 sample, before the runtime reset or hostile interruption.
+
+Two fresh 4,500-tick runs of the identical #107 code and seed finished at 5,605 and 8,595 net energy. This 2,990-energy spread exceeds the original 1,654 gap. The first repeat paid for two reservers. The second paid for a third at tick 3,661 with 71 reservation ticks remaining. A repeat of the original #117 code paid for two. This reproduces the purchase variation on unchanged policy and places both original outcomes inside the same-build range. These individual runs establish run-to-run variability for this fixture. They do not estimate a population mean or isolate a particular scheduler or pathfinding choice.
+
+| Eleven-room run, ticks 1–4,500 | Delivered | New crew cost | Net after seeded bodies |
+| --- | ---: | ---: | ---: |
+| #107 repeat A | 14,655 | 7,500 | 5,605 |
+| #107 repeat B | 19,245 | 9,100 | 8,595 |
+| #107 input capture | 17,055 | 8,800 | 6,705 |
+| Original #117 repeat | 15,855 | 7,500 | 6,805 |
+| Corrected #117 repeat | 16,500 | 7,500 | 7,450 |
+
+The corrected report reconciled all three windows to 4,900 energy for miners and haulers and 2,600 for reservers. A separate 1,200-tick market run settled 1,800 hydrogen for 360,000 credits, charged 60 energy in fees, and reported zero energy sold. Each run observed a global reset.
+
+A third run of unchanged #107 reproduced the original #117 mine’s delivered energy, cumulative spawn spending, route status, delivery rate and incident status at **all 180 samples**. It accepted the same 1,300-energy reserver at tick 3,848, with zero reservation ticks remaining. Accepted purchases, route interruptions and the finite measurement horizon explain the observed net difference. The result is reproducible through simulation variance alone.
+
+The stock runtime supplied **26 complete tick inputs** from that #107 run, including every one of the nine seed-mine purchases, the reset, the interruption and the 1,500/1,501 boundary. On each input, #107, original #117 and corrected #117 produced identical native intents and operational Memory in separate fresh isolates. At a fixed reading of 10 CPU they produced the same 17 spawn intents, including all nine mine purchases and the replacement at 3,848. At a fixed reading of 220 CPU they produced the same eight spawn intents, all for other work. This exercise controls CPU headroom at the decision points. The independent stock-engine runs retain real timing. See the [capture and replay procedure](../TESTING.md#expansion-economy-baseline-108-109).

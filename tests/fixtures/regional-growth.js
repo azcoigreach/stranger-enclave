@@ -27,8 +27,17 @@ module.exports.loop=function(){
     meter.ticks++;meter.cpu+=cpu;meter.peak=Math.max(meter.peak,cpu);
     meter.capacity+=spawns.length;meter.busy+=spawns.filter(s=>s.spawning).length;
   }
+  const sponsor = mem.colonies[home];
+  const op=sponsor.expansion.remotes[0], mission=mem.claimMission;
+  if (footprint && op && op.spawnEnergy !== (Memory.lastMineSpend || 0)) {
+    const cost = op.spawnEnergy - (Memory.lastMineSpend || 0);
+    (Memory.mineBirths ||= []).push({tick:Game.time, cost, decision:sponsor.reason,
+      reservationRemaining:Math.max(0,(mem.intel[mine]?.reservationUntil || 0)-Game.time)});
+    Memory.lastMineSpend = op.spawnEnergy;
+  }
   if(Game.time%25)return;
-  const op=mem.colonies[home].expansion.remotes[0], mission=mem.claimMission;
+  const mineBirths = Memory.mineBirths;
+  delete Memory.mineBirths;
   const names=footprint ? Object.keys(Game.rooms).filter(n=>Game.rooms[n].controller?.my).sort() : [home,middle,edge];
   const rooms=names.map(n=>{
     const r=Game.rooms[n],c=mem.colonies[n];
@@ -40,7 +49,7 @@ module.exports.loop=function(){
     version:compare ? require('version') : undefined, meter:compare ? Memory.fixtureMeter : undefined,
     observationBytes:compare && mem.observation && Game.time%1500===0 ? JSON.stringify(mem.observation).length : undefined,
     observation:compare && Game.time%1500===0 && global.economyReport ? economyReport() : undefined,
-    delivered:op?.delivered,spent:op?.spawnEnergy,
+    mineBirths, delivered:op?.delivered,spent:op?.spawnEnergy,
     gross:op?.deliverySample?.rate,mine:op?.reason,incident:mem.defense?.rooms[mine]?.reason,claimed:Game.rooms[mine]?.controller?.my,
     decision:mem.claimDecision?.reason,firstSpawn:Game.rooms[mine]?.find(FIND_MY_SPAWNS).length,site:mission?.child?.progress}));
 };

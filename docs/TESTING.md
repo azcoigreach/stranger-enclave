@@ -213,3 +213,20 @@ Repeat the pair with variant `observation` for #107's three-colony fixture, usin
 The eleven-room fixture reflects shard0 at tick 79,911,761. It preserves the relative positions, 18 local sources, two RCL 2, three RCL 3, three RCL 4 and three RCL 6 colonies. E43S18 maps to W7N6, E42S18 to W8N6 and E43S17 to the interrupted W7N7 mine. Three other historical mining destinations are available. Workers, infrastructure, reserves, terrain and room connections are fixture inputs. Both builds start with the same funded miner and hauler, which cost 1,550 energy before the observation. The reset is requested at 600, the ten-tick visitor at 900 and the experiment stops before the GCL increase at 4,600.
 
 The [recorded comparison](validation/2026-12-22-expansion-economy.md) includes the three measured windows, CPU peaks, spawn utilization, stock trends and retained Memory size.
+
+To investigate differences between independent runs, the footprint wrapper also records the accepted spawn tick, cost, reason and remaining reservation for each seeded mine purchase. Compare repeated 4,500-tick runs of the *same* build as a control. Net for this fixture is the original operation’s delivered counter less its accepted spawn spend and the two seeded bodies (1,550 energy).
+
+For a same-input comparison, the stock 4.3.0 runner can also capture the inputs to those purchases, the reset, the interruption and window transitions. From the reporting worktree, with the `server`, `lab` and instrumented `$lab/base` checkout created above, run:
+
+```sh
+here=$(pwd)
+git worktree add --detach "$lab/original117" 913d0f1
+mkdir "$lab/inputs"
+COMPARE_WORLD="$lab/traced107" COMPARE_INPUTS="$lab/inputs" \
+  NODE_OPTIONS="--require=\"$here/tools/capture-economy-ticks.cjs\"" \
+  python3 "$lab/base/tools/run-private-world.py" "$server" regional-growth.py "$lab/traced107" footprint 33520 4500
+"$server/resources/node" --no-node-snapshot tools/compare-economy-intents.cjs \
+  "$server" "$lab/traced107" "$lab/inputs" "$lab/base" "$lab/original117" "$here"
+```
+
+The replay runs each build in a fresh engine isolate on the same terrain, room objects, event logs, markets, bucket and serialized Memory. Fixed CPU readings of 10 and 220 exercise both sides of the 210-CPU optional-work gate. It compares the complete native intent list and all Memory except the observation ledger. Replay outputs stay offline. The unmodified CPU readings in the independent runs measure actual workload.

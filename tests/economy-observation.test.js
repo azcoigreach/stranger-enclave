@@ -207,3 +207,15 @@ test('installing the observer during an older pending body does not charge it to
   assert.equal(report().block.spawnEnergy,0);
   assert.equal(h.load('reporting.console').economyReport(true).block.spawnEnergy,0);
 });
+
+test('legacy observation memory uses visible structures once and drops stale identities after a gap', () => {
+  const {h,a,cs,sample,report}=world();
+  cs[0].structures=[{id:'sender',my:true,structureType:'link'}];
+  sample();
+  delete h.Memory.enclave.observation.structures; // Existing v0.2.117 Memory.
+  h.reset();h.Game.time++;
+  a.room.getEventLog=()=>[{event:h.constants.EVENT_TRANSFER,objectId:'sender',data:{resourceType:'energy',amount:100}}];
+  sample();sample();assert.equal(report().block.linkLoss,3);
+  cs[0].structures=[];h.Game.time+=2;sample();
+  assert.equal(report().from,h.Game.time); assert.equal(report().block.linkLoss,0);
+});
