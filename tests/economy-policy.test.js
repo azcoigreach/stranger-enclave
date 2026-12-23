@@ -43,6 +43,11 @@ test('soft targets anticipate development with full reserves at RCL1–8 and dis
   const f=fixture(8);
   assert.equal(f.policy().desiredRemoteSources,0);
   assert.equal(f.policy().recommendedAction,'MAINTAIN');
+  f.room.storage.store.energy=f.record.budget.reserveTarget-1;
+  assert.equal(f.policy().desiredRemoteSources,0);
+  f.room.storage.store.energy=f.record.budget.reserveTarget;
+  f.record.industryProject={type:'lab',requiredStorage:250000};
+  assert.equal(f.policy().desiredRemoteSources,6);
 });
 
 test('a missing or inaccessible home source raises source equivalents without fabricating local income', () => {
