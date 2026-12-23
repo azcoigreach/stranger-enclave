@@ -375,8 +375,8 @@ test('a room keeps its viable savings candidate when relative survey scores chan
  w.update(44);assert.equal(w.record.investment.sourceId,chosen);
 });
 
-function fundedStartup(){
- const w=world();
+function fundedStartup(twoSources=false){
+ const w=world(twoSources);
  w.update(19);
  const op=w.record.expansion.remote;
  assert.equal(w.record.investment.decision,'FUNDED');
@@ -548,4 +548,165 @@ for(const cause of ['stalled','unowned storage','destroyed storage'])test('a sta
  assert.equal(w.request(),null);
  w.h.load('economy.investment').reconcile(w.colony(),w.record,w.mem);
  assert.equal(w.record.investment,undefined);
+});
+
+function staffSource(w,op,carry=op.carry){
+ w.role('miner-'+op.sourceId,'remoteMiner',op);
+ const haul=w.role('haul-'+op.sourceId,'remoteHauler',op);
+ haul.body=w.h.load('economy.remotecrew').hauler(carry).map(type=>({type,hits:100}));
+ return haul;
+}
+function sharedStartups(){
+ const w=fundedStartup(true),other={...w.op,sourceId:w.mem.intel[w.op.room].sources.find(s=>s.id!==w.op.sourceId).id};
+ w.record.expansion.remotes.unshift(other);
+ staffSource(w,w.op);staffSource(w,other);
+ return {...w,other};
+}
+
+test('two fully staffed unpaid sources cannot order an unfunded shared reserver',()=>{
+ const w=sharedStartups(),bank=w.home.room.storage.store,f=w.record.investment;
+ bank.energy=w.record.budget.reserveFloor;
+ assert.equal(w.request(),null);
+ assert.equal(f.reservation,1300);assert.equal(f.remaining,1300);assert.equal(f.gap,1300);
+ bank.energy+=1300;
+ assert.equal(w.request()?.sourceId,f.sourceId);
+ const info=w.mem.intel[w.op.room];info.reservation='test';info.reservationUntil=4000;
+ assert.equal(w.request(),null);assert.equal(f.remaining,0);
+ info.reservationUntil=w.h.Game.time+50;
+ assert.equal(w.request()?.sourceId,f.sourceId);assert.equal(f.remaining,1300);
+});
+
+test('shared reservation handoff survives retirement and reset, and charges only an accepted body',()=>{
+ const w=sharedStartups();
+ w.op.retiring=true;
+ w.h.load('economy.investment').reconcile(w.colony(),w.record,w.mem);
+ w.h.addWorker(w.home.room,'local1');w.h.addWorker(w.home.room,'local2');w.h.reset();
+ const rec=w.recordNow(),other=rec.expansion.remotes.find(s=>s.sourceId===w.other.sourceId);
+ w.home.room.storage.store.energy=rec.budget.reserveFloor;
+ assert.equal(w.request(),null);
+ w.home.room.storage.store.energy=220000;
+ w.h.load('economy.production').request=()=>null;
+ const spawn=()=>w.h.load('economy.spawn').run(w.colony(),w.h.Memory.enclave,rec);
+ w.home.spawn.result=-6;spawn();assert.equal(w.home.spawn.calls.at(-1).opts.memory.sourceId,other.sourceId);
+ assert.equal(other.spawnEnergy,0);assert.equal(rec.pendingRemote,undefined);
+ w.home.spawn.result=0;spawn();assert.equal(other.spawnEnergy,1300);
+ w.h.reset();assert.equal(w.request(),null);
+ const pending=w.recordNow().pendingRemote;
+ const arrived=w.role(pending.name,'reserver',other);arrived.spawning=true;
+ assert.equal(w.request(),null);assert.equal(w.recordNow().expansion.remotes.find(s=>s.sourceId===other.sourceId).spawnEnergy,1300);
+});
+
+for(const reason of ['NO_ECONOMIC_ROUTE','SOURCE_UNAVAILABLE','lost slots','expired interruption'])test('an invalid delivered peer cannot debit another room for a reserver: '+reason,()=>{
+ const w=sharedStartups();delete w.record.investment;
+ w.op.startupPaid=true; // prior commissioning completed; this reserver has no retained startup pledge
+ w.other.delivered=1000;
+ w.other.reason=reason==='expired interruption'?'STALE_INTEL':reason==='lost slots'?'ACTIVE':reason;
+ if(reason==='lost slots')w.mem.intel[w.other.room].sources.find(s=>s.id===w.other.sourceId).slots=[];
+ if(reason==='NO_ECONOMIC_ROUTE')w.other.routeValid=false;
+ if(reason==='expired interruption')w.other.checked=w.h.Game.time-1501;
+ const productive=addPeer(w,false);productive.deliverySample.rate=7;
+ staffSource(w,productive,8);
+ w.h.Game.time=25;
+ const model=w.h.load('economy.investment');model.reconcile(w.colony(),w.record,w.mem);
+ assert.equal(w.record.replacementReserve,1700);
+ const req=w.request();assert.equal(req?.role,'reserver');assert.equal(req.sourceId,w.op.sourceId);
+ model.spawned(w.record,w.op,req,'new-reserver',1300);
+ assert.equal(w.record.replacementReserve,1700);
+});
+
+test('an interrupted productive source retains one room reservation only during its grace period',()=>{
+ const w=sharedStartups();delete w.record.investment;
+ w.other.delivered=1000;w.other.reason='UNSAFE_REMOTE';
+ const model=w.h.load('economy.investment');w.h.Game.time=25;model.reconcile(w.colony(),w.record,w.mem);
+ assert.equal(w.record.replacementReserve,1300);
+ assert.equal(w.record.investment?.reservation || 0,0);
+ w.h.Game.time=1550;model.reconcile(w.colony(),w.record,w.mem);
+ assert.equal(w.record.replacementReserve,0);
+});
+
+test('a competing startup protects the live pledge after hauler death and releases a real cost decrease',()=>{
+ const w=fundedStartup(),other=addPeer(w,false),f=w.record.investment;
+ delete other.deliverySample;other.delivered=0;
+ const model=w.h.load('economy.investment'),bodies=w.h.load('economy.remotecrew'),body=bodies.hauler(12);
+ model.spawned(w.record,w.op,{role:'remoteHauler',body},'lost',1200);
+ assert.equal(f.remaining,2050);
+ w.h.Game.time=21;w.mem.intel[w.op.room].unsafeUntil=100;
+ delete w.record.pendingRemote; // body was visible and then killed
+ w.home.room.storage.store.energy=w.record.budget.reserveFloor+2050+3250;
+ assert.equal(w.request(),null);
+ assert.equal(f.cost,3250);assert.equal(f.remaining,3250);assert.equal(f.advanced,19);
+ const returned=w.role('replacement','remoteHauler',w.op);returned.body=body.map(type=>({type,hits:100}));
+ assert.equal(w.request()?.sourceId,other.sourceId);
+ assert.equal(f.remaining,2050);assert.equal(f.advanced,19);
+});
+
+test('route and workforce repricing protects the next purchase without renewing a stalled pledge',()=>{
+ const w=fundedStartup(),f=w.record.investment;
+ w.h.Game.time=119;w.h.load('movement.remote').distance=()=>50;
+ const req=w.request();
+ assert.equal(req?.role,'remoteHauler');assert.equal(f.cost,3250);assert.equal(f.remaining,4250);
+ w.h.load('economy.investment').spawned(w.record,w.op,req,'buy',1200);
+ assert.equal(f.remaining,3050);
+ w.h.Game.time=125;w.op.checked=125;
+ w.h.load('economy.investment').reconcile(w.colony(),w.record,w.mem);
+ assert.equal(f.advanced,119);
+ w.h.Game.time=1621;f.checked=1620;w.op.checked=1620;
+ assert.equal(w.request(),null);
+ w.h.load('economy.investment').reconcile(w.colony(),w.record,w.mem);
+ assert.equal(w.record.investment,undefined);
+});
+
+test('capacity loss and restoration reprice hauling without another path search',()=>{
+ const w=fundedStartup();staffSource(w,w.op,6);
+ const distance=w.h.load('movement.remote');distance.distance=()=>assert.fail('unnecessary path search');
+ w.home.room.energyCapacityAvailable=1200;
+ assert.equal(w.request(),null);assert.equal(w.record.investment.remaining,0);
+ w.home.room.energyCapacityAvailable=1800;
+ assert.equal(w.request()?.role,'reserver');assert.equal(w.record.investment.remaining,1900);
+ w.home.room.energyCapacityAvailable=1200;
+ const info=w.mem.intel[w.op.room];info.reservation='test';info.reservationUntil=w.h.Game.time+4000;
+ assert.equal(w.request()?.role,'remoteHauler');
+ info.reservationUntil=w.h.Game.time+10;
+ assert.equal(w.request(),null);
+});
+
+for(const cause of ['absent','unowned'])test('a reconciled '+cause+' storage restores pre-storage mining across reset',()=>{
+ const w=fundedStartup(),storage=w.home.room.storage;
+ if(cause==='absent')delete w.home.room.storage;else storage.my=false;
+ assert.equal(w.request(),null);
+ w.h.load('economy.investment').reconcile(w.colony(),w.record,w.mem);
+ assert.ok(w.record.budget);w.h.reset();
+ const op=w.recordNow().expansion.remotes[0];
+ assert.equal(w.request()?.role,'remoteHauler');
+ op.routeValid=false;assert.equal(w.request(),null);op.routeValid=true;
+ op.grossIncome=1;assert.equal(w.request(),null);op.grossIncome=10;
+ w.home.controller.level=2;assert.equal(w.request(),null);w.home.controller.level=5;
+ storage.my=true;w.home.room.storage=storage;storage.store.energy=w.recordNow().budget.reserveFloor;
+ assert.equal(w.request(),null);op.delivered=50;assert.equal(w.request()?.role,'remoteHauler');
+});
+
+for(const distance of [25,null])test('update persists an exhausted same-tick path even for a busy spawn: '+distance,()=>{
+ const w=fundedStartup();let calls=0;
+ w.h.Game.time=119;w.home.spawn.spawning={name:'other'};
+ w.h.load('core.runtime').optionalWorkAllowed=()=>calls===0;
+ w.h.load('movement.remote').distance=()=>{calls++;return distance;};
+ w.request();w.update(119);
+ assert.equal(calls,1);assert.equal(w.op.checked,119);assert.equal(w.op.routeValid,distance!==null);
+ w.update(120);assert.equal(calls,1);
+});
+
+test('CPU exhaustion defers only fresh searches and an established replacement still wins',()=>{
+ const w=fundedStartup(true),other=addPeer(w,false);
+ delete other.deliverySample;other.delivered=0;
+ const productive={...other,sourceId:w.mem.intel[other.room].sources[1].id,delivered:500};
+ w.record.expansion.remotes.push(productive);
+ let calls=0;w.h.Game.time=119;
+ w.h.load('movement.remote').distance=()=>{calls++;return null;};
+ w.h.load('core.runtime').optionalWorkAllowed=()=>calls<1;
+ const req=w.request();
+ assert.equal(calls,1);assert.equal(req?.sourceId,productive.sourceId);
+ assert.equal(w.request()?.sourceId,productive.sourceId);
+ w.update(119);assert.equal(other.checked,19);
+ w.h.load('core.runtime').optionalWorkAllowed=()=>true;w.h.load('movement.remote').distance=()=>25;
+ w.update(120);assert.equal(other.checked,120);
 });
