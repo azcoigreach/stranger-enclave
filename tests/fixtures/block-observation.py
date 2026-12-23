@@ -44,7 +44,7 @@ for ex,sy in [(43,19),(42,16),(46,19)]:
     obj('source',28,22,room,energy=1500,energyCapacity=1500)
 rooms.add(mine)
 room_terrain = {}
-for room in rooms:
+for room in sorted(rooms):
     x,y = map(int,re.fullmatch(r'W(\d+)N(\d+)',room).groups())
     exits = {direction for direction,dx,dy in [('east',-1,0),('west',1,0),('north',0,1),('south',0,-1)]
              if f'W{x+dx}N{y+dy}' in rooms}

@@ -106,3 +106,18 @@ test('a previously built body crossing a window or observer installation is not 
   assert.equal(h.load('reporting.console').economyReport(true).block.spawnEnergy,0);
   assert.equal(report().performance.ordinary.busySpawnFraction,0.5);
 });
+
+test('a planning spike owns its following bucket change and only new listing charges enter the window', () => {
+  const {h,a,m,sample,report} = world();
+  const account=m.colonies[a.room.name];
+  account.tradeFlows={listingFees:500};
+  h.Game.cpu.bucket=8000;h.Game.cpu.getUsed=()=>12;sample();
+  h.Game.time++;h.Game.cpu.bucket=8088;h.Game.cpu.getUsed=()=>150;
+  account.tradeFlows.listingFees+=25;sample(true);
+  h.reset();h.Game.time++;h.Game.cpu.bucket=8038;h.Game.cpu.getUsed=()=>14;sample();
+  const {performance,block}=report();
+  assert.equal(performance.regional.ticksOverLimit,1);assert.equal(performance.regional.peakCpu,150);
+  assert.equal(performance.regional.bucketChange,-50);assert.equal(performance.ordinary.bucketChange,88);
+  assert.equal(performance.ordinary.averageCpu,13);assert.equal(performance.ordinary.ticksOverLimit,0);
+  assert.equal(block.bidListingCredits,25);assert.equal(block.spending,0);
+});

@@ -14,7 +14,9 @@ def load(path):
     assert [s['t'] for s in samples] == list(range(25, 4501, 25))
     assert not any(s['alerts'] for s in samples)
     assert samples[-1]['generation'] > samples[0]['generation']
-    assert any(s.get('mine') in ('UNSAFE_REMOTE', 'STALE_INTEL') for s in samples if s['t'] > 900)
+    paused = next(s for s in samples if s['t'] > 900 and s.get('mine') in ('UNSAFE_REMOTE', 'STALE_INTEL'))
+    assert any(s.get('incident') == 'FRESH_SAFE_ROUTE' and s.get('delivered', 0) > paused['delivered']
+               for s in samples if s['t'] > paused['t'])
     return samples
 
 
@@ -50,6 +52,12 @@ for t in (1500, 3000, 4500):
     assert block['terminalIn'] == block['terminalOut'] and block['groundIn'] == block['groundOut']
     assert block['localHarvest'] == sum(sum(r['localSources'].values()) for r in rooms.values())
     assert block['production'] == block['localHarvest'] + block['remoteDelivered']
+    if t > 1500:
+        prior = {r['name']:r for r in candidate[(t-1500)//25-1]['rooms']}
+        for r in s['rooms']:
+            before = prior[r['name']].get('bank')
+            if before is not None and r.get('bank') is not None:
+                assert rooms[r['name']]['storageDelta'] == r['bank'] - before
     assert block['spending'] >= block['spawnEnergy'] >= block['crewEnergy'] + block['reservationEnergy']
     assert block['surplus'] == block['production'] - block['spending']  # closed fixture, no market counterparty
     assert block['remoteDelivered'] == sum(r['delivered'] for room in rooms.values() for r in room['routes'].values())
