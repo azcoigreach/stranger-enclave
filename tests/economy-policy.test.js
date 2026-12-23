@@ -198,3 +198,18 @@ test('a temporary interruption preserves source sizing while excluding the suspe
   op.reason='ACTIVE';
   assert.equal(policy().desiredRemoteSources,active.desiredRemoteSources);
 });
+
+test('a late delivery crossing the economic cutoff does not replace a measured yield with the startup estimate', () => {
+  const {record,row,policy}=fixture();
+  const op={room:'W6N3',sourceId:'mine',reason:'ACTIVE',reserve:true,travel:40,carry:18,checked:1199,
+    delivered:4000,spawnEnergy:2000,deliverySample:{tick:1199,rate:8},lastProductive:{tick:1199,rate:8}};
+  record.expansion.remotes=[op];
+  const ledger=row.routes.mine={delivered:4005,crewEnergy:1000,reservationEnergy:1000};
+  row.flows.spawnEnergy=3000;
+  const before=policy();
+  ledger.delivered-=10;
+  const after=policy();
+  assert.ok(Math.abs(before.sourceEquivalentYield-after.sourceEquivalentYield)<0.02);
+  assert.ok(Math.abs(before.desiredRemoteSources-after.desiredRemoteSources)<=1);
+  assert.equal(before.recommendedAction,after.recommendedAction);
+});

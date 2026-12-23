@@ -1,10 +1,13 @@
 """Compare independent launcher runs and reconcile report windows to engine observations."""
 import argparse
 import json
+import math
+from statistics import mean, median
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
-parser.add_argument('baseline', type=Path, help='PR #107 samples.jsonl')
+parser.add_argument('baseline', type=Path, help='Baseline samples.jsonl')
+parser.add_argument('--shadow-policy', action='store_true', help='Verify the policy reports against v0.2.117')
 parser.add_argument('candidate', type=Path, help='Reporting build samples.jsonl')
 args = parser.parse_args()
 
@@ -22,7 +25,7 @@ def load(path):
 
 base, candidate = map(load, [args.baseline, args.candidate])
 layout = lambda run: [(r['name'], r['rcl']) for r in run[0]['rooms']]
-assert base[0]['version'] == '0.2.107'
+assert base[0]['version'] == ('0.2.117' if args.shadow_policy else '0.2.107')
 assert layout(base) == layout(candidate)
 print('Starting rooms and RCL', layout(base))
 for label, run in [('baseline', base), ('candidate', candidate)]:
@@ -73,3 +76,37 @@ for t in (1500, 3000, 4500):
           'active / productive routes', block['activeRoutes'], block['productiveRoutes'],
           'ordinary / regional mean CPU', *(round(g['averageCpu'],2) for g in groups),
           'observation bytes', s['observationBytes'])
+
+if args.shadow_policy:
+    readings = [s for s in candidate if s['t'] % 100 == 0]
+    assert len(readings) == 45
+    for s in readings:
+        policy = s['policy']
+        region, reports = policy['region'], policy['reports']
+        assert policy['memoryByteDelta'] == 0
+        assert len(reports) == region['measuredRooms'] == region['rooms'] == len(s['rooms'])
+        assert all(r['mode'] == 'shadow' and r['operationalTarget'] <= 4 for r in reports)
+        assert math.isclose(region['actualProduction'], sum(r['observedIncome'] for r in reports))
+        for r in reports:
+            net = r['actualLocalProduction'] + r['observedRemoteNet']
+            assert math.isclose(r['availableIncome'], net - r['operatingExpenses'] - r['committedExports'], abs_tol=1e-9)
+            assert math.isclose(r['incomeShortfall'], max(0, r['desiredIncome'] - net), abs_tol=1e-9)
+            if 'interior' in r['roles']:
+                assert r['desiredRemoteSources'] == 0
+            if r['recommendedAction'] == 'REQUEST_IMPORT':
+                assert r['importSupplier'] and r['importSupplier'] != r['name']
+        if s['t'] % 1500 == 0:
+            windows = [s['observation']]
+            if s['t'] > 1500:
+                windows.append(candidate[(s['t']-1500)//25-1]['observation'])
+            for r in reports:
+                history = [w['rooms'][r['name']] for w in windows]
+                ticks = sum(w['ticks'] for w in history)
+                assert ticks == r['observationTicks']
+                assert math.isclose(r['actualLocalProduction'], sum(w['localHarvest'] for w in history)/ticks)
+                assert math.isclose(r['actualRemoteProduction'], sum(w['remoteDelivered'] for w in history)/ticks)
+                assert math.isclose(r['operatingExpenses'], sum(w['spending']-w['crewEnergy']-w['reservationEnergy'] for w in history)/ticks)
+    for field in ['regionalCpu','roomsCpu']:
+        costs = [s['policy'][field] for s in readings]
+        print(field, 'calls / mean / median / peak', len(costs), *(round(v,3) for v in (mean(costs), median(costs), max(costs))))
+    print('Persistent Memory byte difference across all policy queries: 0')

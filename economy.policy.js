@@ -225,15 +225,17 @@ function roomPolicy(name,memory,owners) {
     if (active) projectedRemoteIncome+=net;
     if (!active) impaired=true;
     else if ((op.deliverySample?.rate ?? -1)<0) starting=true;
-    else if (net<config.minimumRemoteNet) impaired=true;
-    if ((op.deliverySample?.rate ?? -1)>=0 && net>=config.minimumRemoteNet && (op.reserve!==false)===reserve) measuredYields.push(net);
+    else if (net<config.minimumRemoteNet && growth.measuredNet(op)<config.minimumRemoteNet) impaired=true;
+    if ((op.deliverySample?.rate ?? -1)>=0 && (op.reserve!==false)===reserve) measuredYields.push(net);
   }
   // Missing neutral prospects use a 50-tile haul at neutral regeneration.
   const neutralGross=SOURCE_ENERGY_NEUTRAL_CAPACITY/ENERGY_REGEN_TIME;
   const neutralTravel=supply.candidates.reduce((best,c)=>Math.min(best,c.travel),Infinity);
   const travel=Number.isFinite(neutralTravel) ? neutralTravel : 50;
   const neutralCosts=budget.costBreakdown({travel,carry:Math.ceil((2*travel+10)*neutralGross/CARRY_CAPACITY),reserve:false});
-  const unit=measuredYields.length ? measuredYields.reduce((a,b)=>a+b,0)/measuredYields.length :
+  // Additional mines must clear the economic minimum. Keep weak observations
+  // in the average so crossing that cutoff never restores the startup estimate.
+  const unit=measuredYields.length ? Math.max(config.minimumRemoteNet,measuredYields.reduce((a,b)=>a+b,0)/measuredYields.length) :
     reserve ? config.reservedSourceNet : neutralGross-neutralCosts.mining-neutralCosts.hauling;
   const required=Math.max(0,desiredIncome-reachableLocalIncome);
   const current=supply.ops.length;

@@ -230,3 +230,25 @@ COMPARE_WORLD="$lab/traced107" COMPARE_INPUTS="$lab/inputs" \
 ```
 
 The replay runs each build in a fresh engine isolate on the same terrain, room objects, event logs, markets, bucket and serialized Memory. Fixed CPU readings of 10 and 220 exercise both sides of the 210-CPU optional-work gate. It compares the complete native intent list and all Memory except the observation ledger. Replay outputs stay offline. The unmodified CPU readings in the independent runs measure actual workload.
+
+### Shadow growth policy (#110)
+
+Run `npm run validate` for the policy fixtures, including RCL1–8, blocked and interrupted sources, startup and receipt accounting, import capacity and serialized resets. Use two fresh footprint worlds and the stock-server path described above for the native comparison.
+
+```sh
+here=$(pwd)
+lab=$(mktemp -d)
+git worktree add --detach "$lab/base" 736c80d202f92e40db50859591522fce819a72a4
+mkdir "$lab/inputs"
+COMPARE_WORLD="$lab/baseline" COMPARE_INPUTS="$lab/inputs" \
+  NODE_OPTIONS="--require=\"$here/tools/capture-economy-ticks.cjs\"" \
+  python3 "$lab/base/tools/run-private-world.py" "$server" regional-growth.py "$lab/baseline" footprint 33630 4500
+python3 tools/run-private-world.py "$server" regional-growth.py "$lab/candidate" footprint 33632 4500
+python3 tools/check-economy-baseline.py --shadow-policy "$lab/baseline/samples.jsonl" "$lab/candidate/samples.jsonl"
+"$server/resources/node" --no-node-snapshot tools/compare-economy-intents.cjs \
+  "$server" "$lab/baseline" "$lab/inputs" "$lab/base" "$here"
+"$server/resources/node" --no-node-snapshot tools/compare-economy-intents.cjs --policy-parity \
+  "$server" "$lab/baseline" "$lab/inputs" "$lab/base" "$here"
+```
+
+The first replay exercises the actual version transition. The second supplies the baseline version module to both builds so both see the identical mature observation ledger. It calls the public room and regional reports, verifies byte-identical serialized Memory across the calls, then compares native intents and the complete resulting Memory including the ledger. Both modes also exercise the high CPU deferral gate. The live fixture measures the extra regional policy computation and all room computations separately after the bot's normal turn every 100 ticks. The checker reconciles the policy rates with the underlying retained observation windows.
