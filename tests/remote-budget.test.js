@@ -785,3 +785,37 @@ test('a secondary startup leaves cash for an unfunded shared reservation before 
  bank.energy+=1300;
  assert.equal(w.request()?.role,'remoteMiner');assert.equal(w.request()?.sourceId,w.other.sourceId);
 });
+
+test('capacity refresh preserves withdrawn yield on a neutral startup',()=>{
+ const w=fundedStartup();
+ w.home.room.energyCapacityAvailable=1200;w.update(20);
+ assert.equal(w.op.reserve,false);
+ w.op.grossIncome=1;
+ assert.equal(w.request(),null);
+});
+
+for(const role of ['remoteMiner','reserver'])test('live pledge reprices a lost '+role+' once across pending, visible and absent states',()=>{
+ const w=fundedStartup(),model=w.h.load('economy.investment'),bodies=w.h.load('economy.remotecrew');
+ const f=w.record.investment,body=role==='reserver'?bodies.reserver:bodies.miner,cost=bodies.price(body);
+ model.spawned(w.record,w.op,{role,body},'accepted',cost);
+ w.h.Game.time=20;w.request();assert.equal(f.remaining,3250-cost);
+ const c=w.role('accepted',role,w.op);c.body=body.map(type=>({type,hits:100}));c.spawning=true;
+ model.reconcile(w.colony(),w.record,w.mem);assert.equal(w.record.pendingRemote,undefined);
+ w.request();assert.equal(f.remaining,3250-cost);
+ delete w.h.Game.creeps.accepted;w.h.Game.time=21;
+ w.request();assert.equal(f.remaining,3250);assert.equal(f.cost,3250);assert.equal(f.advanced,19);
+});
+
+test('an accepted productive reserver draws only its own sampled provision after reset',()=>{
+ const w=sharedStartups();delete w.record.investment;
+ w.op.delivered=500;w.other.retiring=true;
+ const other=addPeer(w,false);other.deliverySample.rate=7;staffSource(w,other,8);
+ w.h.Game.time=25;w.h.load('economy.investment').reconcile(w.colony(),w.record,w.mem);
+ assert.equal(w.record.replacementReserve,3000);
+ w.h.reset();
+ const req=w.request(),rec=w.recordNow(),op=rec.expansion.remotes.find(p=>p.sourceId===req.sourceId);
+ assert.equal(op.sourceId,w.op.sourceId);assert.equal(req.role,'reserver');
+ w.h.load('economy.investment').spawned(rec,op,req,'accepted',1300);
+ assert.equal(rec.replacementReserve,1700);
+ assert.notEqual(w.request()?.sourceId,op.sourceId);
+});

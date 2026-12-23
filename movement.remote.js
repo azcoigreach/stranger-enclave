@@ -152,10 +152,10 @@ function search(origin,target,range,occupied=false,slots) {
       return matrix;
     }});
 }
-/** @param {RoomPosition} origin @param {RoomPosition} target @param {{x:number,y:number}[]} [slots] @returns {number|null} */
-function distance(origin,target,slots){
+/** @param {RoomPosition} origin @param {RoomPosition} target @param {{x:number,y:number}[]} [slots] @param {()=>void} [onDeferred] @returns {number|null} */
+function distance(origin,target,slots,onDeferred){
   const result=search(origin,target,1,false,slots);
-  return result.incomplete || !result.path.length ? require('operations.passage').detourDistance(origin,target) : Math.max(result.cost,result.path.length);
+  return result.incomplete || !result.path.length ? require('operations.passage').detourDistance(origin,target,onDeferred) : Math.max(result.cost,result.path.length);
 }
 /** Keep waiting crews off storage access and narrow work corridors. Parking is
  * disposable plain-coordinate memory; occupied or newly blocked tiles are replaced.

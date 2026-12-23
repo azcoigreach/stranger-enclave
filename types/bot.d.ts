@@ -3,12 +3,12 @@ interface BuildingPosition { type: BuildableStructureConstant; x: number; y: num
 interface SignTarget { key:string; since:number; tick:number }
 type ReserveRates = NonNullable<ReturnType<typeof import('../economy.funding').observe>>;
 interface MineInvestment {
-  room:string; sourceId:Id<Source>; cost:number;reservation:number;advanced:number; remaining:number; net:number; payback:number; checked:number;
+  room:string; sourceId:Id<Source>; cost:number;reservation:number;advanced:number; remaining:number; net:number; payback:number|null; checked:number;
   decision:string; available:number; gap:number; eta:number|null;
 }
 interface ColonyRecord {
   pendingRemote?:{name:string;role:string;room:string;sourceId:Id<Source>;carry:number;until:number};
-  investment?:MineInvestment; replacementReserve?:number;
+  investment?:MineInvestment; replacementReserve?:number; replacementProvisions?:Record<string,{remoteMiner:number;remoteHauler:number;reserver:number}>;
   recoverySample?:{tick:number; rates:ReserveRates|null};
 
   growth?:{local:number;remoteNet:number;spending:number;balance:number;extra:number;target:number;frontier:number;importNeed:number;exportable:number};
