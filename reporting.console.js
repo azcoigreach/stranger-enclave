@@ -12,6 +12,7 @@ function status() {
   const samples = memory.samples.map(s => s.cpu).sort((a, b) => a - b);
   const observed = economyReport();
   return {
+    policy:require('economy.policy').summary(memory),
     economy:observed && {from:observed.from, to:observed.to, ...observed.block, performance:observed.performance},
     tick: Game.time, schema: memory.version, home: memory.home, block: memory.block,
     colonies: Object.keys(memory.colonies).length, cpuBucket: Game.cpu.bucket,
@@ -41,7 +42,7 @@ function roomReport(name) {
   const memory = Memory.enclave;
   const record = memory && memory.colonies[name];
   const defense=memory?.defense?.rooms[name];
-  return record ? { room: name, defense, ...record, production:observation.roomReport(name), observationAge: Game.time - record.lastSeen } : { room: name, defense, reason: defense ? 'DEFENDED_REMOTE' : 'UNKNOWN_ROOM' };
+  return record ? { room: name, defense, ...record, policy:require('economy.policy').roomPolicy(name,memory), production:observation.roomReport(name), observationAge: Game.time - record.lastSeen } : { room: name, defense, reason: defense ? 'DEFENDED_REMOTE' : 'UNKNOWN_ROOM' };
 }
 
 function territoryReport() {

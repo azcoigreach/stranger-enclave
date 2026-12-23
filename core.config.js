@@ -35,6 +35,9 @@ module.exports = Object.freeze({
   reserveRecoveryTicks: 5000,
   fortificationHorizon: 3000,
   maxEngineerWork: 10,
+  // Advisory growth hypotheses. Index by RCL (index zero is unused).
+  growthRemoteObjectives: Object.freeze([0,0,0,1,2,3,4,5,6]),
+  reservedSourceNet: 6,
   maxRemoteRooms: 4,
   remoteResizeInterval: 1000,
   reservationLeadTicks: 1000,

@@ -127,8 +127,8 @@ interface ColonySnapshot {
 declare const global: {
   economyReport: (previous?: boolean) => object|null;
   approvePerimeter: (name:string, plannedAt:number)=>object;
-  status: () => object;
-  roomReport: (name: string) => object;
+  status: typeof import('../reporting.console').status;
+  roomReport: typeof import('../reporting.console').roomReport;
   territoryReport: () => object;
   explain: (name: string) => object;
 };
