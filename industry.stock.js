@@ -9,7 +9,7 @@ function count(stock, store) {
 }
 /** @param {IndustryRoom} state @param {ResourceConstant} resource */
 function total(state, resource) { return (state.stock[resource] || 0) + (state.transit[resource] || 0); }
-/** @param {ColonyRecord} record @param {Room} room @param {Map<string,number>} [reservations] */
+/** @param {ColonyRecord} record @param {Room} room @param {ReadonlyMap<string,number>} [reservations] */
 function spendable(record,room,reservations) {
   return (room.storage?.store.energy || 0) - (record.budget?.reserveFloor ?? Infinity) -
     (reservations?.get(`pickup:${room.storage?.id}`) || 0);

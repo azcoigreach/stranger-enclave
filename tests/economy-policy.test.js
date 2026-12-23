@@ -109,7 +109,11 @@ test('territory and imports distinguish inaccessible, unknown, sponsored, and hu
   assert.equal(policy().availableIncome,11.5);
   const donor=h.addRoom('W5N4',{level:6}).room;
   room.terminal=storage(0); donor.terminal=storage(5000); donor.storage=storage(400000);
-  m.colonies[donor.name]={growth:{extra:2000},budget:{reserveFloor:100000}};
+  // A dispatchable terminal request also needs stock demand at the destination.
+  room.storage.store.energy=98000;
+  record.industry={demand:{},stock:{energy:98000},transit:{}};
+  m.colonies[donor.name]={growth:{extra:2000},budget:{reserveFloor:100000},
+    industry:{demand:{},stock:{energy:405000},transit:{}}};
   record.supplyHome=donor.name;
   m.colonies[donor.name].expansion={remote:{room:target,sourceId:'other'}};
   assert.equal(policy().recommendedAction,'REQUEST_IMPORT');
@@ -235,6 +239,7 @@ test('an admitted mine with a failed path is interrupted, while an inaccessible 
     assert.equal(p.currentRemoteSources,1);
     assert.equal(p.projectedRemoteIncome,0);
     assert.equal(p.recommendedAction,'RESTORE_ROUTE');
+    assert.equal(p.limitingConstraint,'NO_ECONOMIC_ROUTE');
     assert.equal(p.roles.includes('interior'),false);
     assert.ok(p.desiredRemoteSources>0);
   }
@@ -323,9 +328,13 @@ test('ground capacity excludes full stores, blocked approaches and same-tick res
 });
 
 test('ground demand of 999 remains potential and reaching 1000 makes the assigned load actionable', () => {
-  const {room,record,policy,name}=supplyFixture();
+  const {h,m,room,record,policy,name,donor}=supplyFixture();
   record.groundHub=name;
+  donor.room.energyAvailable=600;
+  const colony={room:donor.room,controller:donor.controller,spawns:[donor.spawn],hostiles:[]};
+  const request=()=>h.load('colony.relief').request(colony,m,m.colonies[name]);
   room.storage.store.energy=99001;
+  assert.equal(request(),null);
   const p=policy();
   assert.ok(p.incomeShortfall>0);
   assert.equal(p.importSupplier,name);
@@ -333,6 +342,7 @@ test('ground demand of 999 remains potential and reaching 1000 makes the assigne
   assert.equal(p.limitingConstraint,'DELIVERY_THRESHOLD');
   assert.equal(p.importAmount,0);
   room.storage.store.energy--;
+  assert.equal(request().reason,'GROUND_SUPPLY');
   assert.equal(policy().recommendedAction,'REQUEST_IMPORT');
   assert.equal(policy().importAmount,1000);
 });
@@ -353,4 +363,30 @@ test('pre-storage ground hubs and live relief assignments retain valid routes, a
   assert.equal(policy().importAmount,80);
   donor.objects[h.constants.FIND_HOSTILE_CREEPS]=[{getActiveBodyparts:()=>0}];
   assert.equal(policy().importSupplier,null);
+});
+
+test('terminal request and policy agree about inbound relief, threshold, sender threat and a funded load', () => {
+  const {h,m,room,record,donor,name,storage,policy}=supplyFixture();
+  let sent=0;
+  donor.room.terminal={...storage(5000),id:'sending-terminal',room:donor.room,
+    send(resource,amount){assert.equal(resource,'energy');sent=amount;return h.constants.OK;}};
+  room.terminal={...storage(0),id:'receiving-terminal',room};
+  const colonies=[{room,controller:room.controller,hostiles:[]},{room:donor.room,controller:donor.controller,hostiles:[]}];
+  const dispatch=()=>h.load('industry.terminal').run(colonies,m);
+  record.industry.transit.energy=1001;
+  assert.equal(policy().importSupplier,name);
+  assert.equal(policy().recommendedAction,'WAIT_FOR_IMPORT');
+  dispatch();
+  assert.equal(sent,0);
+  record.industry.transit.energy=1000;
+  donor.objects[h.constants.FIND_HOSTILE_CREEPS]=[{getActiveBodyparts:()=>0}];
+  assert.equal(policy().importSupplier,null);
+  delete donor.objects[h.constants.FIND_HOSTILE_CREEPS];
+  const p=policy();
+  assert.equal(p.recommendedAction,'REQUEST_IMPORT');
+  assert.equal(sent,0);
+  dispatch();
+  assert.equal(sent,1000);
+  assert.equal(p.importAmount,sent);
+  assert.equal(policy().recommendedAction,'WAIT_FOR_IMPORT');
 });

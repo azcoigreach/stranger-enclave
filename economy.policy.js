@@ -74,16 +74,15 @@ function territorySupply(room,rec,memory,owners) {
       for (const op of ops) if (op.room===neighbor) interrupted.add(op.sourceId);
       continue;
     }
+    const localOps=ops.filter(op=>op.room===neighbor);
+    for (const op of localOps) {
+      if (op.routeValid===false || ['NO_ECONOMIC_ROUTE','STALE_INTEL','UNSAFE_REMOTE','WAIT_HOME_CAPACITY'].includes(op.reason))
+        interrupted.add(op.sourceId);
+      else if (op.reason==='ACTIVE' && info.sources?.some(s=>s.id===op.sourceId && s.slots.length))
+        safe.add(op.sourceId);
+    }
     for (const source of info.sources || []) {
-      if (!source.slots.length) continue;
-      const existing = ops.find(op=>op.room===neighbor && op.sourceId===source.id);
-      if (existing) {
-        if (existing.routeValid!==false) {
-          if (existing.reason==='ACTIVE') safe.add(source.id);
-          else if (['STALE_INTEL','UNSAFE_REMOTE','WAIT_HOME_CAPACITY'].includes(existing.reason)) interrupted.add(source.id);
-        }
-        continue;
-      }
+      if (!source.slots.length || localOps.some(op=>op.sourceId===source.id)) continue;
       const cached = survey?.surveyedAt!==undefined && Game.time-survey.surveyedAt<=500
         ? survey.ranking?.find(r=>r.room===neighbor && r.sourceId===source.id) : undefined;
       let travel = cached?.travel;
@@ -146,39 +145,71 @@ function capacity(room,rec,supply) {
   return {affordable:supply.safe.size+added,constraint};
 }
 
-/** A connected, liquid supplier is a possible source, never booked as income.
- * Ground service requires a known last leg from the regional allocator or relief.
+/** A funded lane can be available before a load is due. Prefer an actionable
+ * supplier over an earlier potential supplier. No allocation or dispatch here.
  * @param {Room} room @param {ColonyRecord} rec @param {BotMemory} memory */
 function importSupplier(room,rec,memory) {
   const neighbors=Object.values(Game.map.describeExits(room.name)||{});
   const terminal=require('industry.terminal');
+  const reservations=require('reporting.observation').currentReservations() ?? new Map();
+  const carrier=rec.relief && Game.creeps[rec.relief.worker];
+  const carrying=terminal.incomingRelief(rec,room);
+  const reliefHome=carrying && carrier?.memory.home===rec.relief?.sponsor ? carrier?.memory.home : undefined;
+  const pendingDestinations=new Set();
   let inbound=0;
   for (const colony of Object.values(memory.colonies)) {
     const shipment=colony.industry?.shipment;
-    if (shipment?.destination===room.name) inbound+=shipment.amount;
+    if (shipment) {
+      pendingDestinations.add(shipment.destination);
+      if (shipment.destination===room.name) inbound+=shipment.amount;
+    }
   }
   const space=room.terminal?.isActive() ? terminal.receivingSpace(room,rec.industry,inbound) : 0;
-  for (const name of [...new Set([rec.supplyHome,rec.groundHub,rec.relief?.sponsor,...Object.keys(memory.colonies).sort()])]) {
+  const request=space>0 ? terminal.reliefRequest(room,rec,room.find(FIND_HOSTILE_CREEPS).length>0,carrying?.energy || 0) : undefined;
+  let waiting=null;
+  for (const name of new Set([rec.supplyHome,rec.groundHub,reliefHome,...Object.keys(memory.colonies).sort()])) {
     if (!name || name===room.name) continue;
     const other=Game.rooms[name], donor=memory.colonies[name];
     if (!other?.controller?.my || !donor?.budget || !other.storage?.my || !other.storage.isActive() ||
-        memory.defense?.rooms[name]?.mode==='evacuate' || memory.defense?.rooms[room.name]?.mode==='evacuate') continue;
-    if (other.find(FIND_HOSTILE_CREEPS).length) continue;
+        memory.defense?.rooms[name]?.mode==='evacuate' || memory.defense?.rooms[room.name]?.mode==='evacuate' ||
+        other.find(FIND_HOSTILE_CREEPS).length) continue;
     const shipment=donor.industry?.shipment;
     const pending=shipment ? (shipment.resource===RESOURCE_ENERGY ? shipment.amount : 0)+
       (shipment.fee ?? Game.market.calcTransactionCost(shipment.amount,name,shipment.destination)) : 0;
-    if (space>0 && other.terminal?.isActive() && terminal.connected(name,room.name)) {
-      const spare=other.storage.store.energy+other.terminal.store.energy-pending-growth.importTarget(donor);
-      if (terminal.affordableAmount(Math.min(space,1000),true,spare,name,room.name)>0) return name;
+    if (room.terminal?.isActive() && other.terminal?.isActive()) {
+      if (!space || !terminal.connected(name,room.name)) continue;
+      const spare=other.storage.store.energy+other.terminal.store.energy-pending-growth.importTarget(donor)-
+        (reservations.get('pickup:'+other.storage.id) || 0);
+      if (terminal.affordableAmount(Math.min(space,1000),true,spare,name,room.name)<=0) continue;
+      const stock=require('industry.stock'), state=donor.industry;
+      const available=state?.stock && state.demand ? terminal.surplus(other,state,RESOURCE_ENERGY,
+        Math.max(0,stock.spendable(donor,other,reservations)),reservations) : 0;
+      const amount=request && available>0 ? terminal.affordableAmount(Math.min(space,request.missing,1000,available),
+        true,Math.min(spare,available),name,room.name) : 0;
+      const busy=inbound>0 || pendingDestinations.has(name) || shipment || !terminal.ready(other.terminal,name) ||
+        state?.haul && (state.haul.from===other.terminal.id || state.haul.to===other.terminal.id);
+      if (amount>0 && !busy && rec.industry && room.storage?.isActive() && (room.controller?.level || 0)>=6 &&
+          other.controller.level>=6 && stock.spendable(donor,other)>=0 &&
+          other.terminal.store.energy>=amount+Game.market.calcTransactionCost(amount,name,room.name)) {
+        return {name,amount,constraint:null};
+      }
+      waiting ??= {name,amount:0,constraint:request ? 'TERMINAL_PENDING' : 'DELIVERY_THRESHOLD'};
+      continue;
     }
-    if (neighbors.includes(name) && (name===rec.groundHub || name===rec.relief?.sponsor)) {
-      const floor=name===rec.groundHub ? growth.target(donor) : growth.importTarget(donor);
-      if (other.storage.store.energy-pending<=floor) continue;
-      const receiver=require('colony.relief').receiver(room,new Map());
-      if (receiver && require('defense.movement').path(other.storage.pos,receiver.pos,1,memory,other.controller.owner?.username || '')) return name;
+    const assigned=name===rec.groundHub || name===reliefHome || (room.storage?.my && name===rec.supplyHome);
+    if (!assigned || !neighbors.includes(name)) continue;
+    const lane=require('colony.relief').groundCapacity(other,room,memory,reservations);
+    if (!lane || lane.energy<=pending ||
+        !require('defense.movement').path(lane.bank.pos,lane.dest.pos,1,memory,other.controller.owner?.username || '')) continue;
+    if (reliefHome && (name!==reliefHome || (carrying?.getUsedCapacity() || 0)>0)) {
+      waiting ??= {name,amount:0,constraint:'RELIEF_ASSIGNED'};
+    } else if (lane.amount>0) {
+      return {name,amount:Math.min(lane.amount,lane.energy-pending),constraint:null};
+    } else {
+      waiting ??= {name,amount:0,constraint:'DELIVERY_THRESHOLD'};
     }
   }
-  return null;
+  return waiting;
 }
 
 /** @param {string} name @param {BotMemory} memory @param {Map<string,string>} [owners] */
@@ -247,7 +278,11 @@ function roomPolicy(name,memory,owners) {
   if (observed.ticks<ENERGY_REGEN_TIME) {
     action='OBSERVE';limit='SHORT_WINDOW';explanation='Wait for a source regeneration cycle of settled production.';
   } else if (impaired && (incomeShortfall || 0)>0) {
-    action='RESTORE_ROUTE';limit='ROUTE_INTERRUPTED_OR_LOW_YIELD';explanation='Reassess the existing crew and its safe delivery path before financing another source.';
+    action='RESTORE_ROUTE';
+    const failedPath=supply.ops.some(op=>supply.interrupted.has(op.sourceId) && (op.routeValid===false || op.reason==='NO_ECONOMIC_ROUTE'));
+    limit=failedPath ? 'NO_ECONOMIC_ROUTE' : 'ROUTE_INTERRUPTED_OR_LOW_YIELD';
+    explanation=failedPath ? 'Restore the established mine’s economic route before counting its forecast income.' :
+      'Reassess the existing crew and its safe delivery path before financing another source.';
   } else if (starting && (incomeShortfall || 0)>0) {
     action='OBSERVE_STARTUP';limit='FIRST_DELIVERY_SAMPLE';explanation='Allow the existing crew a delivery cycle before sizing another mine.';
   } else if ((incomeShortfall || 0)>0) {
@@ -261,9 +296,15 @@ function roomPolicy(name,memory,owners) {
       action='WAIT_FOR_CAPACITY';limit=constraint;explanation='The income objective exceeds the additional mine capacity currently affordable.';
     } else if (required>Math.max(0,projectedRemoteIncome)) {
       supplier=importSupplier(room,rec,memory);
-      action=supplier ? 'REQUEST_IMPORT' : 'SEEK_SUPPLIER';
-      limit=supplier ? 'LOCAL_TERRITORY' : 'NO_FUNDED_IMPORT_ROUTE';
-      explanation=supplier ? 'A connected supplier has stock above its protected target.' : 'No funded regional delivery route is confirmed.';
+      if (!supplier) {
+        action='SEEK_SUPPLIER';limit='NO_FUNDED_IMPORT_ROUTE';explanation='No funded delivery route with receiving capacity is confirmed.';
+      } else if (supplier.amount>0) {
+        action='REQUEST_IMPORT';limit='LOCAL_TERRITORY';explanation='A funded delivery route can serve the current energy request.';
+      } else {
+        action='WAIT_FOR_IMPORT';limit=supplier.constraint || 'DELIVERY_THRESHOLD';
+        explanation=limit==='DELIVERY_THRESHOLD' ? 'A supplier is available when the stock shortfall reaches the delivery threshold.' :
+          'A supplier is available after the current delivery or terminal work clears.';
+      }
     } else {
       action='MONITOR_DELIVERIES';limit='PROJECTED_INCOME';explanation='Existing production capacity can cover the objective once deliveries settle.';
     }
@@ -273,8 +314,8 @@ function roomPolicy(name,memory,owners) {
     reachableLocalIncome,operatingExpenses,committedExports,availableIncome,developmentObjective,reserveRecovery,
     desiredIncome,incomeShortfall,rclSourceObjective,sourceEquivalentYield:unit,currentRemoteSources:current,
     desiredRemoteSources:desired,affordableRemoteSources:affordable,operationalTarget:rec.budget?.remoteTarget ?? 1,
-    territoryStatus:frontier ? 'confirmed' : supply.unknown ? 'unverified' : supply.interrupted.size ? 'interrupted' : 'enclosed',
-    recommendedAction:action,limitingConstraint:limit,explanation,importSupplier:supplier};
+    territoryStatus:frontier ? 'confirmed' : supply.interrupted.size ? 'interrupted' : supply.unknown ? 'unverified' : 'enclosed',
+    recommendedAction:action,limitingConstraint:limit,explanation,importSupplier:supplier?.name ?? null,importAmount:supplier?.amount ?? 0};
 }
 
 /** @param {BotMemory} memory */
