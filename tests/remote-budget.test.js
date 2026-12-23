@@ -1049,3 +1049,25 @@ test('an unfunded direct owner yields to the productive alternate with the sampl
   w.record.expansion.remotes.reverse();
  }
 });
+
+test('an undisputed productive owner keeps its ordinary replacement at a low bank balance',()=>{
+ const w=sharedStartups();
+ delete w.record.investment;
+ w.other.delivered=500;
+ w.home.room.storage.store.energy=w.record.budget.reserveFloor-1;
+ const req=w.request();assert.equal(req?.role,'reserver');assert.equal(req.sourceId,w.other.sourceId);
+});
+
+test('a fully funded replacement provision remains usable while the startup is still saving',()=>{
+ const w=sharedStartups(),rec=w.record;
+ w.other.delivered=500;
+ rec.replacementReserve=1300;
+ rec.replacementProvisions={[w.other.sourceId]:{remoteMiner:0,remoteHauler:0,reserver:1300}};
+ w.home.room.storage.store.energy=rec.budget.reserveFloor+1300+500;
+ // The senior replacement has 1,300. The separate startup has saved 500 of its 1,300 bill.
+ w.request();
+ assert.equal(rec.investment.remaining,1300);assert.equal(rec.investment.gap,800);
+ w.op.routeValid=false;
+ const req=w.request();assert.equal(req?.role,'reserver');assert.equal(req.sourceId,w.other.sourceId);
+ assert.equal(rec.investment.remaining,1300);assert.equal(rec.investment.gap,800);
+});
