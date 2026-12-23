@@ -745,3 +745,43 @@ test('expired startup cannot revive its progress deadline through request-time r
  w.h.load('economy.investment').reconcile(w.colony(),w.record,w.mem);
  assert.equal(w.record.investment,undefined);
 });
+
+test('a CPU-deferred passage detour resumes without rejecting or repeating the direct search',()=>{
+ const w=fundedStartup();let direct=0,detours=0,allowed=true;
+ w.mem.lastPassage={goal:{room:w.op.room,home:w.home.room.name}};
+ w.h.Game.time=119;w.h.load('core.runtime').optionalWorkAllowed=()=>allowed;
+ w.h.context.PathFinder.search=(_from,_goal,opts)=>{
+  if(opts.maxRooms===2){direct++;allowed=false;return {incomplete:true,path:[],cost:0};}
+  detours++;return {incomplete:false,path:[{}],cost:27};
+ };
+ assert.equal(w.request(),null);
+ const update=()=>w.h.load('operations.remote').update(w.colony(),w.mem,w.record);
+ update();assert.equal(w.op.checked,19);assert.notEqual(w.op.routeValid,false);
+ w.h.Game.time=120;allowed=true;update();
+ assert.equal(w.op.travel,27);assert.equal(w.op.checked,120);
+ assert.equal(direct,1);assert.equal(detours,1);
+});
+
+test('a failed owner path hands the shared reservation to the other source in the same arbitration',()=>{
+ const w=sharedStartups();delete w.record.investment;
+ w.h.Game.time=119;w.other.checked=119;
+ w.h.load('movement.remote').distance=()=>null;
+ assert.equal(w.request()?.sourceId,w.other.sourceId);
+ assert.equal(w.request()?.role,'reserver');
+});
+
+test('a newly invalid productive source cannot order a reserver against stale active status',()=>{
+ const w=fundedStartup();delete w.record.investment;
+ w.op.delivered=500;w.op.routeValid=false;staffSource(w,w.op);
+ assert.equal(w.request(),null);
+});
+
+test('a secondary startup leaves cash for an unfunded shared reservation before buying its miner',()=>{
+ const w=sharedStartups();delete w.record.investment;
+ delete w.h.Game.creeps['miner-'+w.other.sourceId];
+ const bank=w.home.room.storage.store;
+ bank.energy=w.record.budget.reserveFloor+750;
+ assert.equal(w.request(),null);
+ bank.energy+=1300;
+ assert.equal(w.request()?.role,'remoteMiner');assert.equal(w.request()?.sourceId,w.other.sourceId);
+});
