@@ -29,7 +29,7 @@ function run(creep,colony,block,reservations) {
     if(!urgent && guard?.creep!==creep.name && workAhead>=budget.engineerWork){creep.memory.task='ENGINEER_FUNDING_PAUSE';return;}
 
     const reserved=reservations.get(`pickup:${storage.id}`)||0;
-    const floor=urgent ? 0 : recovery.length ? policy.operatingReserve(colony,record) : budget.reserveFloor;
+    const floor=urgent ? 0 : recovery.length ? policy.operatingReserve(colony,record) : require('economy.funding').protectedCash(record);
     const available=stored-reserved-floor;
     const amount=Math.min(available,creep.store.getFreeCapacity(RESOURCE_ENERGY));
     if (amount<=0) {creep.memory.task='ENGINEER_RESERVE_PAUSE';return;}

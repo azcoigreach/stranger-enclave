@@ -62,6 +62,9 @@ function survey(colony, memory, ops) {
       /** @type {RemoteCandidate} */
       const result = {room,sourceId:source.id,travel:null,reason:'NO_MINING_SPACE'};
       ranking.push(result);
+      const retry=memory.colonies[home]?.expansion?.investmentRetry;
+      if(retry?.sourceId===source.id && retry.after>Game.time){result.reason='STARTUP_STALLED';continue;}
+      if(memory.claimMission?.target===room){result.reason='CLAIM_COMMITTED';continue;}
       if (!source.slots.length) continue;
       const routeKey = source.id + JSON.stringify(source.slots);
       let travel = cache.distances.get(routeKey);
@@ -84,6 +87,10 @@ function survey(colony, memory, ops) {
       result.costs = economics.costBreakdown(op);
       result.grossIncome = grossIncome;
       result.netIncome = op.netIncome = economics.remoteNet(op);
+      if(colony.room.storage && memory.colonies[home]?.budget){
+        const quote=require('economy.investment').quote(colony.room,memory.colonies[home],memory,op,shared);
+        result.netIncome=op.netIncome=quote.net;result.startupCost=quote.cost;result.payback=quote.net>0 ? quote.payback : null;
+      }
       result.spawnLoad = existingLoad + economics.remoteSpawnLoad(op);
       if (result.netIncome<config.minimumRemoteNet) result.reason='UNPROFITABLE_REMOTE';
       else if (result.spawnLoad>colony.spawns.length*config.maxSpawnUtilization) result.reason='SPAWN_CAPACITY';

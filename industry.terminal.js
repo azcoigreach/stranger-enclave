@@ -137,7 +137,7 @@ function run(colonies,memory,reservations) {
       if (room === dest || reserved.has(room.name)) continue;
       const record = memory.colonies[room.name], state = /** @type {IndustryRoom} */ (record.industry);
       const bank = /** @type {StructureStorage} */ (room.storage), terminal = /** @type {StructureTerminal} */ (room.terminal);
-      if (state.shipment || terminal.cooldown || stock.spendable(record,room) < 0) continue;
+      if (state.shipment || terminal.cooldown || (!record.budget || bank.store.energy<require('economy.funding').floor(record))) continue;
       const spendable = Math.max(0,stock.spendable(record,room,reservations));
       const availableSurplus=surplus(room,state,resource,spendable,reservations);
       if (availableSurplus <= 0) continue;

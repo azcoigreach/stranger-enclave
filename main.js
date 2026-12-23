@@ -105,6 +105,9 @@ module.exports.loop = function loop() {
     }
     runtime.guard(memory, `sign:${name}`, () => require('reporting.signs').owned(colony, record));
   }
+  // Reserve approved crews before allocating or dispatching optional regional deliveries.
+  for(const colony of colonies)runtime.guard(memory,`operations:${colony.room.name}`,()=>
+    operations.update(colony,memory,memory.colonies[colony.room.name],deliveries));
   let regionalSupply = false;
   runtime.guard(memory,'regional-supply',()=>{ regionalSupply = !!require('economy.growth').assign(colonies,memory); });
   for (const colony of colonies) {
@@ -119,7 +122,6 @@ module.exports.loop = function loop() {
     runtime.guard(memory, 'industry-haul:' + colony.room.name, () =>
       require('industry.local').haul(colony,memory.colonies[colony.room.name],memory,evacuated,deliveries));
     runtime.guard(memory, "site-access:" + colony.room.name, () => require("movement.yield").clearSites(colony));
-    runtime.guard(memory, `operations:${colony.room.name}`, () => operations.update(colony,memory,memory.colonies[colony.room.name]));
   }
   /** @type {Record<string,Record<string,number>>} */ const crewCpu = {};
   const sampleCrew = Game.time % observation.SAMPLE_INTERVAL === 0;

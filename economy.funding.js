@@ -1,0 +1,57 @@
+'use strict';
+const config=require('core.config');
+
+/** Reconcile mission balances even between budget samples. Legacy budgets already include them.
+ * @param {ColonyRecord} rec */
+function floor(rec){
+  return rec.budget?.baseFloor===undefined ? rec.budget?.reserveFloor || 0 :
+    rec.budget.baseFloor+(rec.claimReserve || 0)+(rec.campaignReserve || 0);
+}
+/** @param {ColonyRecord} rec */
+function bridge(rec){
+  const b=rec.incomeBridge;
+  return !b ? 0 : b.until===undefined ? b.amount : Math.ceil(b.amount*Math.max(0,b.until-Game.time)/CREEP_LIFE_TIME);
+}
+/** @param {ColonyRecord} rec */
+function project(rec){
+  return rec.industryProject?.cost ?? Math.max(0,(rec.industryProject?.requiredStorage || 0)-(rec.budget?.reserveFloor || 0));
+}
+/** Only the owner of a commitment may draw on it.
+ * @param {ColonyRecord} rec @param {'startup'|'industry'|'forward'|'replacement'} [owner] */
+function protectedCash(rec,owner){
+  return floor(rec)+bridge(rec)+(owner==='industry' ? 0 : project(rec))+
+    (owner==='forward' ? 0 : rec.forwardReserve || 0)+(owner==='startup' ? 0 : rec.investment?.remaining || 0)+
+    (owner==='replacement' ? 0 : rec.replacementReserve || 0);
+}
+/** A workforce lifetime amortizes individual births and deliveries. Only internal receipts
+ * repeated in two independent windows can support a recurring commitment.
+ * @param {EconomyObservation|undefined} ledger @param {string} home */
+function observe(ledger,home){
+  const rows=[ledger?.previous?.rooms[home],ledger?.current.rooms[home]].filter(
+    (/** @type {ObservedRoom|undefined} */ row)=>row && row.ticks>=ENERGY_REGEN_TIME);
+  let ticks=0,net=0,out=0,delta=0,intervals=0,imports=Infinity;
+  for(const row of rows){
+    if(!row)continue;
+    const f=row.flows;
+    ticks+=row.ticks;
+    const remote=Object.values(row.routes).reduce((sum,r)=>sum+r.delivered,0);
+    net+=f.localHarvest+remote-f.spawnEnergy-f.upgradeEnergy-f.buildEnergy-f.repairEnergy-f.towerEnergy-f.linkLoss-f.transferFees-f.marketFees;
+    out+=f.terminalOut+f.groundOut+f.externalOut+f.sold;
+    imports=Math.min(imports,(f.terminalIn+f.groundIn)/row.ticks);
+    delta+=row.storageDelta;intervals+=row.storageIntervals;
+  }
+  if(ticks<CREEP_LIFE_TIME)return null;
+  return {balance:net/ticks,exports:out/ticks,imports:rows.length===2 ? imports : 0,trend:intervals ? delta/intervals : null};
+}
+/** @param {ReturnType<typeof observe>} rates @param {number} stored @param {number} target
+ * @param {number} obligations @param {number} promised */
+function forecast(rates,stored,target,obligations,promised){
+  const gap=Math.max(0,target+obligations-stored);
+  const desired=Math.max(0,target-stored)/config.reserveRecoveryTicks;
+  const surplus=rates ? rates.balance+rates.imports-Math.max(promised,rates.exports) : null;
+  const sustainable=Math.min(gap/config.reserveRecoveryTicks,Math.max(0,surplus ?? 0)*config.reserveRecoveryShare);
+  return {desired,sustainable,surplus,deficit:surplus===null ? null : Math.max(0,-surplus),trend:rates?.trend ?? null,
+    eta:!gap ? 0 : sustainable>0 ? Math.ceil(gap/sustainable) : null,
+    reason:!gap ? 'TARGET_FUNDED' : surplus===null ? 'OBSERVING_SURPLUS' : surplus<=0 ? 'NO_OPERATING_SURPLUS' : 'RECOVERING'};
+}
+module.exports={floor,bridge,project,protectedCash,observe,forecast};

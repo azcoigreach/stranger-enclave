@@ -57,7 +57,8 @@ function deliveryNeed(target, colony, builders) {
 function serviceLink(creep,colony){
   if(!creep || creep.memory.role!=='distributor')return undefined;
   const {hub,controller}=links.network(colony),storage=colony.room.storage;
-  const floor=Memory.enclave?.colonies[colony.room.name]?.budget?.reserveFloor ?? config.reserveFloor;
+  const rec=Memory.enclave?.colonies[colony.room.name];
+  const floor=rec?.budget ? require('economy.funding').protectedCash(rec) : config.reserveFloor;
   const sourceHauler=colony.workers.some(c=>!c.spawning&&c.memory.role==='hauler'&&c.getActiveBodyparts(CARRY)>0&&c.getActiveBodyparts(MOVE)>0);
   const recovery=colony.spawns.some(s=>!s.spawning)&&colony.room.energyAvailable<colony.room.energyCapacityAvailable;
   const urgentTower=colony.structures.some(s=>s.structureType===STRUCTURE_TOWER&&s.my&&
@@ -154,12 +155,17 @@ function withdrawForDemand(creep, colony, block, reservations) {
   const storage=bankAvailable<=0 && colony.hostiles.length && terminal?.my && terminal.isActive() ? terminal : bank;
   if (!storage) return false;
   const plan = construction.assignment(colony);
-  const neededEnergy = recipients(colony,creep,reservations,plan).reduce((sum, target) =>
+  const targets=recipients(colony,creep,reservations,plan);
+  const rec=Memory.enclave?.colonies[colony.room.name];
+  const protectedStock=rec && (rec.investment || rec.replacementReserve) && !colony.hostiles.length && !plan.urgent && !plan.focused &&
+    !targets.some(t=>'structureType' in t && [STRUCTURE_SPAWN,STRUCTURE_EXTENSION,STRUCTURE_TOWER].some(type=>t.structureType===type) &&
+      deliveryNeed(t,colony,plan.builders)>(reservations.get(t.id)||0)) ? require('economy.funding').protectedCash(rec) : 0;
+  const neededEnergy = targets.reduce((sum, target) =>
     sum + Math.max(0, deliveryNeed(target, colony, plan.builders) - (reservations.get(target.id) || 0)), 0);
   const reserved = reservations.get(`pickup:${storage.id}`) || 0;
   if (neededEnergy <= reserved) return false;
   const amount = Math.min(creep.store.getFreeCapacity(RESOURCE_ENERGY),
-    storage.store.getUsedCapacity(RESOURCE_ENERGY) - reserved,
+    storage.store.getUsedCapacity(RESOURCE_ENERGY) - reserved - protectedStock,
     creep.memory.role === 'distributor' ? Infinity : neededEnergy - reserved);
   if (amount <= 0) return false;
   reservations.set(`pickup:${storage.id}`, reserved + amount);

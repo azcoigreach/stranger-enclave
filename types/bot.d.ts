@@ -1,7 +1,16 @@
 interface BlockBounds { minX: number; maxX: number; minY: number; maxY: number }
 interface BuildingPosition { type: BuildableStructureConstant; x: number; y: number }
 interface SignTarget { key:string; since:number; tick:number }
+type ReserveRates = NonNullable<ReturnType<typeof import('../economy.funding').observe>>;
+interface MineInvestment {
+  room:string; sourceId:Id<Source>; cost:number;reservation:number;advanced:number; remaining:number; net:number; payback:number; checked:number;
+  decision:string; available:number; gap:number; eta:number|null;
+}
 interface ColonyRecord {
+  pendingRemote?:{name:string;role:string;room:string;sourceId:Id<Source>;carry:number;until:number};
+  investment?:MineInvestment; replacementReserve?:number;
+  recoverySample?:{tick:number; rates:ReserveRates|null};
+
   growth?:{local:number;remoteNet:number;spending:number;balance:number;extra:number;target:number;frontier:number;importNeed:number;exportable:number};
   feeSample?:{tick:number;total:number;rate:number;transfers?:number;netTransfers?:number};
   tradeFlows?:{energyIn:number;energyOut:number;transferFees:number;marketFees:number;creditsSpent:number;creditsEarned:number;listingFees?:number;groundIn:number;groundOut:number};
@@ -14,7 +23,7 @@ interface ColonyRecord {
   perimeterProposal?: PerimeterPlan;
   mature?: MaturePlan;
   controllerStations?: Array<{x:number;y:number}>;
-  expansion?: { reason: string; remote?: RemoteOperation; remotes?: RemoteOperation[]; scoutRetry?: number; capacityReason?: string; capacityChanged?: number; candidate?: RemoteCandidate; ranking?: RemoteCandidate[]; surveyedAt?: number; resurvey?: string[] };
+  expansion?: { investmentRetry?:{sourceId:Id<Source>;after:number}; reason: string; remote?: RemoteOperation; remotes?: RemoteOperation[]; scoutRetry?: number; capacityReason?: string; capacityChanged?: number; candidate?: RemoteCandidate; ranking?: RemoteCandidate[]; surveyedAt?: number; resurvey?: string[] };
   perimeter?: PerimeterPlan;
   links?: LinkPlan;
   independence?:{importNeedPerTick?:number;tick:number;replacement:string;cost:number;harvested:number;hauled:number;sponsorEnergy:number;sponsorFloor:number;controllerTicks:number;imports:number}; claimReserve?:number; budget?: ColonyBudget;
@@ -54,11 +63,13 @@ interface IntelRecord {
   exits?: string[]; mineral?: string; hostileParts?: Record<string,number>; unsafeUntil?: number; npc?: boolean;
 }
 interface RemoteCandidate {
+  startupCost?:number; payback?:number|null;
   room: string; sourceId: Id<Source>; travel: number|null; reason: string;
   grossIncome?: number; netIncome?: number; spawnLoad?: number;
   costs?: { mining:number; hauling:number; reservation:number; infrastructure:number; guard:number };
 }
 interface RemoteOperation {
+  startupPaid?:boolean;
   signTarget?: SignTarget;
   room: string; sourceId: Id<Source>; reason: string; travel: number; carry: number;
   grossIncome?:number; reserve?:boolean; reservationShare?:number;
@@ -138,6 +149,8 @@ interface PerimeterPlan {
   legacyWalls?: Array<{x:number;y:number}>; version:number; status:string; plannedAt:number; tiles:BuildingPosition[]; inside:number[]; gates:number; cutSize:number }
 interface LinkPlan { hub:{x:number;y:number}; controller:{x:number;y:number}; status:string; transfer?:{tick:number; amount:number; result:number} }
 interface ColonyBudget {
+  baseFloor?:number; recovery?:ReturnType<typeof import('../economy.funding').forecast>;
+
   pressureSince?:number; pressure?:"grow"|"retire"|"hold"; measuredSpawnLoad?:number; expansionProvision?:number; stored:number; reserveFloor:number; reserveTarget:number; constructionEnergy:number; fortificationEnergy:number;
   rampartUpkeep:number; spending:number; engineerWork:number; remoteTarget:number; remoteNetIncome:number;
   localNetIncome:number; reserveRecovery:number; stockDeltaPerTick:number; sampleTick:number; sampleStore:number;

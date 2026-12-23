@@ -16,16 +16,12 @@ function measuredNet(op) {
 }
 
 /** @param {ColonyRecord} record */
-function bridgeReserve(record) {
-  const bridge=record.incomeBridge;
-  if (!bridge) return 0;
-  if (bridge.until===undefined) return bridge.amount;
-  return Math.ceil(bridge.amount*Math.max(0,bridge.until-Game.time)/CREEP_LIFE_TIME);
-}
+const bridgeReserve=require('economy.funding').bridge;
 
 /** @param {ColonyRecord} record */
 function target(record) {
-  return (record.budget?.reserveFloor || 0) + (record.growth?.extra || 0) + bridgeReserve(record);
+  const funding=require('economy.funding');
+  return funding.protectedCash(record,'forward')+Math.max(0,(record.growth?.extra || 0)-funding.project(record));
 }
 
 /** @param {ColonyRecord} record */
@@ -101,9 +97,9 @@ function update(colony,record,memory) {
   const neighbors=frontier(room,memory);
   // Keep a spawn refill plus one work window, or the next approved industry project's escrow.
   const growthBuffer=room.energyCapacityAvailable+Math.ceil(ENERGY_REGEN_TIME*(upgrading+building+Math.max(0,-balance)));
-  const startup=neighbors.length && record.budget?.pressure==='grow' ? Math.max(2000,room.energyCapacityAvailable*2) : 0;
+  const startup=!record.investment && neighbors.length && record.budget?.pressure==='grow' ? Math.max(2000,room.energyCapacityAvailable*2) : 0;
   const extra=Math.max(growthBuffer,startup,(record.industryProject?.requiredStorage || 0)-floor);
-  const goal=floor+extra+bridgeReserve(record)+(record.forwardReserve || 0);
+  const goal=require('economy.funding').protectedCash(record)+Math.max(0,extra-require('economy.funding').project(record));
   const liquid=(room.storage?.store.energy || 0)+(room.terminal?.store.energy || 0);
   record.growth={local,remoteNet,spending,balance,extra,target:goal,frontier:neighbors.length,
     importNeed:room.storage ? Math.max(0,goal-liquid) : Math.max(0,Math.ceil(-balance*ENERGY_REGEN_TIME)),

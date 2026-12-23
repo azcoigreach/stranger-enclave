@@ -114,8 +114,8 @@ function forecast(op,measured) {
 
 /** Newly surveyed sources share one reservation per destination. Retained sources
  * are counted separately from newly affordable crews, whose cash and load accumulate.
- * @param {Room} room @param {ColonyRecord} rec @param {ReturnType<typeof territorySupply>} supply */
-function capacity(room,rec,supply) {
+ * @param {Room} room @param {ColonyRecord} rec @param {ReturnType<typeof territorySupply>} supply @param {BotMemory} memory */
+function capacity(room,rec,supply,memory) {
   const spawns = Object.values(Game.spawns).filter(s=>s.room.name===room.name && s.my);
   const current = supply.ops.length;
   const sharing = new Set(supply.ops.filter(op=>op.reserve!==false && supply.safe.has(op.sourceId)).map(op=>op.room));
@@ -133,13 +133,15 @@ function capacity(room,rec,supply) {
     if (memoryThreat) {constraint='HOME_THREAT';break;}
     if (!spawns.length || (room.controller?.level || 0)<3 || room.energyCapacityAvailable<750) {constraint='HOME_CAPACITY';break;}
     c.reservationShare=sharing.has(c.room) ? 0 : 1;
-    if (budget.remoteNet(c)<config.minimumRemoteNet) {constraint='ROUTE_YIELD';continue;}
-    const cost=750+100*c.carry+(reserve && c.reservationShare ? 1300 : 0);
+    const quote=require('economy.investment').quote(room,rec,memory,c,sharing.has(c.room));
+    if (quote.net<config.minimumRemoteNet) {constraint='ROUTE_YIELD';continue;}
+    const cost=quote.cost;
+    const held=rec.investment?.sourceId===c.sourceId ? rec.investment.remaining : 0;
     const bootstrap=!room.storage && current+added===0;
-    if (!bootstrap && cash<cost) {constraint='STARTUP_FUNDS';continue;}
+    if (!bootstrap && cash+held<cost) {constraint='STARTUP_FUNDS';continue;}
     const increment=budget.remoteSpawnLoad(c);
     if (load+increment>spawns.length*config.maxSpawnUtilization) {constraint='SPAWN_CAPACITY';continue;}
-    cash-=cost;load+=increment;added++;
+    cash-=Math.max(0,cost-held);load+=increment;added++;
     if (reserve) sharing.add(c.room);
   }
   return {affordable:supply.safe.size+added,constraint};
@@ -189,7 +191,7 @@ function importSupplier(room,rec,memory) {
       const busy=inbound>0 || pendingDestinations.has(name) || shipment || !terminal.ready(other.terminal,name) ||
         state?.haul && (state.haul.from===other.terminal.id || state.haul.to===other.terminal.id);
       if (amount>0 && !busy && rec.industry && room.storage?.isActive() && (room.controller?.level || 0)>=6 &&
-          other.controller.level>=6 && stock.spendable(donor,other)>=0 &&
+          other.controller.level>=6 && other.storage.store.energy>=require('economy.funding').floor(donor) &&
           other.terminal.store.energy>=amount+Game.market.calcTransactionCost(amount,name,room.name)) {
         return {name,amount,constraint:null};
       }
@@ -272,7 +274,7 @@ function roomPolicy(name,memory,owners) {
   const current=supply.ops.length;
   const desired=level<3 || unit<=0 || roles.includes('interior') ? 0 : required>sizingIncome && sizedSources
     ? sizedSources+Math.ceil((required-sizingIncome)/unit) : Math.ceil(required/unit);
-  const {affordable,constraint}=capacity(room,rec,supply);
+  const {affordable,constraint}=capacity(room,rec,supply,memory);
   let action='MAINTAIN',limit='TARGET_MET',explanation='Current income covers the useful production target.';
   let supplier=null;
   if (observed.ticks<ENERGY_REGEN_TIME) {
@@ -309,7 +311,20 @@ function roomPolicy(name,memory,owners) {
       action='MONITOR_DELIVERIES';limit='PROJECTED_INCOME';explanation='Existing production capacity can cover the objective once deliveries settle.';
     }
   }
-  return {mode:'shadow',roles,observationTicks:observed.ticks,actualLocalProduction:observed.local,actualRemoteProduction:observed.remote,
+  const funding=require('economy.funding'), protectedEnergy=funding.protectedCash(rec);
+
+  const startup=rec.investment;
+  const investment=startup ? {...startup,...require('economy.investment').progress(room,rec,startup.remaining)} : null;
+  const sustainableObjective=observedIncome===null ? null : Math.min(
+    desiredIncome-reserveRecovery+(rec.budget?.recovery?.sustainable || 0),
+    observedIncome+(investment?.decision==='FUNDED' && !investment.gap && !supply.ops.some(o=>o.sourceId===investment.sourceId && o.delivered>0) ? investment.net : 0));
+  return {mode:'shadow',theoreticalIncome:desiredIncome,sustainableObjective,
+    reserves:{emergency:rec.budget?.baseFloor ?? rec.budget?.reserveFloor ?? 0,strategic:rec.budget?.reserveTarget ?? 0,
+      claim:rec.claimReserve || 0,campaign:rec.campaignReserve || 0,bridge:funding.bridge(rec),
+      industry:funding.project(rec),forward:rec.forwardReserve || 0,productiveReplacement:rec.replacementReserve || 0,
+      startup:investment?.remaining || 0,held:Math.min(investment?.remaining || 0,investment?.available || 0),
+      uncommitted:Math.max(0,(room.storage?.store.energy || 0)-protectedEnergy)},
+    recovery:rec.budget?.recovery ?? null,investment,roles,observationTicks:observed.ticks,actualLocalProduction:observed.local,actualRemoteProduction:observed.remote,
     observedIncome,observedRemoteNet:observed.remoteNet,projectedRemoteIncome,projectedIncome:reachableLocalIncome+projectedRemoteIncome,
     reachableLocalIncome,operatingExpenses,committedExports,availableIncome,developmentObjective,reserveRecovery,
     desiredIncome,incomeShortfall,rclSourceObjective,sourceEquivalentYield:unit,currentRemoteSources:current,
@@ -322,10 +337,12 @@ function roomPolicy(name,memory,owners) {
 function summary(memory) {
   const owners=sponsors(memory);
   const result={mode:'shadow',rooms:0,measuredRooms:0,actualProduction:0,desiredIncome:0,incomeShortfall:0,
-    committedExports:0,availableIncome:0,actions:/** @type {Record<string,number>} */ ({})};
+    committedExports:0,availableIncome:0,investmentHeld:0,investmentShortfall:0,sustainableRecovery:0,actions:/** @type {Record<string,number>} */ ({})};
   for (const name of Object.keys(memory.colonies).sort()) {
     const p=roomPolicy(name,memory,owners);
     if (!p) continue;
+    result.investmentHeld+=p.reserves.held;result.investmentShortfall+=p.investment?.gap || 0;
+    result.sustainableRecovery+=p.recovery?.sustainable || 0;
     result.rooms++;result.desiredIncome+=p.desiredIncome;result.committedExports+=p.committedExports;
     if (p.observedIncome!==null) {
       result.measuredRooms++;result.actualProduction+=p.observedIncome;

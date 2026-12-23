@@ -33,6 +33,8 @@ module.exports = Object.freeze({
   reserveFloor: 10000,
   reserveTarget: 50000,
   reserveRecoveryTicks: 5000,
+  reserveRecoveryMaxTicks: 30000,
+  reserveRecoveryShare: 1, // Maximum share of settled surplus committed to reserve recovery.
   fortificationHorizon: 3000,
   maxEngineerWork: 10,
   // Advisory growth hypotheses. Index by RCL (index zero is unused).

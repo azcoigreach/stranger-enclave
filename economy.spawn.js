@@ -91,7 +91,10 @@ function run(colony, memory, record) {
   if (result === OK && request && request.targetRoom && record.expansion && record.expansion.remote) {
     const state=record.expansion;
     const op=(state.remotes || (state.remote ? [state.remote] : [])).find(o=>o.room===request.targetRoom && o.sourceId===request.sourceId);
-    if(op) op.spawnEnergy += cost;
+    if(op && ['remoteMiner','remoteHauler','reserver'].includes(role)){
+      op.spawnEnergy += cost;
+      require('economy.investment').spawned(record,op,request,name,cost);
+    }
   }
   if(result===OK && request?.role==='claimer' && mission){
     mission.claimer=name;mission.phase='travel';mission.remaining-=cost;

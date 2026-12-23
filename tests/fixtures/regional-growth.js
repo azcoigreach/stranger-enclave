@@ -57,7 +57,7 @@ module.exports.loop=function(){
       built:r.find(FIND_MY_STRUCTURES).length,flows:c.tradeFlows,bridge:c.incomeBridge,relief:c.relief?.worker,
       reason:c.expansion?.capacityReason,growth:c.growth,terminal:r.terminal?.store.energy};
   });
-  console.log('OBS '+JSON.stringify({t:Game.time,generation,alerts:mem.alerts,rooms,policy,
+  console.log('OBS '+JSON.stringify({t:Game.time,generation,bytes:compare ? JSON.stringify(mem).length : undefined,bucket:Game.cpu.bucket,alerts:mem.alerts,rooms,policy,
     version:compare ? require('version') : undefined, meter:compare ? Memory.fixtureMeter : undefined,
     observationBytes:compare && mem.observation && Game.time%1500===0 ? JSON.stringify(mem.observation).length : undefined,
     observation:compare && Game.time%1500===0 && global.economyReport ? economyReport() : undefined,

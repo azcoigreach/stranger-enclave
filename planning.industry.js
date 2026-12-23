@@ -28,8 +28,8 @@ function build(colony, record, allowed) {
       continue;
     }
     const backlog = colony.sites.reduce((sum,s) => sum + s.progressTotal - s.progress, 0);
-    if (require('industry.stock').spendable(record,colony.room) < backlog + CONSTRUCTION_COST[type]) {
-      if (record.budget) record.industryProject = {type,requiredStorage:record.budget.reserveFloor + backlog + CONSTRUCTION_COST[type]};
+    if (require('industry.stock').spendable(record,colony.room,undefined,'industry') < backlog + CONSTRUCTION_COST[type]) {
+      if (record.budget) record.industryProject = {type,cost:backlog+CONSTRUCTION_COST[type],requiredStorage:record.budget.reserveFloor + backlog + CONSTRUCTION_COST[type]};
       record.planning = 'INDUSTRY_WAIT_RESERVE_' + type;
       return true;
     }
