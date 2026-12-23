@@ -49,7 +49,7 @@ function residualNeeds(hubs,colonies,memory,reservations){
     const {room,record}=dest;
     if(!room.terminal || !record.growth)continue;
     const incoming=inbound.get(room.name);
-    const free=Math.max(0,room.terminal.store.getFreeCapacity()-(incoming?.cargo || 0));
+    const free=terminalOps.receivingSpace(room,record.industry,incoming?.cargo);
     space.set(room.name,free);
     const carrier=record.relief && Game.creeps[record.relief.worker];
     const carried=carrier?.memory.role==='reliefCarrier' && !carrier.memory.reliefReturning ? carrier.store.energy : 0;
@@ -86,13 +86,17 @@ function orders(room,resource,type){
 }
 
 /** Track only the finite order created by this bot. Leave orders with ambiguous ownership untouched.
- * @param {NonNullable<BotMemory['market']>} state @param {BotMemory} memory @param {ReturnType<typeof residualNeeds>} [allocation] */
-function reconcileBid(state,memory,allocation){
+ * @param {NonNullable<BotMemory['market']>} state @param {BotMemory} memory @param {ColonySnapshot[]} colonies
+ * @param {ReturnType<typeof residualNeeds>} [allocation] */
+function reconcileBid(state,memory,colonies,allocation){
   const bid=state.bid;
   if(!bid)return;
-  const matches=Object.values(Game.market.orders).filter(o=>o.roomName===bid.room && o.type===ORDER_BUY &&
-    o.resourceType===RESOURCE_ENERGY && o.price===bid.price && o.totalAmount===bid.amount && o.created>=bid.tick && o.created<=bid.tick+1);
-  const order=bid.id ? Game.market.orders[bid.id] : matches.length===1 ? matches[0] : undefined;
+  let order=bid.id ? Game.market.orders[bid.id] : undefined;
+  if(!bid.id){
+    const matches=Object.values(Game.market.orders).filter(o=>o.roomName===bid.room && o.type===ORDER_BUY &&
+      o.resourceType===RESOURCE_ENERGY && o.price===bid.price && o.totalAmount===bid.amount && o.created>=bid.tick && o.created<=bid.tick+1);
+    if(matches.length===1)order=matches[0];
+  }
   if(!order){
     if(Game.time>bid.tick+10)delete state.bid;
     return;
@@ -103,10 +107,19 @@ function reconcileBid(state,memory,allocation){
   }
   bid.id=order.id;
   if(!order.remainingAmount){delete state.bid;state.reason='BID_FILLED';return;}
-  if(!allocation)return;
-  const need=allocation.needs.get(bid.room)||0;
-  const free=allocation.space.get(bid.room)||0;
-  if(!need || free<order.remainingAmount || need+config.marketMinimumBatch<order.remainingAmount || Game.time-bid.tick>=CREEP_LIFE_TIME){
+  const need=allocation?.needs.get(bid.room) || 0;
+  const withdraw=allocation && (!need || need+config.marketMinimumBatch<order.remainingAmount || Game.time-bid.tick>=CREEP_LIFE_TIME);
+  let free=allocation?.space.get(bid.room) || 0;
+  const room=Game.rooms[bid.room];
+  if(!allocation && room){
+    let inbound=0;
+    for(const c of colonies){
+      const shipment=memory.colonies[c.room.name].industry?.shipment;
+      if(shipment?.destination===bid.room)inbound+=shipment.amount;
+    }
+    free=terminalOps.receivingSpace(room,memory.colonies[bid.room]?.industry,inbound);
+  }
+  if(withdraw || free<order.remainingAmount){
     if(Game.market.cancelOrder(order.id)===OK){delete state.bid;state.reason='BID_WITHDRAWN';}
   }
 }
@@ -230,11 +243,10 @@ function run(colonies,memory,reservations){
   if(!Game.market?.getHistory)return;
   const state=memory.market ||= {reason:'OBSERVING'};
   receipts(memory,state);
-  if(Game.time%100!==0){
-    if(state.bid && !state.bid.id)reconcileBid(state,memory);
+  if(Game.time%100!==0 || !require('core.runtime').optionalWorkAllowed()){
+    if(state.bid)reconcileBid(state,memory,colonies);
     return;
   }
-  if(!require('core.runtime').optionalWorkAllowed())return;
   const hubs=colonies.filter(c=>c.room.terminal?.isActive() && c.room.storage?.isActive() && !c.hostiles.length &&
     memory.colonies[c.room.name].growth);
   if(!hubs.length && !state.bid)return;
@@ -245,7 +257,7 @@ function run(colonies,memory,reservations){
   const committed=open.filter(o=>o.type===ORDER_BUY).reduce((sum,o)=>sum+o.remainingAmount*o.price,0);
   if(state.bid && (state.bid.price*1.05>ceiling+0.000001 || Game.market.credits-committed<config.marketCreditFloor))
     needs.set(state.bid.room,0);
-  reconcileBid(state,memory,allocation);
+  reconcileBid(state,memory,colonies,allocation);
   if(!ceiling){state.reason='WAIT_MARKET_HISTORY';return;}
   const buyer=hubs.slice().sort((a,b)=>(needs.get(b.room.name)||0)-(needs.get(a.room.name)||0) || a.room.name.localeCompare(b.room.name))[0];
   const need=buyer && needs.get(buyer.room.name) || 0;

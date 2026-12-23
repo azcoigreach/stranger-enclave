@@ -45,6 +45,23 @@ function makeSpace(terminal,bank,keep,amount) {
     (keep!==RESOURCE_ENERGY && terminal.store[keep]>0 ? keep : undefined);
   return resource ? job(terminal,bank,resource,Math.min(amount,resource===RESOURCE_ENERGY ? terminal.store.energy-1000 : terminal.store[resource])) : undefined;
 }
+/** Space left after accepted shipments and local terminal deliveries. A queued job
+ * for the same source and resource includes amounts already on their way.
+ * @param {Room} room @param {IndustryRoom | undefined} state @param {number} [inbound] */
+function receivingSpace(room,state,inbound=0){
+  const terminal=room.terminal;
+  if(!terminal)return 0;
+  const queued=state?.haul && state.haul.to===terminal.id ? state.haul : undefined;
+  let carried=0, overlap=0;
+  for(const creep of stock.crew(room)){
+    const job=creep.memory.industryJob;
+    if(creep.memory.role!=='industryHauler' || !stock.canHaul(creep) || !job || job.to!==terminal.id)continue;
+    const amount=creep.store[job.resource] || 0;
+    carried+=amount;
+    if(queued && queued.from===job.from && queued.resource===job.resource)overlap+=amount;
+  }
+  return Math.max(0,terminal.store.getFreeCapacity()-inbound-carried-Math.max(0,(queued?.amount || 0)-overlap));
+}
 /** Both payload and fee must be fundable before requesting a pickup.
  * @param {number} limit @param {boolean} includePayload @param {number} budget @param {string} from @param {string} to */
 function affordableAmount(limit,includePayload,budget,from,to) {
@@ -106,18 +123,16 @@ function run(colonies,memory,reservations) {
       if (!connected(room.name,dest.name)) { state.terminal = 'DISCONNECTED_' + dest.name; continue; }
       // Local deliveries reserve first claim on their destination and source.
       const receiverState = /** @type {IndustryRoom} */ (memory.colonies[dest.name].industry);
-      const inCarrier = stock.crew(dest).filter(c=>c.memory.role==='industryHauler' && stock.canHaul(c) && c.memory.industryJob?.to===receiver.id)
-        .reduce((sum,c)=>sum+(c.memory.industryJob?.amount || 0),0);
-      const incoming = Math.max(inCarrier,receiverState.haul?.to===receiver.id ? receiverState.haul.amount : 0);
-      const limit = Math.min(1000,missing,surplus,receiver.store.getFreeCapacity()-incoming);
+      const free=receivingSpace(dest,receiverState); // Destinations with pending shipments were skipped above.
+      const limit = Math.min(1000,missing,surplus,free);
       const exportable=Math.max(0,bank.store.energy+(terminal.store.energy || 0)-growth.importTarget(record)-
         (reservations?.get('pickup:'+bank.id) || 0));
       const energyBudget = resource===RESOURCE_ENERGY ? Math.min(surplus,exportable) : Math.min(exportable,(terminal.store.energy || 0)+spendable,
         Math.max(0,(terminal.store.energy || 0)+bank.store.energy-(state.demand.energy || 0)));
       const amount = affordableAmount(limit,resource===RESOURCE_ENERGY,energyBudget,room.name,dest.name);
       if (amount <= 0) {
-        state.terminal = receiver.store.getFreeCapacity()<=incoming ? 'DESTINATION_FULL' : 'WAIT_FEE_ENERGY';
-        if (receiver.store.getFreeCapacity()<=incoming) receiverState.haul ||= makeSpace(receiver,/** @type {StructureStorage} */ (dest.storage),resource,Math.min(missing,surplus));
+        state.terminal = free===0 ? 'DESTINATION_FULL' : 'WAIT_FEE_ENERGY';
+        if (free===0) receiverState.haul ||= makeSpace(receiver,/** @type {StructureStorage} */ (dest.storage),resource,Math.min(missing,surplus));
         continue;
       }
       if (state.haul?.from === terminal.id || state.haul?.to === terminal.id) continue;
@@ -151,4 +166,4 @@ function run(colonies,memory,reservations) {
     }
   }
 }
-module.exports = {run,connected,action,affordableAmount};
+module.exports = {run,connected,action,affordableAmount,receivingSpace};

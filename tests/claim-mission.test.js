@@ -63,3 +63,59 @@ test('income pledged to an interior room cannot also replace the mine displaced 
   delete origin.exportDemand;
   assert.equal(w.api().assess(m,a.room.name,b.room.name).reason,'FUNDED');
 });
+
+test('a lost former sponsor with stale mine memory cannot hold a funded claim across reset',()=>{
+ const {h,a,b,m,api,update}=world(),former=h.addRoom('W2N4',{level:5});
+ m.colonies[former.room.name]={expansion:{remotes:[{room:b.room.name,reason:'ACTIVE',
+   travel:20,carry:5,reserve:false,deliverySample:{rate:6}}]}};
+ m.intel[former.room.name]={lastSeen:1,kind:'owned',owner:'test'};
+ const assess=()=>api().assess(h.Memory.enclave,a.room.name,b.room.name).reason;
+ assert.equal(assess(),'WAIT_REMOTE_INCOME_WINDOW');
+ former.controller.my=false;delete former.controller.owner;
+ assert.equal(assess(),'FUNDED');
+ delete h.Game.rooms[former.room.name];delete h.Game.spawns[former.spawn.name];h.reset();
+ h.context.PathFinder.search=()=>({incomplete:false,path:[a.spawn.pos]});
+ update();
+ assert.ok(h.Memory.enclave.colonies[former.room.name].expansion.remotes.length);
+ assert.equal(h.Memory.enclave.claimMission?.target,b.room.name);
+});
+
+test('exhausted frontier suppliers leave the shortage available to the market and gate only the pledged sponsor',()=>{
+ const {h,a,b,m,setup,api}=world(),other=h.addRoom('W2N4',{level:5}),inside=h.addRoom('W3N4',{level:6});
+ setup(other);
+ const exits={[a.room.name]:{1:inside.room.name,3:b.room.name},[other.room.name]:{5:b.room.name,7:inside.room.name},
+   [inside.room.name]:{5:a.room.name,3:other.room.name}};
+ h.Game.map.describeExits=n=>exits[n] || {};
+ for(const {room} of [a,other]){
+   room.storage.store.energy=51000;
+   Object.assign(m.colonies[room.name],{budget:{reserveFloor:50000},growth:{balance:0,frontier:1,extra:1000,exportable:0}});
+ }
+ const dest=inside.room;
+ dest.storage={my:true,isActive:()=>true,store:store(92500,1000000)};
+ dest.terminal={my:true,room:dest,id:'term',isActive:()=>true,store:store(0,300000)};
+ m.colonies[dest.name]={budget:{reserveFloor:100000},growth:{balance:0,extra:0,frontier:0,importNeed:7500}};
+ const colonies=[a,other,inside].map(c=>h.load('colony.snapshot').create(c.room));
+ const assess=c=>api().assess(m,c.room.name,b.room.name);
+ const assign=()=>h.load('economy.growth').assign(colonies,m);
+ const calls=[];
+ Object.assign(h.context,{ORDER_BUY:'buy',ORDER_SELL:'sell'});
+ h.Game.market={credits:2000000,orders:{},incomingTransactions:[],outgoingTransactions:[],getAllOrders:()=>[],
+   getHistory:()=>['02','01'].map(date=>({date,volume:100,avgPrice:130})),createOrder:o=>{calls.push(o);return 0;}};
+ h.Game.time=100;
+ assert.equal(assess(other).reason,'FUNDED');
+ assign();
+ assert.equal(m.colonies[dest.name].supplyHome,other.room.name);
+ assert.equal(m.colonies[other.room.name].exportDemand,5);
+ assert.equal(assess(other).reason,'RESERVE_SHORTFALL');assert.equal(assess(other).shortfall,7500);
+ assert.equal(assess(a).reason,'FUNDED');
+ h.Game.gcl.level=4;
+ const decision=JSON.parse(JSON.stringify(m));api().update(decision);
+ assert.equal(decision.claimMission?.home,a.room.name);
+ assert.equal(decision.claimMission?.target,b.room.name);
+ h.load('industry.market').run(colonies,m,new Map());
+ assert.equal(calls[0]?.roomName,dest.name);assert.equal(calls[0]?.totalAmount,5000);
+ // A physical import clears the shortage on the next allocation pass.
+ dest.terminal.store.energy=7500;h.Game.time=200;assign();
+ assert.equal(m.colonies[other.room.name].exportDemand,0);
+ assert.equal(assess(other).reason,'FUNDED');
+});
