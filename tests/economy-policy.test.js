@@ -12,6 +12,7 @@ function fixture(level = 6, count = 2) {
   const storage = energy => ({my:true,store:store(energy,1000000),isActive:()=>true});
   room.storage = storage(300000);
   h.Game.time = 1200;
+  h.Game.market = {calcTransactionCost:()=>1};
   h.Game.map.describeExits = name => name === home ? {7:target} : {3:home};
   const m = h.load('core.memory').initialize();
   const sources = room.find(h.constants.FIND_SOURCES);
@@ -165,4 +166,35 @@ test('production Memory without the observation ledger reports unavailable measu
   assert.equal(policy().availableIncome,null);
   assert.equal(policy().incomeShortfall,null);
   assert.equal(policy().recommendedAction,'OBSERVE');
+});
+
+test('enclosed import advice needs free receiving capacity after already committed arrivals', () => {
+  const {h,m,room,record,info,storage,policy}=fixture();
+  h.Game.market={calcTransactionCost:()=>1};
+  info.npc=true;
+  const remote=h.addRoom('W4N3',{level:6}).room;
+  remote.terminal=storage(500); remote.storage=storage(200000);
+  room.terminal={...storage(0),store:store(990,1000)};
+  const donor=m.colonies[remote.name]={budget:{reserveFloor:100000},industry:{shipment:{destination:room.name,amount:10}}};
+  record.supplyHome=remote.name;
+  assert.equal(policy().importSupplier,null);
+  delete donor.industry.shipment;
+  assert.equal(policy().importSupplier,remote.name);
+  remote.storage.store.energy=100000; remote.terminal.store.energy=1;
+  assert.equal(policy().importSupplier,null);
+});
+
+test('a temporary interruption preserves source sizing while excluding the suspended forecast from income', () => {
+  const {record,row,policy}=fixture();
+  const op={room:'W6N3',sourceId:'mine',reason:'ACTIVE',reserve:true,travel:40,carry:18,checked:1199,
+    delivered:9000,spawnEnergy:1000,deliverySample:{tick:1199,rate:9},lastProductive:{tick:1199,rate:9}};
+  record.expansion.remotes=[op];row.routes.mine={delivered:9000,crewEnergy:1000,reservationEnergy:0};
+  const active=policy();
+  op.reason='UNSAFE_REMOTE';
+  const interrupted=policy();
+  assert.equal(interrupted.projectedRemoteIncome,0);
+  assert.equal(interrupted.desiredRemoteSources,active.desiredRemoteSources);
+  assert.equal(interrupted.recommendedAction,'RESTORE_ROUTE');
+  op.reason='ACTIVE';
+  assert.equal(policy().desiredRemoteSources,active.desiredRemoteSources);
 });

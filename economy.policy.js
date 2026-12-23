@@ -151,16 +151,32 @@ function capacity(room,rec,supply) {
  * @param {Room} room @param {ColonyRecord} rec @param {BotMemory} memory */
 function importSupplier(room,rec,memory) {
   const neighbors=Object.values(Game.map.describeExits(room.name)||{});
+  const terminal=require('industry.terminal');
+  let inbound=0;
+  for (const colony of Object.values(memory.colonies)) {
+    const shipment=colony.industry?.shipment;
+    if (shipment?.destination===room.name) inbound+=shipment.amount;
+  }
+  const space=room.terminal?.isActive() ? terminal.receivingSpace(room,rec.industry,inbound) : 0;
   for (const name of [...new Set([rec.supplyHome,rec.groundHub,rec.relief?.sponsor,...Object.keys(memory.colonies).sort()])]) {
     if (!name || name===room.name) continue;
     const other=Game.rooms[name], donor=memory.colonies[name];
     if (!other?.controller?.my || !donor?.budget || !other.storage?.my || !other.storage.isActive() ||
         memory.defense?.rooms[name]?.mode==='evacuate' || memory.defense?.rooms[room.name]?.mode==='evacuate') continue;
-    const terminals=other.terminal?.isActive() && room.terminal?.isActive() && require('industry.terminal').connected(name,room.name);
-    const ground=neighbors.includes(name) && (name===rec.groundHub || name===rec.relief?.sponsor);
-    const stock=other.storage.store.energy+(terminals ? other.terminal?.store.energy || 0 : 0);
-    const protectedStock=ground && name===rec.groundHub ? growth.target(donor) : growth.importTarget(donor);
-    if ((terminals || ground) && stock>protectedStock) return name;
+    if (other.find(FIND_HOSTILE_CREEPS).length) continue;
+    const shipment=donor.industry?.shipment;
+    const pending=shipment ? (shipment.resource===RESOURCE_ENERGY ? shipment.amount : 0)+
+      (shipment.fee ?? Game.market.calcTransactionCost(shipment.amount,name,shipment.destination)) : 0;
+    if (space>0 && other.terminal?.isActive() && terminal.connected(name,room.name)) {
+      const spare=other.storage.store.energy+other.terminal.store.energy-pending-growth.importTarget(donor);
+      if (terminal.affordableAmount(Math.min(space,1000),true,spare,name,room.name)>0) return name;
+    }
+    if (neighbors.includes(name) && (name===rec.groundHub || name===rec.relief?.sponsor)) {
+      const floor=name===rec.groundHub ? growth.target(donor) : growth.importTarget(donor);
+      if (other.storage.store.energy-pending<=floor) continue;
+      const receiver=require('colony.relief').receiver(room,new Map());
+      if (receiver && require('defense.movement').path(other.storage.pos,receiver.pos,1,memory,other.controller.owner?.username || '')) return name;
+    }
   }
   return null;
 }
@@ -199,14 +215,18 @@ function roomPolicy(name,memory,owners) {
   const incomeShortfall=netProduction===null ? null : Math.max(0,desiredIncome-netProduction);
   const reserve=room.energyCapacityAvailable>=1300;
   const measuredYields=[];
-  let projectedRemoteIncome=0, starting=false, impaired=false;
+  let projectedRemoteIncome=0, sizingIncome=0, sizedSources=0, starting=false, impaired=false;
   for (const op of supply.ops) {
-    if (!supply.safe.has(op.sourceId)) {if (supply.interrupted.has(op.sourceId)) impaired=true;continue;}
+    const active=supply.safe.has(op.sourceId);
+    if (!active && !supply.interrupted.has(op.sourceId)) continue;
     const net=forecast(op,observed.routes.get(op.sourceId));
-    projectedRemoteIncome+=net;
-    if ((op.deliverySample?.rate ?? -1)<0) starting=true;
+    sizedSources++;
+    sizingIncome+=Math.max(0,net);
+    if (active) projectedRemoteIncome+=net;
+    if (!active) impaired=true;
+    else if ((op.deliverySample?.rate ?? -1)<0) starting=true;
     else if (net<config.minimumRemoteNet) impaired=true;
-    else if ((op.reserve!==false)===reserve) measuredYields.push(net);
+    if ((op.deliverySample?.rate ?? -1)>=0 && net>=config.minimumRemoteNet && (op.reserve!==false)===reserve) measuredYields.push(net);
   }
   // Missing neutral prospects use a 50-tile haul at neutral regeneration.
   const neutralGross=SOURCE_ENERGY_NEUTRAL_CAPACITY/ENERGY_REGEN_TIME;
@@ -217,19 +237,19 @@ function roomPolicy(name,memory,owners) {
     reserve ? config.reservedSourceNet : neutralGross-neutralCosts.mining-neutralCosts.hauling;
   const required=Math.max(0,desiredIncome-reachableLocalIncome);
   const current=supply.ops.length;
-  const desired=level<3 || unit<=0 || roles.includes('interior') ? 0 : required>Math.max(0,projectedRemoteIncome) && current
-    ? current+Math.ceil((required-Math.max(0,projectedRemoteIncome))/unit) : Math.ceil(required/unit);
+  const desired=level<3 || unit<=0 || roles.includes('interior') ? 0 : required>sizingIncome && sizedSources
+    ? sizedSources+Math.ceil((required-sizingIncome)/unit) : Math.ceil(required/unit);
   const {affordable,constraint}=capacity(room,rec,supply);
   let action='MAINTAIN',limit='TARGET_MET',explanation='Current income covers the useful production target.';
   let supplier=null;
   if (observed.ticks<ENERGY_REGEN_TIME) {
     action='OBSERVE';limit='SHORT_WINDOW';explanation='Wait for a source regeneration cycle of settled production.';
-  } else if (impaired) {
+  } else if (impaired && (incomeShortfall || 0)>0) {
     action='RESTORE_ROUTE';limit='ROUTE_INTERRUPTED_OR_LOW_YIELD';explanation='Reassess the existing crew and its safe delivery path before financing another source.';
-  } else if (starting) {
+  } else if (starting && (incomeShortfall || 0)>0) {
     action='OBSERVE_STARTUP';limit='FIRST_DELIVERY_SAMPLE';explanation='Allow the existing crew a delivery cycle before sizing another mine.';
   } else if ((incomeShortfall || 0)>0) {
-    if (level<3 || (observed.local ?? 0)<0.8*reachableLocalIncome) {
+    if (level<3 || ((observed.local ?? 0)<0.8*reachableLocalIncome && !(roles.includes('interior') && required>0))) {
       action='DEVELOP_LOCAL';limit='LOCAL_THROUGHPUT';explanation='Improve harvesting and transport at reachable home sources.';
     } else if (!frontier && supply.unknown) {
       action='VERIFY_ACCESS';limit='UNVERIFIED_TERRITORY';explanation='Fresh intelligence and a complete route are needed to establish mining access.';
