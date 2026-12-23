@@ -87,10 +87,22 @@ function haul(colony,record,memory,evacuated,reservations = new Map()) {
     !evacuated.has(c.name) && c.room.name===colony.room.name);
   const terminal = colony.room.terminal;
   const spendable = stock.spendable(record,colony.room);
-  if (state.recoveringEnergy && terminal?.isActive() && state.shipment?.tick!==Game.time &&
+  const stage=state.marketStage;
+  const feeReserve=stage?.resource===RESOURCE_ENERGY && stage.until>=Game.time ? stage.amount : 0;
+  // The engine resolves creep withdrawals before market deals. Preserve inventory on the dispatch tick.
+  if(state.marketAction===Game.time)return;
+  const growthNeed=record.growth ? require('economy.growth').importTarget(record)-(bank.store.energy || 0) : 0;
+  if ((state.recoveringEnergy || growthNeed>0) && terminal?.isActive() && state.shipment?.tick!==Game.time &&
       (!state.haul || (!haulers.length && spendable<=0))) {
-    const recovery = reactions.job(terminal,bank,RESOURCE_ENERGY,recoveryHeadroom(colony.room)-spendable);
+    const recovery = reactions.job(terminal,bank,RESOURCE_ENERGY,Math.min(terminal.store.energy-feeReserve,Math.max(growthNeed,state.recoveringEnergy ? recoveryHeadroom(colony.room)-spendable : 0)));
     if (recovery) state.haul = recovery;
+  }
+  if(stage && terminal?.isActive()){
+    if(stage.until<Game.time)delete state.marketStage;
+    else if(!state.haul && !state.shipment){
+      const available=stage.resource===RESOURCE_ENERGY ? Math.max(0,stock.spendable(record,colony.room,reservations)) : bank.store[stage.resource] || 0;
+      state.haul=reactions.job(bank,terminal,stage.resource,Math.min(available,stage.amount-(terminal.store[stage.resource] || 0)));
+    }
   }
   const delivering = haulers.some(c=>c.store.getUsedCapacity()>0);
   for (const creep of haulers) {

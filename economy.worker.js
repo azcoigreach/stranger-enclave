@@ -107,7 +107,10 @@ function run(creep, colony, block, deliveries) {
     !demand.recovering(colony);
   const receiver=fed && funded ? links.network(colony).controller : undefined;
   const seekingLink=!creep.memory.working && receiver && receiver.store.getUsedCapacity(RESOURCE_ENERGY)>(deliveries.get(`pickup:${receiver.id}`)||0);
-  if (station && !seekingLink && !(creep.memory.yieldUntil && creep.memory.yieldUntil>=Game.time && creep.pos.inRangeTo(colony.controller,3)) && !creep.pos.inRangeTo(station, 0)) {
+  const buffer=!creep.memory.working && fed && !colony.room.storage ? reachable(creep,colony.structures.filter(s=>
+    s.structureType===STRUCTURE_CONTAINER && creep.pos.inRangeTo(s,3) &&
+    s.store.energy>(deliveries.get('pickup:'+s.id)||0)),1) : undefined;
+  if (station && !seekingLink && !buffer && !(creep.memory.yieldUntil && creep.memory.yieldUntil>=Game.time && creep.pos.inRangeTo(colony.controller,3)) && !creep.pos.inRangeTo(station, 0)) {
     creep.memory.task = 'MOVE_UPGRADE_STATION';
     movement.move(creep, station, 0, block);
     if (creep.memory.working && creep.pos.inRangeTo(colony.controller, 3)) {
@@ -122,6 +125,12 @@ function run(creep, colony, block, deliveries) {
       const amount=Math.min(creep.store.getFreeCapacity(RESOURCE_ENERGY),receiver.store.getUsedCapacity(RESOURCE_ENERGY)-reserved);
       if(amount>0) {deliveries.set(`pickup:${receiver.id}`,reserved+amount);
         return perform(creep,receiver,1,'LINK_WITHDRAW',()=>creep.withdraw(receiver,RESOURCE_ENERGY,amount),block);}
+    }
+    if(!colony.room.storage && buffer?.structureType===STRUCTURE_CONTAINER){
+      const key='pickup:'+buffer.id;
+      const amount=Math.min(creep.store.getFreeCapacity(RESOURCE_ENERGY),buffer.store.energy-(deliveries.get(key)||0));
+      deliveries.set(key,(deliveries.get(key)||0)+amount);
+      return perform(creep,buffer,1,'BUFFER_WITHDRAW',()=>creep.withdraw(buffer,RESOURCE_ENERGY,amount),block);
     }
     const nearby = reachable(creep, colony.room.find(FIND_DROPPED_RESOURCES).filter(r =>
       r.resourceType === RESOURCE_ENERGY && creep.pos.inRangeTo(r, 3)), 1);

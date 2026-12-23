@@ -94,6 +94,7 @@ module.exports.loop = function loop() {
     if(record.independence && (record.independence.importNeedPerTick===undefined || Game.time%ENERGY_REGEN_TIME===0))
       runtime.guard(memory,'child-income:'+name,()=>require('expansion.bootstrap').supportNeeds(colony,record));
     runtime.guard(memory, `budget:${name}`, () => budget.update(colony,record));
+    runtime.guard(memory, 'growth:'+name, () => require('economy.growth').update(colony,record,memory));
     runtime.guard(memory, `links:${name}`, () => links.run(colony,record));
     runtime.guard(memory, `spawn:${name}`, () => spawning.run(colony, memory, record));
     colony.workers=colony.workers.filter(c=>!evacuated.has(c.name)&&memory.passage?.worker!==c.name);
@@ -103,6 +104,7 @@ module.exports.loop = function loop() {
     }
     runtime.guard(memory, `sign:${name}`, () => require('reporting.signs').owned(colony, record));
   }
+  runtime.guard(memory,'regional-supply',()=>require('economy.growth').assign(colonies,memory));
   for (const colony of colonies) {
     runtime.guard(memory, 'industry:' + colony.room.name, () =>
       require('industry.local').run(colony,memory.colonies[colony.room.name],memory,evacuated));
@@ -110,6 +112,7 @@ module.exports.loop = function loop() {
   for(const creep of Object.values(Game.creeps))if(creep.memory.role==='reliefCarrier')
     runtime.guard(memory,'ground-supply:'+creep.name,()=>require('colony.relief').haul(creep,memory,deliveries));
   runtime.guard(memory, 'industry-terminals', () => require('industry.terminal').run(colonies,memory,deliveries));
+  runtime.guard(memory,'industry-market',()=>require('industry.market').run(colonies,memory,deliveries));
   for (const colony of colonies) {
     runtime.guard(memory, 'industry-haul:' + colony.room.name, () =>
       require('industry.local').haul(colony,memory.colonies[colony.room.name],memory,evacuated,deliveries));

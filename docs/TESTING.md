@@ -176,3 +176,21 @@ The observer requests a runtime restart on the first site or shipment, or during
 ### Neighbor relief and terminal defense
 
 Run the stock private launcher with `python3 tools/run-private-world.py <server> colony-relief-world.py <new-directory> <variant> <unused-port> <ticks>`. Each variant uses a funded donor, a relocated spawn saved in the neighboring room, and ordinary engine costs. In `relief` (4,000 ticks), check that a sponsored generalist arrives and that the young room finishes its tower. In `ground` (700 ticks), check that a carrier delivers into the RCL 5 room's empty storage and returns for another load. In `raid` (220 ticks), a twelve-ATTACK raider advances on the recipient's terminal. Check the transaction receipt, empty tower refill, attacker damage and removal, terminal hits and incident clearance. Compare the donor's stored energy with its floor throughout.
+
+### Regional growth, claim handoff and energy trading (#106)
+
+Use a new disposable directory and two unused consecutive loopback ports for each row. Run `python3 tools/run-private-world.py <server> <fixture> <directory> <variant> <port> <ticks>`, then `python3 tools/check-regional-growth.py <variant> <directory>/samples.jsonl`.
+
+| Fixture | Variant | Ticks | Outcome checked |
+| --- | --- | ---: | --- |
+| regional-growth.py | regional | 8,500 | A frontier mine finances an enclosed terminal colony and its pre-storage neighbor. Check three creep lifetimes of remote deliveries and crew costs, actual terminal and ground receipts, progress in all original rooms, a route interruption, a reset, and the claimed mine's completed first spawn. |
+| remote-buffer.py | buffer | 2,300 | A pre-storage room with completed essential buildings and a recorded slow unloading window builds its own container. Remote haulers deliver to it and the controller progresses. |
+| growth-market.py | purchase | 1,300 | The buyer starts with zero terminal energy, stages the fee and buys from a real second player's standing sell order. Compare settled energy, transport fee, credits and effective price. |
+| growth-market.py | bid | 1,000 | A second player fills the colony's finite bid in installments. Check the full purchase cost including the listing fee, zero remaining obligation and one accounting entry per fill across a reset. |
+| growth-market.py | sale | 1,200 | The seller stages native mineral stock from storage, sells the surplus and retains its 3,000-unit target. Compare sale receipts, fees and credits. |
+
+The regional scenario seeds a working mine and charges its two initial bodies against the three-cycle result. A ten-tick visitor interrupts the mine at tick 900. The fixture enables the next GCL slot after tick 4,600. Building and controller progress use ordinary engine costs. The buffer fixture starts from a saved 500-tick unloading sample. The market fixture seeds a price history and account funds. Counterparty orders and deals run through the engine. These scenarios use the stock terminal network. Disconnected counterparties and an order book changing between scans are exercised by deterministic fixtures.
+
+On stock engine 4.3.0 the regional mine delivered 19,553 energy against 13,750 of crew costs in the first 4,500 ticks. The new room had a completed spawn at the tick 6,100 sample. By tick 8,500 the interior room had received 63,520 through its terminal, delivered 3,105 to its pre-storage neighbor and recovered from a low of 99,150 in storage to 109,078. The donor used both income and accumulated stock, staying above its reserve floor at every sample. All three original rooms recorded controller and building progress. The donor still had a negative operating balance and remained ineligible to sponsor another claim.
+
+In the separate buffer scenario, remote haulers deposited 3,348 energy in the new container and controller progress reached 14,993. The direct market purchase settled 4,822 energy, consumed 159 energy for the deal and cost 433,980 credits. The standing bid settled all 5,000 units for 603,750 credits including its listing fee. Two sales of surplus hydrogen earned 360,000 credits, used 60 energy for fees and left 3,000 hydrogen in the colony.

@@ -75,7 +75,7 @@ function run(colony, memory, record) {
   const name = `${role === 'bootstrap' ? 'worker' : role}-${colony.room.name}-${Game.time}-${memory.sequence++}`;
   const mission=memory.claimMission;
   const result = spawn.spawnCreep(body, name, {
-    memory: { role, ...(['pioneer','supply'].includes(role)?{missionId:mission?.id}:{}), home: colony.room.name, working: false, ...(request?.defenseRoom ? {defenseRoom:request.defenseRoom} : {}), ...(request && request.targetRoom ? {targetRoom:request.targetRoom} : {}), ...(request && request.sourceId ? { sourceId: request.sourceId } : {}) },
+    memory: { role, ...(['pioneer','supply'].includes(role)?{missionId:mission?.id}:{}), home: colony.room.name, working: false, ...(request?.defenseRoom ? {defenseRoom:request.defenseRoom} : {}), ...(request && request.targetRoom ? {targetRoom:request.targetRoom,...(role==='scout' ? {scoutSince:Game.time} : {})} : {}), ...(request && request.sourceId ? { sourceId: request.sourceId } : {}) },
   });
   if(result===OK && (role==='reliefWorker' || role==='reliefCarrier') && request?.targetRoom){
     memory.colonies[request.targetRoom].relief={worker:name,sponsor:colony.room.name,readyAt:Game.time+body.length*CREEP_SPAWN_TIME};

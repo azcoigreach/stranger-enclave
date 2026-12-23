@@ -484,3 +484,223 @@ test('a threatened terminal can receive reserve relief before a competing minera
   assert.deepEqual(sent[0]?.slice(0,3),['energy',1000,b.room.name]);
   assert.equal(memory.colonies[b.room.name].industry.shipment,undefined);
 });
+
+function marketWorld(names=['W5N1','W6N1']){
+  const h=harness();Object.assign(h.constants,{ORDER_BUY:'buy',ORDER_SELL:'sell'});h.reset();
+  const rooms=names.map(name=>h.addRoom(name,{level:6})), [a,b]=rooms, calls=[],book=[],orders={};
+  const colonies=rooms.map(({room})=>({room,controller:room.controller,hostiles:[]}));
+  const memory={colonies:{}};
+  for(const {room} of colonies){
+    room.storage={my:true,id:'bank'+room.name,store:typedStore({energy:10000,H:3000},1000000),isActive:()=>true};
+    room.terminal={my:true,id:'term'+room.name,room,store:typedStore({energy:0,H:0},300000),isActive:()=>true,cooldown:0};
+    memory.colonies[room.name]={budget:{reserveFloor:10000},growth:{extra:5000,balance:0},industry:{stock:{H:3000},demand:{},transit:{}}};
+  }
+  h.Game.map.describeExits=()=>({});h.Game.map.hasTerminalConnection=(_,to)=>to!=='W9N9';
+  h.Game.market={credits:5000000,orders,incomingTransactions:[],outgoingTransactions:[],
+    getHistory:()=>['03','02','01'].map(day=>({date:'2026-12-'+day,volume:10000,avgPrice:150})),
+    calcTransactionCost:(n,from,to)=>Math.ceil(n*(to==='W8N1'?0.8:0.1)),getAllOrders:({type,resourceType})=>book.filter(o=>o.type===type&&o.resourceType===resourceType),
+    createOrder:o=>{calls.push(['order',o]);return 0;},cancelOrder:id=>{calls.push(['cancel',id]);return 0;},
+    deal:(...args)=>{calls.push(['deal',...args]);return 0;}};
+  const run=t=>{h.Game.time=t;h.load('industry.market').run(colonies,memory,new Map());};
+  return {h,a,b,colonies,memory,book,calls,orders,run};
+}
+
+test('a finite energy bid covers only remaining demand, survives reset and yields to internal supply',()=>{
+  const {h,a,b,memory,calls,orders,run}=marketWorld();
+  run(100);assert.equal(calls.length,1);const bid=calls[0][1];
+  assert.equal(bid.totalAmount,5000);assert.equal(bid.price,115);
+  orders.owned={...bid,id:'owned',created:100,remainingAmount:4200};
+  orders.human={...bid,id:'human',created:1,remainingAmount:1000};
+  memory.market=JSON.parse(JSON.stringify(memory.market));h.reset();run(200);
+  assert.equal(calls.length,1);assert.equal(memory.market.bid.id,'owned');
+  b.room.storage.store.energy=70000;run(300);
+  assert.deepEqual(calls.at(-1),['cancel','owned']);assert.equal(memory.market.bid,undefined);
+  a.room.storage.store.energy=10000;run(400);assert.equal(calls.length,2);
+});
+
+test('only a connected affordable delivered quote wins and only a settled purchase is counted',()=>{
+  const {h,a,b,memory,book,calls,run}=marketWorld();
+  b.room.storage.store.energy=15000;a.room.terminal.store.energy=500;
+  for(const [id,roomName,price] of [['near','W5N2',90],['far','W8N1',45],['disconnected','W9N9',1]])
+    book.push({id,roomName,price,type:'sell',resourceType:'energy',amount:3000});
+  run(100);assert.deepEqual(calls,[['deal','near',3000,a.room.name]]);
+  assert.equal(memory.colonies[a.room.name].tradeFlows,undefined);
+  h.Game.market.incomingTransactions=[{time:100,to:a.room.name,from:'W5N2',amount:3000,resourceType:'energy',order:{id:'near',price:90,type:'sell'}}];
+  run(200);h.reset();run(300);
+  const totals=memory.colonies[a.room.name].tradeFlows;
+  assert.equal(totals.energyIn,3000);assert.equal(totals.marketFees,300);assert.equal(totals.creditsSpent,270000);
+});
+test('overflow sales preserve native stock and internal orders, and a credit floor blocks new bids',()=>{
+  const {h,a,b,memory,book,calls,run}=marketWorld();
+  h.Game.market.credits=1000020;run(100);assert.equal(calls.length,0);
+  for(const {room} of [a,b])room.storage.store.energy=20000;
+  const state=memory.colonies[a.room.name].industry;
+  const original=a.room.find.bind(a.room);a.room.find=k=>k===h.constants.FIND_MINERALS?[{mineralType:'H'}]:original(k);
+  state.stock.H=4200;a.room.terminal.store.H=1200;a.room.terminal.store.energy=300;
+  memory.colonies[b.room.name].industry.demand.H=3500;
+  book.push({id:'bid',roomName:'W5N2',type:'buy',resourceType:'H',price:200,amount:2000});
+  run(200);assert.deepEqual(calls,[['deal','bid',700,a.room.name]]);
+  h.Game.market.getHistory=()=>-10;run(300);assert.equal(memory.market.reason,'WAIT_MARKET_HISTORY');
+});
+
+test('a disappearing ask leaves no purchased energy and can fall back to an affordable standing bid',()=>{
+  const {h,a,b,memory,book,calls,run}=marketWorld();
+  b.room.storage.store.energy=15000;a.room.terminal.store.energy=500;
+  book.push({id:'vanished',roomName:'W5N2',price:80,type:'sell',resourceType:'energy',amount:1000});
+  run(100);assert.equal(memory.market.reason,'PURCHASE_SUBMITTED');
+  book.length=0;run(112);
+  assert.equal(memory.market.reason,'DEAL_UNCONFIRMED');assert.equal(memory.market.lastBuy,undefined);
+  h.reset();run(200);
+  assert.equal(calls.at(-1)[0],'order');assert.equal(memory.colonies[a.room.name].tradeFlows,undefined);
+});
+
+test('two buyers share one donor budget including fees regardless of room enumeration order',()=>{
+  for(const reverse of [false,true]){
+    const {b,colonies,calls,run}=marketWorld(['W5N1','W6N1','W7N1']);
+    colonies[2].room.storage.store.energy=20500; // 5,000 available for delivery plus its 500 fee.
+    if(reverse)colonies.reverse();
+    run(100);
+    assert.equal(calls.length,1);
+    assert.equal(calls[0][1].roomName,b.room.name);
+    assert.equal(calls[0][1].totalAmount,5000);
+  }
+  // When the first room already has a bid, direct the flexible donor to the other buyer.
+  const {a,colonies,calls,memory,orders,run}=marketWorld(['W5N1','W6N1','W7N1']);
+  colonies[2].room.storage.store.energy=15000;
+  run(100);
+  const bid=calls[0][1];
+  assert.equal(bid.roomName,a.room.name);
+  orders.active={...bid,id:'active',created:100,remainingAmount:5000};
+  colonies[2].room.storage.store.energy+=5500;
+  run(200);
+  assert.equal(memory.market.bid?.id,'active');
+  assert.equal(calls.length,1);
+});
+
+test('a pending small energy send covers only its payload and debits its donor for payload and fee',()=>{
+  const {a,b,memory,calls,orders,run}=marketWorld();
+  b.room.storage.store.energy=16320;
+  memory.colonies[b.room.name].industry.shipment={resource:'energy',destination:a.room.name,amount:200,fee:20,tick:100};
+  run(100);
+  assert.equal(calls[0]?.[1].totalAmount,3800); // 5,000 minus 200 in flight and 1,000 still deliverable.
+  orders.live={...calls[0][1],id:'live',created:100,remainingAmount:3800};
+  run(101);
+  memory.colonies[b.room.name].industry.shipment.tick=200;
+  run(200);
+  assert.equal(memory.market.bid?.id,'live');assert.equal(calls.length,1);
+});
+
+test('inbound minerals reserve terminal capacity and their donor fee before an energy purchase',()=>{
+  for(const [free,batch] of [[1000,0],[1600,500]]){
+    const {a,b,memory,calls,run}=marketWorld();
+    a.room.terminal.store=typedStore({energy:0},free);
+    b.room.storage.store.energy=15210; // 100 reserved fee and 110 for another 100 energy.
+    memory.colonies[b.room.name].industry.shipment={resource:'H',destination:a.room.name,amount:1000,tick:100};
+    run(100);
+    assert.equal(calls[0]?.[1].totalAmount || 0,batch);
+  }
+  const {a,b,memory,orders,calls,run}=marketWorld();
+  a.room.terminal.store=typedStore({energy:0},1600);
+  b.room.storage.store.energy=15100;
+  memory.colonies[b.room.name].industry.shipment={resource:'H',destination:a.room.name,amount:1000,fee:100,tick:100};
+  memory.market={bid:{room:a.room.name,id:'live',price:115,amount:700,tick:50},lastBuy:50};
+  orders.live={id:'live',roomName:a.room.name,type:'buy',resourceType:'energy',price:115,remainingAmount:700};
+  run(100);
+  assert.deepEqual(calls,[['cancel','live']]); // Only 600 units of space remain for this open order.
+});
+
+test('market accounting keeps partial fills across resets and rolling transaction history',()=>{
+  const {a,h,memory,run}=marketWorld();
+  run(100);
+  const bid=memory.market.bid;
+  h.Game.market.orders.managed={...bid,resourceType:'energy',type:'buy',roomName:a.room.name,totalAmount:5000,id:'managed',created:100,remainingAmount:5000};
+  run(101);
+  const txs=h.Game.market.incomingTransactions;
+  const outgoing=h.Game.market.outgoingTransactions;
+  for(let tick=102;tick<=152;tick++){
+    for(let fill=0;fill<3;fill++){
+      txs.unshift({time:tick-1,from:'W8N1',to:a.room.name,resourceType:'energy',amount:1,order:{id:'managed',price:115,type:'buy'}});
+      outgoing.unshift({time:tick-1,from:a.room.name,to:'W8N1',resourceType:'H',amount:1,order:{id:'mineral',price:200,type:'sell'}});
+    }
+    txs.splice(100);outgoing.splice(100);
+    if(tick===145){memory.market=JSON.parse(JSON.stringify(memory.market));h.reset();}
+    run(tick);
+  }
+  run(200);
+  const totals=memory.colonies[a.room.name].tradeFlows;
+  assert.equal(totals.energyIn,153);assert.equal(totals.creditsSpent,153*115);assert.equal(totals.creditsEarned,153*200);
+});
+
+test('mineral shipments charge fees only to energy above growth and claim bridge reserves',()=>{
+  const {a,b,h,colonies,memory}=marketWorld(),sent=[];
+  h.Game.time=100;
+  const donor=memory.colonies[a.room.name],receiver=memory.colonies[b.room.name];
+  donor.incomeBridge={mission:'conversion',amount:1000};
+  a.room.terminal.store.energy=6000;a.room.terminal.store.H=1000;
+  b.room.storage.store.energy=15000;
+  donor.industry.stock.H=4000;receiver.industry.demand.H=4000;
+  a.room.terminal.send=(resource,amount)=>{sent.push([resource,amount]);return 0;};
+  h.load('industry.terminal').run(colonies,memory);
+  assert.deepEqual(sent,[]);
+  a.room.storage.store.energy+=40;
+  h.load('industry.terminal').run(colonies,memory);
+  assert.deepEqual(sent,[['H',400]]);
+});
+
+function terminalCapacityWorld(free, loads, queued, shipment=0){
+  const w=marketWorld(),{a,b,h,memory}=w;
+  const room=a.room, state=memory.colonies[room.name].industry;
+  room.terminal.store=typedStore({energy:500},free+500);
+  const job=(resource,amount)=>({from:room.storage.id,to:room.terminal.id,resource,amount});
+  for(const [index,[resource,carried,assigned]] of loads.entries()){
+    const c=h.addWorker(room,'courier'+index);
+    c.memory.role='industryHauler';c.memory.industryJob=job(resource,assigned);
+    c.store=typedStore({[resource]:carried},Math.max(assigned,carried));
+  }
+  if(queued)state.haul=job(...queued);
+  b.room.storage.store.energy=15000;
+  if(shipment){
+    const fee=h.Game.market.calcTransactionCost(shipment,b.room.name,room.name);
+    b.room.storage.store.energy+=fee;
+    memory.colonies[b.room.name].industry.shipment={resource:'U',destination:room.name,amount:shipment,fee,tick:100};
+  }
+  return w;
+}
+
+test('new energy bids respect both loaded couriers and queued terminal deliveries',()=>{
+  for(const [loads,queued] of [[[['H',1000,1000]],undefined],[[],['O',1000]]]){
+    const {run,calls}=terminalCapacityWorld(1000,loads,queued);
+    run(100);
+    assert.deepEqual(calls,[]);
+  }
+  // The repeated H job covers the 300 already carried. O and the incoming shipment are separate.
+  const {run,calls}=terminalCapacityWorld(1600,[['H',300,900],['O',200,200]],['H',500],100);
+  run(100);
+  assert.equal(calls[0]?.[1].totalAmount,800);
+});
+
+test('an existing energy bid may use exactly the capacity remaining after local deliveries',()=>{
+  for(const tick of [100,105])for(const remaining of [800,801]){
+    const {a,orders,memory,calls,run,h}=terminalCapacityWorld(1600,[['H',300,900],['O',200,200]],['H',500],100);
+    memory.market={bid:{room:a.room.name,id:'bid',price:115,amount:1000,tick:50},lastBuy:50};
+    orders.bid={id:'bid',roomName:a.room.name,type:'buy',resourceType:'energy',price:115,remainingAmount:remaining};
+    h.reset();run(tick);
+    assert.deepEqual(calls,remaining===800 ? [] : [['cancel','bid']]);
+    assert.equal(!!memory.market.bid,remaining===800);
+  }
+});
+
+test('a direct purchase and an internal send respect the same partially reserved terminal',()=>{
+  for(const free of [800,1600]){
+    const {a,book,calls,run}=terminalCapacityWorld(free,[['H',300,900],['O',200,200]],['H',500],100);
+    book.push({id:'ask',roomName:'W5N2',type:'sell',resourceType:'energy',amount:2400,price:80});
+    run(100);
+    assert.deepEqual(calls,free===800 ? [] : [['deal','ask',800,a.room.name]]);
+  }
+  const {a,b,h,colonies,memory}=terminalCapacityWorld(1500,[['H',300,900],['O',200,200]],['H',500]);
+  const origin=memory.colonies[b.room.name],sent=[];
+  b.room.terminal.store.energy=3000;origin.industry.stock.energy=18000;
+  b.room.terminal.send=(r,n,to)=>{sent.push([r,n,to]);return 0;};
+  h.load('industry.terminal').run(colonies,memory);
+  assert.deepEqual(sent,[['energy',800,a.room.name]]);
+});

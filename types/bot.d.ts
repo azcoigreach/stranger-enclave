@@ -2,6 +2,13 @@ interface BlockBounds { minX: number; maxX: number; minY: number; maxY: number }
 interface BuildingPosition { type: BuildableStructureConstant; x: number; y: number }
 interface SignTarget { key:string; since:number; tick:number }
 interface ColonyRecord {
+  growth?:{local:number;remoteNet:number;spending:number;balance:number;extra:number;target:number;frontier:number;importNeed:number;exportable:number};
+  feeSample?:{tick:number;total:number;rate:number;transfers?:number;netTransfers?:number};
+  tradeFlows?:{energyIn:number;energyOut:number;transferFees:number;marketFees:number;creditsSpent:number;creditsEarned:number;listingFees?:number;groundIn:number;groundOut:number};
+  groundActor?:{id:string;home:string;tick:number};
+  forwardReserve?:number; groundHub?:string;
+  exportDemand?:number; supplyHome?:string;
+  incomeBridge?:{mission:string;amount:number;until?:number;coveredWindows?:number};
   signTarget?: SignTarget;
   perimeterMigration?: PerimeterMigration;
   perimeterProposal?: PerimeterPlan;
@@ -55,6 +62,9 @@ interface RemoteOperation {
   signTarget?: SignTarget;
   room: string; sourceId: Id<Source>; reason: string; travel: number; carry: number;
   grossIncome?:number; reserve?:boolean; reservationShare?:number;
+  lastProductive?:{tick:number;rate:number};
+  activity?:{vision:number;harvest:number;loadedTravel:number;unloading:number};
+  lastActivity?:RemoteOperation['activity'];
   backlogSince?:number; extraCarry?:number; retiring?: boolean; netIncome?: number; deliverySample?: {tick:number; from?:number; delivered:number; rate:number};
   routeValid?: boolean; checked: number; delivered: number; spawnEnergy: number; actors?: string[]; measuredTick?: number;
 }
@@ -65,7 +75,7 @@ interface BotMemory {
   claimDecision?:{owned?:number;retryCondition?:string;home:string;target:string;reason:string;shortfall:number;retry:number;gcl:number};
   claimMission?:{id:string;home:string;target:string;phase:string;started:number;remaining:number;provisioned:number;spawnTicks:number;child?:ChildSupport;claimer?:string};
   mineralNeeds?:string[];
-  claimRanking?:{tick:number;resurvey:string[];rooms:{name:string;status:string;energy:number;neighborhood:number;defense:number;mineral:number;score:number}[]};
+  claimRanking?:{tick:number;resurvey:string[];rooms:{name:string;status:string;energy:number;neighborhood:number;defense:number;mineral:number;displaced?:number;score:number}[]};
   defense?: {guardRequest?:SpawnRequest;tick:number;rooms:Record<string,DefenseIncident>};
   version: number;
   /** Required by schema 2; absent only in legacy schema 1 before migration. */

@@ -1,5 +1,6 @@
 'use strict';
 const stock = require('industry.stock');
+const growth=require('economy.growth');
 const {job} = require('industry.reactions');
 
 /** One accepted send or room-based deal per terminal and tick. Failed intents leave it available.
@@ -14,14 +15,20 @@ function action(terminal, act) {
 }
 /** @param {string} from @param {string} to */
 function connected(from,to) { return Game.map.hasTerminalConnection?.(from,to) ?? true; }
-/** @param {IndustryRoom} state */
-function reconcile(state) {
+/** @param {IndustryRoom} state @param {ColonyRecord} origin @param {BotMemory} memory */
+function reconcile(state,origin,memory) {
   const pending = state.shipment;
   if (!pending) return;
   const tx = Game.market.incomingTransactions.find(t=>t.description === pending.tag && t.to === pending.destination &&
     t.resourceType === pending.resource && t.amount === pending.amount);
   if (tx) {
     stock.add(state.receipts ||= {},pending.resource,pending.amount);
+    const dest=memory.colonies[pending.destination];
+    growth.flows(origin).transferFees+=pending.fee ?? Game.market.calcTransactionCost(tx.amount,tx.from,tx.to);
+    if(pending.resource===RESOURCE_ENERGY){
+      growth.flows(origin).energyOut+=pending.amount;
+      if(dest)growth.flows(dest).energyIn+=pending.amount;
+    }
     state.terminal = 'RECEIPT_CONFIRMED';
     delete state.shipment;
   } else if (Game.time - pending.tick > 10) {
@@ -38,10 +45,27 @@ function makeSpace(terminal,bank,keep,amount) {
     (keep!==RESOURCE_ENERGY && terminal.store[keep]>0 ? keep : undefined);
   return resource ? job(terminal,bank,resource,Math.min(amount,resource===RESOURCE_ENERGY ? terminal.store.energy-1000 : terminal.store[resource])) : undefined;
 }
+/** Space left after accepted shipments and local terminal deliveries. A queued job
+ * for the same source and resource includes amounts already on their way.
+ * @param {Room} room @param {IndustryRoom | undefined} state @param {number} [inbound] */
+function receivingSpace(room,state,inbound=0){
+  const terminal=room.terminal;
+  if(!terminal)return 0;
+  const queued=state?.haul && state.haul.to===terminal.id ? state.haul : undefined;
+  let carried=0, overlap=0;
+  for(const creep of stock.crew(room)){
+    const job=creep.memory.industryJob;
+    if(creep.memory.role!=='industryHauler' || !stock.canHaul(creep) || !job || job.to!==terminal.id)continue;
+    const amount=creep.store[job.resource] || 0;
+    carried+=amount;
+    if(queued && queued.from===job.from && queued.resource===job.resource)overlap+=amount;
+  }
+  return Math.max(0,terminal.store.getFreeCapacity()-inbound-carried-Math.max(0,(queued?.amount || 0)-overlap));
+}
 /** Both payload and fee must be fundable before requesting a pickup.
- * @param {number} limit @param {ResourceConstant} resource @param {number} budget @param {string} from @param {string} to */
-function affordableAmount(limit,resource,budget,from,to) {
-  const cost = (/** @type {number} */ n) => Game.market.calcTransactionCost(n,from,to) + (resource===RESOURCE_ENERGY ? n : 0);
+ * @param {number} limit @param {boolean} includePayload @param {number} budget @param {string} from @param {string} to */
+function affordableAmount(limit,includePayload,budget,from,to) {
+  const cost = (/** @type {number} */ n) => Game.market.calcTransactionCost(n,from,to) + (includePayload ? n : 0);
   let high = Math.floor(limit);
   if (high<=0) return 0;
   if (cost(high)<=budget) return high;
@@ -59,7 +83,7 @@ function run(colonies,memory,reservations) {
   const reserved = new Set();
   for (const room of rooms) {
     const state = memory.colonies[room.name]?.industry;
-    if (state?.shipment) { reconcile(state); if (state.shipment) reserved.add(state.shipment.destination); }
+    if (state?.shipment) { reconcile(state,memory.colonies[room.name],memory); if (state.shipment) reserved.add(state.shipment.destination); }
   }
   if (!require('core.runtime').optionalWorkAllowed()) return;
   const receiving = colonies.filter(c=>c.controller.level >= 6 &&
@@ -73,9 +97,9 @@ function run(colonies,memory,reservations) {
       !carrier.memory.reliefReturning ? carrier.store : undefined;
     const floor = record.budget?.reserveFloor || 0;
     const liquid = (c.room.storage?.store.energy || 0) + (c.room.terminal?.store.energy || 0) + (state.transit.energy || 0) + (inbound?.energy || 0);
-    const shortfall = floor - liquid;
-    const relief = shortfall >= (c.hostiles.length ? 1 : Math.max(1,c.room.energyCapacityAvailable)) ?
-      [{room:c.room,resource:RESOURCE_ENERGY,missing:shortfall,priority:c.hostiles.length ? -2 : -1}] : [];
+    const shortfall = (c.hostiles.length ? floor : growth.importTarget(record)) - liquid;
+    const relief = shortfall >= (c.hostiles.length ? 1 : Math.max(1,Math.min(1000,c.room.energyCapacityAvailable))) ?
+      [{room:c.room,resource:RESOURCE_ENERGY,missing:shortfall,priority:c.hostiles.length ? -3 : liquid<floor ? -2 : -1}] : [];
     if (c.hostiles.length) return relief;
     return [...relief,...Object.entries(state.demand).map(([key,target])=>{
       const resource = /** @type {ResourceConstant} */ (key);
@@ -99,16 +123,16 @@ function run(colonies,memory,reservations) {
       if (!connected(room.name,dest.name)) { state.terminal = 'DISCONNECTED_' + dest.name; continue; }
       // Local deliveries reserve first claim on their destination and source.
       const receiverState = /** @type {IndustryRoom} */ (memory.colonies[dest.name].industry);
-      const inCarrier = stock.crew(dest).filter(c=>c.memory.role==='industryHauler' && stock.canHaul(c) && c.memory.industryJob?.to===receiver.id)
-        .reduce((sum,c)=>sum+(c.memory.industryJob?.amount || 0),0);
-      const incoming = Math.max(inCarrier,receiverState.haul?.to===receiver.id ? receiverState.haul.amount : 0);
-      const limit = Math.min(1000,missing,surplus,receiver.store.getFreeCapacity()-incoming);
-      const energyBudget = resource===RESOURCE_ENERGY ? surplus : Math.min((terminal.store.energy || 0)+spendable,
+      const free=receivingSpace(dest,receiverState); // Destinations with pending shipments were skipped above.
+      const limit = Math.min(1000,missing,surplus,free);
+      const exportable=Math.max(0,bank.store.energy+(terminal.store.energy || 0)-growth.importTarget(record)-
+        (reservations?.get('pickup:'+bank.id) || 0));
+      const energyBudget = resource===RESOURCE_ENERGY ? Math.min(surplus,exportable) : Math.min(exportable,(terminal.store.energy || 0)+spendable,
         Math.max(0,(terminal.store.energy || 0)+bank.store.energy-(state.demand.energy || 0)));
-      const amount = affordableAmount(limit,resource,energyBudget,room.name,dest.name);
+      const amount = affordableAmount(limit,resource===RESOURCE_ENERGY,energyBudget,room.name,dest.name);
       if (amount <= 0) {
-        state.terminal = receiver.store.getFreeCapacity()<=incoming ? 'DESTINATION_FULL' : 'WAIT_FEE_ENERGY';
-        if (receiver.store.getFreeCapacity()<=incoming) receiverState.haul ||= makeSpace(receiver,/** @type {StructureStorage} */ (dest.storage),resource,Math.min(missing,surplus));
+        state.terminal = free===0 ? 'DESTINATION_FULL' : 'WAIT_FEE_ENERGY';
+        if (free===0) receiverState.haul ||= makeSpace(receiver,/** @type {StructureStorage} */ (dest.storage),resource,Math.min(missing,surplus));
         continue;
       }
       if (state.haul?.from === terminal.id || state.haul?.to === terminal.id) continue;
@@ -135,11 +159,11 @@ function run(colonies,memory,reservations) {
       const result = action(terminal,()=>terminal.send(resource,amount,dest.name,tag));
       state.terminal = result === OK ? 'DISPATCHED' : 'SEND_FAILED_' + result;
       if (result !== OK) continue;
-      state.shipment = {tick:Game.time,destination:dest.name,resource,amount,tag};
+      state.shipment = {tick:Game.time,destination:dest.name,resource,amount,tag,fee};
       reserved.add(dest.name);
       reserved.add(room.name);
       break;
     }
   }
 }
-module.exports = {run,connected,action};
+module.exports = {run,connected,action,affordableAmount,receivingSpace};

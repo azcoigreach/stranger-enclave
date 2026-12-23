@@ -64,6 +64,26 @@ function preservesAccess(colony, x, y) {
   return placementAccess(colony)(x, y);
 }
 
+/** Build one walkable buffer after essential capacity when a completed mine sample shows slow unloading.
+ * @param {ColonySnapshot} colony @param {ColonyRecord} record @param {() => boolean} allowed */
+function deliveryBuffer(colony,record,allowed){
+  if(colony.room.storage || colony.controller.level!==3 || colony.sites.length || !allowed())return false;
+  const congested=require('operations.ranking').operations(record).some(op=>!op.retiring && op.reason==='ACTIVE' &&
+    (op.lastActivity?.unloading || 0)>=250 && op.deliverySample && op.deliverySample.rate<(op.grossIncome || 5));
+  if(!congested || colony.structures.some(s=>s.structureType===STRUCTURE_CONTAINER && s.pos.inRangeTo(colony.controller,3)))return false;
+  const reserved=[...(record.layout?.buildings || []),...(record.mature?.buildings || [])];
+  const objects=[...colony.structures,...colony.sources,colony.controller,...colony.room.find(FIND_MINERALS)];
+  const neighbors=grid.neighbors(cell(colony.controller.pos)).flatMap(n=>grid.neighbors(n));
+  const positions=Array.from(new Set(neighbors)).map(n=>({x:n%50,y:Math.floor(n/50)}))
+    .filter(p=>mature.safePosition(p,record.perimeter) && !(colony.room.getTerrain().get(p.x,p.y)&TERRAIN_MASK_WALL) &&
+      !objects.some(o=>o.pos.x===p.x && o.pos.y===p.y) && !reserved.some(b=>b.x===p.x && b.y===p.y))
+    .sort((a,b)=>colony.spawns[0].pos.getRangeTo(a.x,a.y)-colony.spawns[0].pos.getRangeTo(b.x,b.y));
+  const access=placementAccess(colony);
+  const p=positions.find(p=>allowed() && access(p.x,p.y));
+  if(!p || colony.room.createConstructionSite(p.x,p.y,STRUCTURE_CONTAINER)!==OK)return false;
+  layout.rememberSite(record,{...p,type:STRUCTURE_CONTAINER});record.planning='PLACED_REMOTE_BUFFER';return true;
+}
+
 /** @param {ColonySnapshot} colony @param {ColonyRecord} record @param {() => boolean} allowed */
 function run(colony, record, allowed) {
   layout.observe(colony, record);
@@ -88,6 +108,7 @@ function run(colony, record, allowed) {
   const type = construction.structureOrder(colony).find(t => t !== STRUCTURE_SPAWN &&
     existing.filter(s => s.structureType === t).length < (CONTROLLER_STRUCTURES[t][colony.controller.level] || 0));
   if (!type) {
+    if(deliveryBuffer(colony,record,allowed))return;
     if(links.run(colony,record,preservesAccess,allowed)) return;
     if(perimeter.build(colony,record,allowed)) return;
     if(require("planning.industry").build(colony,record,allowed)) return;

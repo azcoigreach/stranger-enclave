@@ -4,6 +4,14 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.107]
+
+- Frontier rooms fund energy imports for interior and developing neighbors while protecting local RCL progress, building projects and mining income through claims (#106).
+- Terminals can buy energy at bounded delivered prices, place finite bids, and sell uncommitted native mineral surplus. Room reports show actual trade proceeds, fees and energy deliveries (#53, #106).
+- Market decisions share each donor’s available energy across buyers and reserve shipment fees and receiving space, including local courier loads and queued terminal jobs. Managed bids are withdrawn when they outgrow the remaining space. Operating budgets cover industry crews and relief carriers, and remote haulers refill idle spawns before unloading at a controller container (#106).
+
+[PR #107](https://github.com/azcoigreach/stranger-enclave/pull/107)
+
 ## [0.2.105]
 
 - Defenders and expansion guards spawn with MOVE parts ahead of their weapons. Wounded defenders can retreat under fire, heal, and rejoin the fight. Expansion guards can fire while backing away from armed intruders (#104).

@@ -235,6 +235,14 @@ function run(creep, colony, block, reservations) {
   return deliver(creep, colony, block, reservations, suppliesStorage(colony, creep));
 }
 
+/** An idle spawn can use a refill immediately. Other carriers may already cover the missing energy.
+ * @param {ColonySnapshot} colony @param {Map<string,number>} reservations */
+function needsSpawnRefill(colony,reservations){
+  if(colony.room.energyAvailable>=colony.room.energyCapacityAvailable || !colony.spawns.some(s=>!s.spawning))return false;
+  return colony.structures.some(s=>(s.structureType===STRUCTURE_SPAWN || s.structureType===STRUCTURE_EXTENSION) &&
+    s.my && s.isActive?.()!==false && s.store.getFreeCapacity(RESOURCE_ENERGY)>(reservations.get(s.id)||0));
+}
+
 /** @param {Creep} creep @param {ColonySnapshot} colony @param {BlockBounds} block @param {Map<string,number>} reservations
  * @param {boolean} [bankFirst] */
 function deliver(creep, colony, block, reservations, bankFirst = false) {
@@ -246,6 +254,25 @@ function deliver(creep, colony, block, reservations, bankFirst = false) {
   if (storage && creep.memory.role !== 'distributor') {
     if (bankFirst) targets.unshift(storage);
     else targets.push(storage);
+  }
+  if(creep.memory.role==='remoteHauler' && !storage && !colony.hostiles.length &&
+      colony.controller.ticksToDowngrade>=config.downgradeUrgency &&
+      !needsSpawnRefill(colony,reservations) &&
+      !colony.structures.some(s=>s.structureType===STRUCTURE_TOWER && s.my && s.store.energy<500)){
+    const consumers=plan.workers;
+    const buffer=colony.structures.find(s=>s.structureType===STRUCTURE_CONTAINER &&
+      consumers.some(c=>c.pos.inRangeTo(s,3)) && s.store.getFreeCapacity(RESOURCE_ENERGY)-(reservations.get(s.id)||0)>=energy);
+    if(buffer?.structureType===STRUCTURE_CONTAINER){
+      reservations.set(buffer.id,(reservations.get(buffer.id)||0)+energy);
+      creep.memory.task='REMOTE_BUFFER_DEPOSIT';
+      creep.memory.lastAction=creep.transfer(buffer,RESOURCE_ENERGY,energy);
+      if(creep.memory.lastAction===ERR_NOT_IN_RANGE)movement.move(creep,buffer.pos,1,block);
+      return;
+    }
+    // A full load should reach the nearest useful bulk receiver before distant partial top-ups.
+    targets.sort((a,b)=>Math.min(energy,deliveryNeed(b,colony,plan.builders)-(reservations.get(b.id)||0))-
+      Math.min(energy,deliveryNeed(a,colony,plan.builders)-(reservations.get(a.id)||0)) ||
+      creep.pos.getRangeTo(a)-creep.pos.getRangeTo(b));
   }
   const target = targets.find(t => deliveryNeed(t, colony, plan.builders) > (reservations.get(t.id) || 0));
   if (!target) { creep.memory.task = creep.memory.role === 'distributor' ? 'DISTRIBUTOR_WAIT_DEMAND' : 'WAIT_ENERGY_DEMAND'; return; }
