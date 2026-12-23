@@ -447,7 +447,7 @@ test('an unprofitable startup yields the spawn to a profitable established repla
  assert.equal(w.record.investment.remaining,3250);
 });
 
-for(const cause of ['shortfall','claim','unsafe','route','source','path refresh','home capacity'])
+for(const cause of ['shortfall','claim','unsafe','route','source','boundary','path refresh','home capacity'])
  test('current startup authorization respects '+cause,()=>{
  const w=fundedStartup(),info=w.mem.intel[w.op.room];
  if(cause==='shortfall')w.home.room.storage.store.energy=w.record.budget.reserveFloor+3249;
@@ -455,6 +455,7 @@ for(const cause of ['shortfall','claim','unsafe','route','source','path refresh'
  if(cause==='unsafe')info.unsafeUntil=100;
  if(cause==='route')w.op.routeValid=false;
  if(cause==='source')info.sources[0].slots=[];
+ if(cause==='boundary')w.h.Game.map.describeExits=()=>({});
  if(cause==='path refresh'){w.h.Game.time=119;w.h.load('movement.remote').distance=()=>null;}
  if(cause==='home capacity')w.home.controller.level=2;
  assert.equal(w.request(),null);
