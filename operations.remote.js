@@ -22,6 +22,11 @@ function viable(creep,travel) {
 // A due path check may serve both arbitration and the later state update in this tick.
 /** @type {WeakMap<RemoteOperation,{tick:number,distance:number|null,deferred:boolean}>} */
 const checkedPaths=new WeakMap();
+// Only unfinished detours cross ticks. Key them by game identity; Memory objects
+// can be recreated on every tick. Prune abandoned work at the route-check horizon.
+/** @type {Map<string,{since:number,geometry:string}>} */
+const deferredDetours=new Map();
+let prunedAt=-1;
 /** Reuse a completed search even if it consumed the remaining optional CPU.
  * Undefined defers work. Null is a completed, inaccessible route.
  * @param {StructureStorage|StructureSpawn} anchor @param {RemoteOperation} op @param {IntelSource} source */
@@ -30,10 +35,22 @@ function routeDistance(anchor,op,source){
   if(path?.tick===Game.time && !path.deferred)return path.distance;
   if(!runtime.optionalWorkAllowed())return undefined;
   const target=new RoomPosition(source.x,source.y,op.room);
+  if(prunedAt!==Game.time){
+    for(const [key,job] of deferredDetours)if(Game.time-job.since>=100)deferredDetours.delete(key);
+    prunedAt=Game.time;
+  }
+  const key=anchor.pos.roomName+'/'+op.room+'/'+source.id;
+  const pending=deferredDetours.get(key);
+  const passage=Memory.enclave?.lastPassage;
+  const geometry=()=>JSON.stringify([anchor.id,anchor.pos.x,anchor.pos.y,source.x,source.y,source.slots,
+    op.checked,passage?.goal,passage?.finished]);
+  const resume=pending && pending.geometry===geometry();
   let deferred=false;
   const onDeferred=()=>{deferred=true;};
-  const distance=path?.deferred && Game.time-path.tick<100 ?
+  const distance=resume ?
     require('operations.passage').detourDistance(anchor.pos,target,onDeferred) : movement.distance(anchor.pos,target,source.slots,onDeferred);
+  if(deferred && !resume)deferredDetours.set(key,{since:Game.time,geometry:geometry()});
+  if(!deferred)deferredDetours.delete(key);
   checkedPaths.set(op,{tick:Game.time,distance,deferred});
   return deferred ? undefined : distance;
 }
@@ -264,9 +281,12 @@ function request(colony,memory,record) {
   }
   const heldView=held && views.get(held.sourceId);
   const heldPrice=heldView && storage?.my && !expired ? price(heldView) : undefined;
-  if(pledge && heldPrice)investment.revalue(colony.room,record,pledge,heldPrice.quote);
-  const available=storage?.my && record.budget && current.some(op=>!op.delivered) ?
-    (heldPrice && pledge ? pledge.available : investment.progress(colony.room,record,0).available) : Infinity;
+  if(pledge && heldPrice && (!heldPrice.quote.constraint || heldPrice.quote.cost>pledge.remaining))
+    investment.revalue(colony.room,record,pledge,heldPrice.quote);
+  const available=storage?.my && record.budget ? investment.progress(colony.room,record,0).available : Infinity;
+  const authorizedOwners=new Set();
+  /** @type {{request:SpawnRequest,productive:boolean}[]} */
+  const alternateReservers=[];
   /** @type {SpawnRequest[]} */
   const requests=[];
   for(const saved of ops) {
@@ -295,6 +315,7 @@ function request(colony,memory,record) {
       plan=bodies.crew(colony.room,op,observation,record,roster);
       owner=investment.reservationOwner(record,op,memory,current);
     }
+    if(owner===op.sourceId)authorizedOwners.add(op.room);
     const common={targetRoom:op.room,sourceId:op.sourceId,priority:11};
     const {carry,pairs}=plan;
     // Bootstrap transport and production before optional reservation, across all rooms.
@@ -305,12 +326,25 @@ function request(colony,memory,record) {
       if(pairs)requests.push({...common,role:'remoteHauler',body:bodies.hauler(pairs),reason:'REMOTE_TRANSPORT'});
       continue;
     }
-    if (plan.mining && plan.reserve && owner===op.sourceId) {
-      requests.push({...common,priority:12,role:'reserver',body:bodies.reserver,reason:'REMOTE_RESERVATION'});continue;
+    if (plan.mining && plan.reserve) {
+      const request={...common,priority:12,role:'reserver',body:bodies.reserver,reason:'REMOTE_RESERVATION'};
+      if(owner===op.sourceId){requests.push(request);continue;}
+      // A rejected owner keeps its pledge until reconciliation. Another source
+      // may cover the room only from its own provision or independently free cash.
+      const other=pledge && pledge.sourceId!==op.sourceId ? pledge.remaining : 0;
+      const ownProvision=op.delivered ? record.replacementProvisions?.[op.sourceId]?.reserver || 0 : 0;
+      const bill=op.delivered ? null : investment.quote(colony.room,record,memory,op,false,plan);
+      if(!bill?.constraint && other+(bill?.cost ?? plan.reserveCost)<=available+ownProvision)
+        alternateReservers.push({request,productive:op.delivered>0});
     }
     if (carry < op.carry) {
       if (pairs) requests.push({...common,priority:13,role:'remoteHauler',body:bodies.hauler(pairs),reason:'REMOTE_TRANSPORT'});
     }
+  }
+  alternateReservers.sort((a,b)=>Number(b.productive)-Number(a.productive) ||
+    String(a.request.sourceId).localeCompare(String(b.request.sourceId)));
+  for(const {request} of alternateReservers)if(!authorizedOwners.has(request.targetRoom)){
+    requests.push(request);authorizedOwners.add(request.targetRoom);
   }
   requests.sort((a,b)=>a.priority-b.priority || (a.targetRoom||'').localeCompare(b.targetRoom||''));
   return requests[0] || null;
