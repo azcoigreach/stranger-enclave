@@ -934,3 +934,118 @@ test('a valid route releases surplus funding without extending a stalled investm
  w.model.reconcile(w.colony(),w.record,w.mem);
  assert.equal(w.record.investment,undefined);assert.equal(w.op.retiring,true);
 });
+
+function pledgedRoomReservation(){
+ const w=sharedStartups();
+ w.other.delivered=500;
+ w.home.room.storage.store.energy=w.record.budget.reserveFloor+1300;
+ // Both sources have their miner and hauler. The startup holds the only missing body.
+ const request=w.request();
+ assert.equal(request?.role,'reserver');assert.equal(request.sourceId,w.op.sourceId);
+ assert.equal(w.record.investment.remaining,1300);assert.equal(w.record.investment.reservation,1300);
+ return w;
+}
+
+for(const failure of ['saved path','path refresh','interruption'])test('promoted reserver protects the startup pledge across reset: '+failure,()=>{
+ const w=pledgedRoomReservation();
+ if(failure==='saved path')w.op.routeValid=false;
+ if(failure==='path refresh'){w.h.Game.time=119;w.other.checked=119;}
+ if(failure==='interruption'){w.op.reason='STALE_INTEL';w.record.investment.decision='ROUTE_INTERRUPTED';}
+ w.h.reset();
+ const rec=w.recordNow(),bank=w.home.room.storage.store;
+ let searches=0;
+ w.h.load('movement.remote').distance=()=>{searches++;return null;};
+ for(let i=0;i<2;i++){
+  const req=w.request();
+  assert.deepEqual([req?.sourceId,rec.investment.remaining,rec.investment.reservation],[undefined,1300,1300]);
+ }
+ assert.equal(searches,failure==='path refresh'?1:0);
+ bank.energy+=1299;assert.equal(w.request(),null);
+ bank.energy++;
+ const funded=w.request();assert.equal(funded?.role,'reserver');assert.equal(funded.sourceId,w.other.sourceId);
+ if(failure!=='interruption'){
+  bank.energy-=1300;
+  w.update(w.h.Game.time);
+  assert.equal(rec.investment,undefined);
+  assert.equal(w.request()?.sourceId,w.other.sourceId);
+ }
+});
+
+for(const funding of ['peer reserver','other source','peer hauler','legacy aggregate','queued pickup'])
+ test('promoted reserver checks who owns the extra 1300 energy: '+funding,()=>{
+ const w=pledgedRoomReservation(),rec=w.record;
+ w.op.routeValid=false;
+ w.home.room.storage.store.energy+=1300;
+ if(funding==='queued pickup')rec.industry={haul:{from:'bank',to:'terminal',resource:'energy',amount:1300}};
+ else {
+  rec.replacementReserve=1300;
+  if(funding!=='legacy aggregate'){
+   const id=funding==='other source'?w.op.sourceId:w.other.sourceId;
+   rec.replacementProvisions={[id]:{remoteMiner:0,remoteHauler:funding==='peer hauler'?1300:0,reserver:funding==='peer hauler'?0:1300}};
+  }
+ }
+ const req=w.request();
+ if(funding==='peer reserver'){assert.equal(req?.role,'reserver');assert.equal(req.sourceId,w.other.sourceId);}
+ else assert.equal(req,null);
+ assert.equal(rec.investment.remaining,1300);
+});
+
+for(const useProvision of [false,true])test('promoted reserver accounts only one accepted spawn across retries and reset, own provision '+useProvision,()=>{
+ const w=pledgedRoomReservation(),rec=w.record;
+ w.op.routeValid=false;
+ w.h.addWorker(w.home.room,'local1');w.h.addWorker(w.home.room,'local2');
+ w.h.load('economy.production').request=()=>null;
+ const spawn=()=>w.h.load('economy.spawn').run(w.colony(),w.h.Memory.enclave,w.recordNow());
+ spawn();assert.equal(w.home.spawn.calls.length,0);
+ w.home.room.storage.store.energy+=1300;
+ if(useProvision){
+  rec.replacementReserve=1300;
+  rec.replacementProvisions={[w.other.sourceId]:{remoteMiner:0,remoteHauler:0,reserver:1300}};
+ }
+ w.home.spawn.result=-6;spawn();
+ const calls=w.home.spawn.calls;assert.equal(calls.length,1);
+ assert.equal(calls[0].opts.memory.sourceId,w.other.sourceId);assert.equal(calls[0].opts.memory.role,'reserver');
+ assert.equal(w.other.spawnEnergy,0);assert.equal(rec.pendingRemote,undefined);
+ assert.equal(rec.replacementReserve,useProvision?1300:0);assert.equal(rec.investment.remaining,1300);
+ w.home.spawn.result=0;spawn();spawn();
+ assert.equal(calls.length,2);assert.equal(w.other.spawnEnergy,1300);
+ assert.equal(rec.pendingRemote.name,calls[1].name);assert.equal(rec.replacementReserve,0);
+ if(useProvision)assert.equal(rec.replacementProvisions[w.other.sourceId].reserver,0);
+ w.h.reset();assert.equal(w.request(),null);
+ const restored=w.recordNow();
+ assert.equal(restored.investment.remaining,1300);assert.equal(restored.investment.reservation,1300);
+ const peer=restored.expansion.remotes.find(op=>op.sourceId===w.other.sourceId);
+ const arrived=w.role(restored.pendingRemote.name,'reserver',peer);arrived.spawning=true;
+ w.h.load('economy.investment').reconcile(w.colony(),restored,w.h.Memory.enclave);
+ assert.equal(restored.investment,undefined);assert.equal(restored.pendingRemote,undefined);
+ assert.equal(w.request(),null);assert.equal(peer.spawnEnergy,1300);
+});
+
+test('a replacement provision cannot reuse cash already backing the failed startup',()=>{
+ const w=pledgedRoomReservation();
+ w.op.routeValid=false;
+ w.record.replacementReserve=1300;
+ w.record.replacementProvisions={[w.other.sourceId]:{remoteMiner:0,remoteHauler:0,reserver:1300}};
+ assert.equal(w.request(),null);
+ delete w.home.room.storage;
+ assert.equal(w.request(),null);assert.equal(w.record.investment.remaining,1300);
+});
+
+test('an unfunded direct owner yields to the productive alternate with the sampled reserver provision',()=>{
+ const w=fundedStartup(true),first=addPeer(w,false);
+ const second={...first,sourceId:w.mem.intel[first.room].sources.find(s=>s.id!==first.sourceId).id};
+ w.record.expansion.remotes.push(second);
+ staffSource(w,first);staffSource(w,second);
+ w.op.routeValid=false;
+ const owner=w.h.load('economy.investment').reservationOwner(w.record,first,w.mem);
+ const alternate=owner===first.sourceId?second:first;
+ w.record.replacementReserve=1300;
+ w.record.replacementProvisions={[alternate.sourceId]:{remoteMiner:0,remoteHauler:0,reserver:1300}};
+ w.home.room.storage.store.energy=w.record.budget.reserveFloor+3250+1300;
+ for(let i=0;i<2;i++){
+  const request=w.request();
+  assert.equal(request?.role,'reserver');assert.equal(request.sourceId,alternate.sourceId);
+  assert.equal(w.record.investment.remaining,3250);
+  w.record.expansion.remotes.reverse();
+ }
+});
