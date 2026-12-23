@@ -9,7 +9,7 @@ const economics=require('economy.budget');
 function quote(room,rec,memory,op,shared){
   const plan=bodies.crew(room,op,memory.intel[op.room],rec);
   const cost=plan.minerCost+plan.hauling+(shared ? 0 : plan.reserveCost);
-  const peers=ranking.operations(rec).filter(p=>p!==op && p.reason==='ACTIVE' && !p.retiring &&
+  const peers=ranking.operations(rec).filter(p=>p.sourceId!==op.sourceId && p.reason==='ACTIVE' && !p.retiring &&
     p.reserve===op.reserve && Math.abs(p.travel-op.travel)<=25 && p.deliverySample?.from!==undefined && (p.deliverySample?.rate ?? 0)>0);
   const comparable=peers.length ? peers.reduce((n,p)=>n+(p.deliverySample?.rate || 0),0)/peers.length : Infinity;
   const gross=Math.min(op.grossIncome ?? 10,comparable);
@@ -124,6 +124,9 @@ function spawned(rec,op,req,name,cost){
       if(funded)funded.startupPaid=true;
       delete rec.investment;
     }
-  }else rec.replacementReserve=Math.max(0,(rec.replacementReserve || 0)-cost);
+  }else if(op.delivered>0 || req.role==='reserver' && ranking.operations(rec).some(peer=>
+    peer.room===op.room && peer.delivered>0 && !peer.retiring && peer.reserve!==false)){
+    rec.replacementReserve=Math.max(0,(rec.replacementReserve || 0)-cost);
+  }
 }
 module.exports={progress,quote,shared,propose,reconcile,spawned};

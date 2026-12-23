@@ -19,6 +19,28 @@ function population(home,role,target,sourceId) {
 function viable(creep,travel) {
   return creep.spawning || (creep.ticksToLive || 0) > creep.body.length * CREEP_SPAWN_TIME + travel + 20;
 }
+// A due path check may serve both arbitration and the later state update in this tick.
+/** @type {WeakMap<RemoteOperation,{tick:number,distance:number|null}>} */
+const checkedPaths=new WeakMap();
+/** @param {ColonySnapshot} colony @param {StructureStorage|StructureSpawn} anchor
+ * @param {RemoteOperation} op @param {IntelSource} source @param {RemoteOperation[]} ops */
+function assessRoute(colony,anchor,op,source,ops){
+  let path=checkedPaths.get(op);
+  if(path?.tick!==Game.time){
+    const distance=movement.distance(anchor.pos,new RoomPosition(source.x,source.y,op.room),source.slots);
+    path={tick:Game.time,distance};checkedPaths.set(op,path);
+  }
+  const distance=path.distance;
+  if(distance===null || distance>config.maxRemoteTravel)
+    return {distance,changes:{checked:Game.time,routeValid:false}};
+  const reserve=colony.room.energyCapacityAvailable>=1300;
+  const grossIncome=ranking.income(source,reserve);
+  const carry=Math.ceil((distance*2+10)*grossIncome/CARRY_CAPACITY)+(op.extraCarry||0);
+  const shared=ops.some(peer=>peer!==op && peer.room===op.room && peer.reason==='ACTIVE' && !peer.retiring && peer.reserve);
+  const changes={checked:Game.time,travel:distance,carry,reserve,grossIncome,routeValid:true};
+  changes.routeValid=economics.remoteNet({...op,...changes,reservationShare:shared ? 0 : 1,deliverySample:undefined})>=config.minimumRemoteNet;
+  return {distance,changes};
+}
 /** Update state independently of spawn arbitration. One operation per source, bounded by the colony budget.
  * Metrics count resolved transfer events, never accepted intents as deliveries.
  * @param {ColonySnapshot} colony @param {BotMemory} memory @param {ColonyRecord} record @param {ReadonlyMap<string,number>} [reservations]
@@ -70,19 +92,13 @@ function update(colony,memory,record,reservations) {
     else if (observation.kind !== 'controller' || !intel.safe(observation,(colony.controller.owner && colony.controller.owner.username || ''))) op.reason = 'UNSAFE_REMOTE';
     else if (!observation.sources || !observation.sources.some(s => s.id === op.sourceId && s.slots.length)) op.reason = 'SOURCE_UNAVAILABLE';
     else {
-      if (Game.time-op.checked >= 100 && runtime.optionalWorkAllowed()) {
+      if (Game.time-op.checked >= 100 && runtime.optionalWorkAllowed() && anchor) {
         const source = observation.sources.find(s => s.id === op.sourceId);
-        const distance = source && anchor && movement.distance(anchor.pos,new RoomPosition(source.x,source.y,op.room),source.slots);
-        if(distance===null&&source)require('operations.passage').propose(memory,{home,room:op.room,x:source.x,y:source.y,range:1,kind:'mine',id:source.id});
-        op.routeValid = distance !== null && distance !== undefined && distance <= config.maxRemoteTravel;
-        if (source && op.routeValid && distance !== null && distance !== undefined) {
-          op.reserve=colony.room.energyCapacityAvailable>=1300;
-          op.grossIncome=ranking.income(source,op.reserve);
-          op.travel=distance;op.carry=Math.ceil((distance*2+10)*op.grossIncome/CARRY_CAPACITY)+(op.extraCarry||0);
-          const sharesReservation=ops.some(peer=>peer!==op && peer.room===op.room && peer.reason==='ACTIVE' && !peer.retiring && peer.reserve);
-          op.routeValid=economics.remoteNet({...op,reservationShare:sharesReservation ? 0 : 1,deliverySample:undefined})>=config.minimumRemoteNet;
+        if(source){
+          const route=assessRoute(colony,anchor,op,source,ops);
+          Object.assign(op,route.changes);
+          if(route.distance===null)require('operations.passage').propose(memory,{home,room:op.room,x:source.x,y:source.y,range:1,kind:'mine',id:source.id});
         }
-        op.checked=Game.time;
       }
       op.reason = op.routeValid === false ? 'NO_ECONOMIC_ROUTE' : 'ACTIVE';
     }
@@ -196,18 +212,29 @@ function request(colony,memory,record) {
   if(colony.room.energyCapacityAvailable<750 || !colony.spawns.length) return null;
   /** @type {SpawnRequest[]} */
   const requests=[];
-  for(const op of ops) {
+  for(const saved of ops) {
+  let op=saved;
   if(op.reason!=='ACTIVE' || op.retiring || memory.claimMission?.target===op.room || Game.rooms[op.room]?.controller?.my || ranking.sponsor(memory,op.room)!==home) continue;
   // Existing income must survive lengthy barricade work. A new operation still waits for ordinary buildings.
   const established=op.delivered>0 || population(home,'remoteMiner',op.room,op.sourceId).length>0;
-  if(storage && record.budget && (!established || record.investment?.sourceId===op.sourceId && !op.delivered)){
-    const quote=investment.quote(colony.room,record,memory,op,investment.shared(record,op));
-    if(investment.progress(colony.room,record,quote.cost).gap || memory.claimMission?.target===op.room)continue;
-  }
   if(!established && missingBuildings.some(b=>b.type!==STRUCTURE_WALL && b.type!==STRUCTURE_RAMPART)) continue;
-  // Spawn arbitration precedes optional state updates; validate today's safety observations directly.
   const observation=memory.intel[op.room];
-  if (!observation || Game.time-observation.lastSeen>500 || observation.kind !== 'controller' || !intel.safe(observation,colony.controller.owner && colony.controller.owner.username || '')) continue;
+  if (!observation || observation.kind !== 'controller' || !intel.safe(observation,colony.controller.owner?.username || '')) continue;
+  // A miner on site has not earned income yet. Authorize the missing startup crew
+  // from current evidence, even before reconciliation or legacy pledge recovery.
+  if(storage && record.budget && !op.delivered){
+    const pledge=record.investment;
+    if(!storage.my || pledge?.sourceId===op.sourceId &&
+        Game.time-Math.min(pledge.checked,pledge.advanced)>CREEP_LIFE_TIME)continue;
+    const source=observation.sources?.find(s=>s.id===op.sourceId);
+    if(colony.controller.level<3 || !source?.slots.length || !territory.contains(op.room,memory.block) ||
+        !Object.values(Game.map.describeExits(home) || {}).includes(op.room))continue;
+    if(Game.time-op.checked>=100)op={...op,...assessRoute(colony,storage,op,source,ops).changes};
+    if(op.routeValid===false)continue;
+    const quote=investment.quote(colony.room,record,memory,op,investment.shared(record,op));
+    const otherStartup=pledge && pledge.sourceId!==op.sourceId ? pledge.remaining : 0;
+    if(quote.constraint || investment.progress(colony.room,record,quote.cost+otherStartup).gap)continue;
+  }
   const plan=bodies.crew(colony.room,op,observation,record);
   const common={targetRoom:op.room,sourceId:op.sourceId,priority:11};
   const {carry,pairs}=plan;
