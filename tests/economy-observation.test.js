@@ -121,3 +121,89 @@ test('a planning spike owns its following bucket change and only new listing cha
   assert.equal(performance.ordinary.averageCpu,13);assert.equal(performance.ordinary.ticksOverLimit,0);
   assert.equal(block.bidListingCredits,25);assert.equal(block.spending,0);
 });
+
+test('market credits include mineral purchases and sales without adding their quantities to energy', () => {
+  const {h,a,b,sample,report} = world();
+  h.Game.time=1500; sample();
+  h.reset(); h.Game.time++;
+  h.Game.market={
+    outgoingTransactions:[{time:1500,from:a.room.name,to:'W1N1',resourceType:'H',amount:1000,order:{type:'buy',price:200}}],
+    incomingTransactions:[{time:1500,from:'W2N1',to:b.room.name,resourceType:'O',amount:40,order:{type:'sell',price:2.5}}],
+    calcTransactionCost:amount => amount/10
+  };
+  sample(); h.reset(); sample();
+  h.Game.time++; sample();
+  const {rooms,block}=report();
+  assert.equal(rooms[a.room.name].saleCredits,200000);
+  assert.equal(rooms[b.room.name].purchaseCredits,100);
+  assert.equal(block.saleCredits,200000); assert.equal(block.purchaseCredits,100);
+  assert.equal(block.purchased,0); assert.equal(block.sold,0); assert.equal(block.production,0);
+  assert.equal(block.marketFees,104); assert.equal(block.surplus,-104);
+  assert.equal(h.load('reporting.console').economyReport(true).block.saleCredits,0);
+});
+
+test('rotation includes the closing bucket reading in the retained window exactly once', () => {
+  const {h,sample,report}=world();
+  h.Game.time=1499;h.Game.cpu.bucket=1000;sample();
+  h.Game.time++;h.Game.cpu.bucket=900;sample(true);
+  h.reset();h.Game.time++;h.Game.cpu.bucket=800;sample();sample();
+  h.Game.time++;h.Game.cpu.bucket=850;sample();
+  const prev=h.load('reporting.console').economyReport(true).performance, next=report().performance;
+  assert.equal(prev.bucketEnd,800); assert.equal(prev.bucketMin,800);
+  assert.equal(prev.ordinary.bucketChange,-100); assert.equal(prev.regional.bucketChange,-100);
+  assert.equal(prev.bucketEnd-prev.bucketStart,prev.ordinary.bucketChange+prev.regional.bucketChange);
+  assert.equal(prev.ordinary.bucketIntervals+prev.regional.bucketIntervals,2);
+  assert.equal(next.bucketStart,800); assert.equal(next.bucketMin,800); assert.equal(next.bucketEnd,850);
+  assert.equal(next.ordinary.bucketIntervals,1); assert.equal(next.ordinary.bucketChange,50);
+});
+
+test('resolved tower and link events use one tick of owned identities across reset and rotation', () => {
+  const {h,a,cs,sample,report}=world(), c=cs[0];
+  const tower={id:'tower',structureType:'tower',my:true}, link={id:'link',structureType:'link',my:true};
+  const foreign={...tower,id:'foreign',my:false}, captured={...tower,id:'captured',my:false};
+  const healer={...tower,id:'healer'};
+  c.structures=[tower,healer,link,foreign,captured];
+  h.Game.time=1500;sample();
+  h.reset(); h.Game.time++;
+  c.structures=[foreign,{...captured,my:true}];
+  const {EVENT_ATTACK, EVENT_HEAL, EVENT_TRANSFER} = h.constants;
+  const attack=id=>({event:EVENT_ATTACK,objectId:id,data:{}});
+  a.room.getEventLog=()=>[attack(tower.id),{event:EVENT_HEAL,objectId:healer.id,data:{}},
+    {event:EVENT_TRANSFER,objectId:link.id,data:{resourceType:'energy',amount:101}},
+    attack(foreign.id),attack(captured.id)];
+  sample(); sample();
+  assert.equal(report().block.towerEnergy,20);
+  assert.equal(report().block.linkLoss,4);
+  h.Game.time++; a.room.getEventLog=()=>[attack(tower.id),attack(captured.id)];
+  sample();
+  assert.equal(report().block.towerEnergy,30); assert.equal(report().block.linkLoss,4);
+  assert.equal(h.load('reporting.console').economyReport(true).block.spending,0);
+});
+
+test('a pending new spawn is charged once when its body becomes visible across reset and rotation', () => {
+  const {h,a,m,sample,report}=world(), name='pending';
+  m.colonies[a.room.name].expansion={remotes:[{room:'W4N1',sourceId:'wet',reason:'ACTIVE'}]};
+  h.Game.time=1499; sample();
+  h.Game.time++; a.spawn.spawning={name,needTime:9,remainingTime:9}; sample();
+  assert.equal(report().block.spawnEnergy,0);
+  h.reset(); h.Game.time++;
+  const creep=h.addWorker(a.room,name);
+  Object.assign(creep.memory,{role:'remoteMiner',targetRoom:'W4N1',sourceId:'wet'});
+  a.spawn.spawning.remainingTime--; sample(); h.reset(); sample();
+  assert.equal(report().block.spawnEnergy,200);
+  assert.equal(report().rooms[a.room.name].routes.wet.crewEnergy,200);
+  h.Game.time++; delete h.Game.creeps[name]; sample();
+  h.Game.time++; h.Game.creeps[name]=creep; sample();
+  assert.equal(report().block.spawnEnergy,200);
+  assert.equal(h.load('reporting.console').economyReport(true).performance.ordinary.busySpawnTicks,1);
+});
+
+test('installing the observer during an older pending body does not charge it to the new window', () => {
+  const {h,a,sample,report}=world();
+  a.spawn.spawning={name:'existing',needTime:9,remainingTime:4};
+  h.Game.time=1499;sample();h.reset();
+  h.Game.time++;h.addWorker(a.room,'existing');a.spawn.spawning.remainingTime--;sample();
+  h.Game.time++;a.spawn.spawning.remainingTime--;sample();
+  assert.equal(report().block.spawnEnergy,0);
+  assert.equal(h.load('reporting.console').economyReport(true).block.spawnEnergy,0);
+});
