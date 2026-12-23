@@ -1058,16 +1058,19 @@ test('an undisputed productive owner keeps its ordinary replacement at a low ban
  const req=w.request();assert.equal(req?.role,'reserver');assert.equal(req.sourceId,w.other.sourceId);
 });
 
-test('a fully funded replacement provision remains usable while the startup is still saving',()=>{
+for(const saved of [0,500])test('a fully funded replacement provision remains usable with startup savings of '+saved,()=>{
  const w=sharedStartups(),rec=w.record;
  w.other.delivered=500;
  rec.replacementReserve=1300;
  rec.replacementProvisions={[w.other.sourceId]:{remoteMiner:0,remoteHauler:0,reserver:1300}};
- w.home.room.storage.store.energy=rec.budget.reserveFloor+1300+500;
- // The senior replacement has 1,300. The separate startup has saved 500 of its 1,300 bill.
+ const bank=w.home.room.storage.store;
+ bank.energy=rec.budget.reserveFloor+1300+saved;
+ // The senior replacement has 1,300. Additional energy backs the startup.
  w.request();
- assert.equal(rec.investment.remaining,1300);assert.equal(rec.investment.gap,800);
+ assert.equal(rec.investment.remaining,1300);assert.equal(rec.investment.gap,1300-saved);
  w.op.routeValid=false;
+ bank.energy--;assert.equal(w.request(),null);
+ bank.energy++;
  const req=w.request();assert.equal(req?.role,'reserver');assert.equal(req.sourceId,w.other.sourceId);
- assert.equal(rec.investment.remaining,1300);assert.equal(rec.investment.gap,800);
+ assert.equal(rec.investment.remaining,1300);assert.equal(rec.investment.gap,1300-saved);
 });
