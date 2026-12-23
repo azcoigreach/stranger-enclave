@@ -869,3 +869,19 @@ test('a deferred detour resumes after serialized Memory and invalidates when its
   assert.equal(direct,replaceAnchor?2:1);assert.equal(detours,1);
  }
 });
+
+test('a constrained pledge holds its prior balance or a larger live bill until reconciliation',()=>{
+ const w=fundedStartup(),model=w.h.load('economy.investment'),bodies=w.h.load('economy.remotecrew');
+ const other=addPeer(w,false);other.delivered=0;delete other.deliverySample;
+ const f=w.record.investment;
+ model.spawned(w.record,w.op,{role:'remoteMiner',body:bodies.miner},'installed',750);
+ const miner=w.role('installed','remoteMiner',w.op),hauler=w.role('arrived','remoteHauler',w.op);
+ hauler.body=bodies.hauler(12).map(type=>({type,hits:100}));
+ w.op.grossIncome=1;w.h.Game.time=21;model.reconcile(w.colony(),w.record,w.mem);
+ w.home.room.storage.store.energy=w.record.budget.reserveFloor+1300+3250;
+ assert.equal(w.request(),null);assert.equal(f.remaining,2500);
+ delete w.h.Game.creeps[miner.name];delete w.h.Game.creeps[hauler.name];
+ assert.equal(w.request(),null);assert.equal(f.remaining,3250);
+ w.h.Game.time=25;model.reconcile(w.colony(),w.record,w.mem);
+ assert.equal(w.record.investment,undefined);assert.equal(w.request()?.sourceId,other.sourceId);
+});
