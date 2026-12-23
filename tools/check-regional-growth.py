@@ -55,6 +55,12 @@ else:
     else:
         assert any(s.get('market',{}).get('reason') == 'STAGE_DEAL_FEE' for s in samples)
         assert flows['energyIn'] > flows['marketFees'] > 0
+        if last.get('observation'):
+            observed = last['observation']
+            assert observed['purchased'] == flows['energyIn']
+            assert observed['marketFees'] == flows['marketFees']
+            assert observed['purchaseCredits'] == flows['creditsSpent']
+            assert observed['terminalIn'] == 0 and observed['production'] == observed['localHarvest']
         assert flows['creditsSpent'] == sum(n*price for resource,n,price in last['tx'] if resource == 'energy')
         assert last['credits'] == initial - flows['creditsSpent']
         assert flows['creditsSpent'] / (flows['energyIn'] - flows['marketFees']) <= 120.75

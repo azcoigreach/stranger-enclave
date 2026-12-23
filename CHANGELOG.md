@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Economy reports show measured production, spending and transfers, ordinary remote source costs, and CPU and spawn workload for regional planning (#108, #109).
+
 ## [0.2.107]
 
 - Frontier rooms fund energy imports for interior and developing neighbors while protecting local RCL progress, building projects and mining income through claims (#106).

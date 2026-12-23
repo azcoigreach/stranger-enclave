@@ -41,3 +41,9 @@ module.exports=async(storage,s)=>{
   if(!claim && s.t>=4600){claim=true;await storage.db.users.update({_id:'OWNER'},{$set:{gcl:100000000}});}
 };
 """.replace('FOE',foe).replace('OWNER',owner))
+
+if variant == 'footprint':
+    import runpy
+    from pathlib import Path
+    room_terrain = runpy.run_path(str(Path(__file__).with_name('block-observation.py')),
+                                  init_globals=globals())['room_terrain']

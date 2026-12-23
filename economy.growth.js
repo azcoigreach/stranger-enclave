@@ -171,6 +171,7 @@ function assign(colonies,memory) {
       origin.exportDemand=(origin.exportDemand || 0)+rate;
     }
   }
+  return true;
 }
 
 /** Funding needed by the current owner of a remote route when it becomes a colony.
