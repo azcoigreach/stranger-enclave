@@ -40,17 +40,15 @@ function actors() {
 }
 
 /** @param {ColonySnapshot} colony @param {ObservedRoom} row @param {ObservationWindow} w
- * @param {Record<string,ObservationActor>} roster */
-function events(colony, row, w, roster) {
+ * @param {Record<string,ObservationActor>} roster @param {ObservedStructures} structures */
+function events(colony, row, w, roster, structures) {
   const f = row.flows, sources = new Set(colony.sources.map(s => String(s.id)));
   for (const id of sources) row.localSources[id] ??= 0;
-  const towers = new Set(colony.structures.filter(s => s.structureType === STRUCTURE_TOWER && s.my).map(s => String(s.id)));
-  const links = new Set(colony.structures.filter(s => s.structureType === STRUCTURE_LINK && s.my).map(s => String(s.id)));
   for (const e of colony.room.getEventLog()) {
     const actor = roster[e.objectId];
-    if (towers.has(e.objectId)) {
+    if (structures[e.objectId] === STRUCTURE_TOWER) {
       if (e.event === EVENT_REPAIR || e.event === EVENT_ATTACK || e.event === EVENT_HEAL) f.towerEnergy += TOWER_ENERGY_COST;
-    } else if (links.has(e.objectId) && e.event === EVENT_TRANSFER) {
+    } else if (structures[e.objectId] === STRUCTURE_LINK && e.event === EVENT_TRANSFER) {
       f.linkLoss += Math.ceil(e.data.amount * LINK_LOSS_RATIO);
     } else if (actor) {
       switch (e.event) {
@@ -93,10 +91,8 @@ function transactions(w) {
       if (!row || row.lastSeen !== Game.time) continue;
       const f = row.flows;
       if (tx.order) {
-        if (tx.resourceType === RESOURCE_ENERGY) {
-          if (incoming) { f.purchased += tx.amount; f.purchaseCredits += tx.amount * tx.order.price; }
-          else { f.sold += tx.amount; f.saleCredits += tx.amount * tx.order.price; }
-        }
+        f[incoming ? 'purchaseCredits' : 'saleCredits'] += tx.amount * tx.order.price;
+        if (tx.resourceType === RESOURCE_ENERGY) f[incoming ? 'purchased' : 'sold'] += tx.amount;
         if (tx.order.type === (incoming ? 'sell' : 'buy'))
           f.marketFees += Game.market.calcTransactionCost(tx.amount, tx.from, tx.to);
       } else {
@@ -121,13 +117,8 @@ function transactions(w) {
 
 /** Charge a body once when it first appears at the spawn. Split observed busy ticks and
  * a shared reserver's purchase over eligible sources in its target room.
- * @param {StructureSpawn} spawn @param {ObservedRoom} row @param {RemoteOperation[]} ops
- * @param {string|undefined} prior @param {boolean} contiguous */
-function spawnCost(spawn, row, ops, prior, contiguous) {
-  const birth = spawn.spawning;
-  const c = birth && Game.creeps[birth.name];
-  if (!birth || !c) return;
-  const newBody = birth.name !== prior && (contiguous || birth.remainingTime >= birth.needTime - 1);
+ * @param {Creep} c @param {ObservedRoom} row @param {RemoteOperation[]} ops @param {boolean} newBody */
+function spawnCost(c, row, ops, newBody) {
   const cost = newBody ? c.body.reduce((n,b) => n + BODYPART_COST[b.type], 0) : 0;
   row.flows.spawnEnergy += cost;
   const {role, sourceId, targetRoom} = c.memory;
@@ -162,6 +153,8 @@ function record(colonies, memory, regional, crewCpu) {
     const prior = state.current[state.lastRegional ? 'regional' : 'ordinary'];
     prior.bucketChange += bucket - state.current.bucketEnd;
     prior.bucketIntervals++;
+    state.current.bucketEnd = bucket;
+    state.current.bucketMin = Math.min(state.current.bucketMin, bucket);
     if ((Game.time - 1) % WINDOW === 0) {
       state.previous = state.current;
       state.current = window();
@@ -169,13 +162,18 @@ function record(colonies, memory, regional, crewCpu) {
   }
   const w = state.current, stats = w[regional ? 'regional' : 'ordinary'];
   w.to = Game.time; w.ticks++;
-  w.bucketEnd = bucket; w.bucketMin = Math.min(w.bucketMin,bucket);
   const sampled = Game.time % SAMPLE_INTERVAL === 0;
   const roster = actors();
   /** @type {Record<string,string>} */ const births = {};
   /** @type {Record<string,number>} */ const banks = {};
+  /** @type {ObservedStructures} */ const structures = {};
   let comparable = false;
-  for (const {room} of colonies) {
+  for (const colony of colonies) {
+    const {room} = colony;
+    for (const s of colony.structures) {
+      if ((s.structureType === STRUCTURE_TOWER || s.structureType === STRUCTURE_LINK) && s.my)
+        structures[s.id] = s.structureType;
+    }
     const row = w.rooms[room.name] ||= {flows:flows(), localSources:{}, routes:{}, ticks:0, lastSeen:0, level:0,
       cpuSamples:0, storageIntervals:0, storageDelta:0, stockAboveTarget:null};
     row.ticks++; row.lastSeen = Game.time; row.level = room.controller?.level || 0;
@@ -183,7 +181,7 @@ function record(colonies, memory, regional, crewCpu) {
   }
   for (const c of colonies) {
     const name = c.room.name, row = w.rooms[name], rec = memory.colonies[name];
-    events(c, row, w, contiguous ? state.actors : roster);
+    events(c, row, w, contiguous ? state.actors : roster, state.structures ?? structures);
     const ops = operations(rec);
     for (const op of ops) {
       const r = route(row, op.sourceId, op.room);
@@ -194,10 +192,18 @@ function record(colonies, memory, regional, crewCpu) {
     }
     stats.spawnCapacity += c.spawns.length;
     for (const s of c.spawns) {
-      if (!s.spawning) continue;
+      const birth = s.spawning;
+      if (!birth) continue;
       stats.busy++;
-      births[s.name] = s.spawning.name;
-      spawnCost(s, row, ops, state.spawning[s.name], contiguous);
+      const newBody = state.spawning[s.name] !== birth.name && (contiguous || birth.remainingTime >= birth.needTime - 1);
+      const creep = Game.creeps[birth.name];
+      if (creep?.body?.length) {
+        spawnCost(creep, row, ops, newBody);
+        births[s.name] = birth.name;
+      } else if (!newBody) {
+        // Preserve a previously accounted or pre-install body during a visibility gap.
+        births[s.name] = birth.name;
+      }
     }
     const listing = rec.tradeFlows?.listingFees || 0;
     if (state.listingFees[name] !== undefined) row.flows.bidListingCredits += Math.max(0, listing-state.listingFees[name]);
@@ -215,6 +221,7 @@ function record(colonies, memory, regional, crewCpu) {
   }
   if (comparable) w.storageIntervals++;
   transactions(w);
+  state.structures = structures;
   state.actors = roster; state.spawning = births; state.storage = banks; state.lastRegional = regional;
   const cpu = Game.cpu.getUsed();
   stats.ticks++; stats.cpu += cpu; stats.peak = Math.max(stats.peak, cpu);

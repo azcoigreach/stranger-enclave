@@ -7,6 +7,7 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 ## [0.2.117]
 
 - Economy reports show measured production, spending and transfers, ordinary remote source costs, and CPU and spawn workload for regional planning (#108, #109).
+- Observation credits include all traded resources. Completed windows retain the closing CPU bucket reading, resolved events use the previous tick’s owned towers and links, and newly visible spawn bodies are charged once (#109).
 
 [PR #117](https://github.com/azcoigreach/stranger-enclave/pull/117)
 

@@ -21,7 +21,9 @@ interface ObservationWindow {
   bucketStart:number; bucketEnd:number; bucketMin:number; ordinary:ObservationGroup; regional:ObservationGroup;
 }
 type ObservationActor = 1 | {role:string; home:string; target?:string; source?:string};
+type ObservedStructures = Record<string, typeof STRUCTURE_TOWER | typeof STRUCTURE_LINK>;
 interface EconomyObservation {
+  structures?:ObservedStructures;
   current:ObservationWindow; previous?:ObservationWindow;
   actors:Record<string,ObservationActor>; spawning:Record<string,string>; storage:Record<string,number>;
   listingFees:Record<string,number>; lastRegional:boolean;

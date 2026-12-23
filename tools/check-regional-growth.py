@@ -48,6 +48,10 @@ else:
         sold = sum(n for resource,n,price in last['tx'] if resource == 'H')
         assert sold == 1800 and last['bank'].get('H',0) + last['terminal'].get('H',0) == 3000
         assert flows['creditsEarned'] == 360000 and last['credits'] == initial + 360000
+        if last.get('observation'):
+            observed = last['observation']
+            assert observed['saleCredits'] == flows['creditsEarned'] and observed['sold'] == 0
+            assert observed['marketFees'] == flows['marketFees']
     elif args.variant == 'bid':
         assert flows['energyIn'] == 5000 and flows['marketFees'] == 0
         assert flows['creditsSpent'] == 575000 and flows['listingFees'] == 28750
