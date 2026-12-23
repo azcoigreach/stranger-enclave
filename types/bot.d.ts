@@ -77,7 +77,7 @@ interface RemoteOperation {
   activity?:{vision:number;harvest:number;loadedTravel:number;unloading:number};
   lastActivity?:RemoteOperation['activity'];
   backlogSince?:number; extraCarry?:number; retiring?: boolean; netIncome?: number; deliverySample?: {tick:number; from?:number; delivered:number; rate:number};
-  routeValid?: boolean; checked: number; delivered: number; spawnEnergy: number; actors?: string[]; measuredTick?: number;
+  routeValid?: boolean; incomeBlocked?:boolean; checked: number; delivered: number; spawnEnergy: number; actors?: string[]; measuredTick?: number;
 }
 interface AlertRecord { count: number; last: number; message: string }
 interface ChildSupport {delivered:number;localBank:number;localHarvest:number;measured:number;lastProgress:number;sponsorEnergy?:number;reason?:string; miners?:string[];haulers?:string[];carriers?:string[];upkeep?:number;progress?:number;siteResult?:number;starter?:string;replacement?:string;replacementCost?:number;replacementBank?:number}

@@ -46,7 +46,8 @@ function currentRoute(colony,anchor,op,info,source,rec,memory,refresh=true){
   const distance=due ? routeDistance(anchor,op,source) : op.travel;
   if(distance===undefined)return;
   const checked=due ? Game.time : op.checked;
-  if(distance===null || distance>config.maxRemoteTravel)return {...op,checked,routeValid:false};
+  if(distance===null || distance>config.maxRemoteTravel)return {...op,checked,routeValid:false,incomeBlocked:undefined};
+  if(!due && op.routeValid===false && !op.incomeBlocked)return op;
   const reserve=colony.room.energyCapacityAvailable>=bodies.price(bodies.reserver);
   const banked=bodies.reservationTicks(colony.room,info)>=CREEP_LIFE_TIME+2*distance+MAX_CREEP_SIZE*CREEP_SPAWN_TIME;
   const grossIncome=ranking.income(source,reserve || banked);
@@ -56,8 +57,9 @@ function currentRoute(colony,anchor,op,info,source,rec,memory,refresh=true){
   const carry=Math.ceil((distance*2+10)*grossIncome/CARRY_CAPACITY)+(op.extraCarry || 0);
   const revised={...op,checked,travel:distance,carry,reserve,grossIncome};
   const shared=investment.reservationOwner(rec,revised,memory)!==op.sourceId;
-  revised.routeValid=(due || op.routeValid!==false) &&
-    economics.remoteNet({...revised,reservationShare:shared ? 0 : 1,deliverySample:undefined})>=config.minimumRemoteNet;
+  revised.routeValid=economics.remoteNet({...revised,reservationShare:shared ? 0 : 1,deliverySample:undefined})>=config.minimumRemoteNet;
+  revised.incomeBlocked=revised.routeValid ? undefined : true;
+  if(revised.routeValid && op.reason==='NO_ECONOMIC_ROUTE')revised.reason='ACTIVE';
   return revised;
 }
 /** Update state independently of spawn arbitration. One operation per source, bounded by the colony budget.
@@ -243,7 +245,7 @@ function request(colony,memory,record) {
   function prepare(saved){
     const info=memory.intel[saved.room],source=info?.sources?.find(s=>s.id===saved.sourceId);
     let op=saved;
-    if(!saved.delivered && source?.slots.length && info && saved.reason==='ACTIVE' && !saved.retiring){
+    if(!saved.delivered && source?.slots.length && info && (saved.reason==='ACTIVE' || saved.incomeBlocked && saved.reason==='NO_ECONOMIC_ROUTE') && !saved.retiring){
       const route=currentRoute(colony,anchor,saved,info,source,record,memory,intel.safe(info,colony.controller.owner?.username || ''));
       if(!route)return;
       op=route;
