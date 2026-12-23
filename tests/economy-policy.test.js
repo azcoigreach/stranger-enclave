@@ -390,3 +390,37 @@ test('terminal request and policy agree about inbound relief, threshold, sender 
   assert.equal(p.importAmount,sent);
   assert.equal(policy().recommendedAction,'WAIT_FOR_IMPORT');
 });
+
+test('a reserved donor pickup expires at reset and a loaded relief carrier prevents a duplicate request', () => {
+  const {h,m,room,donor,home,name,openPath,policy}=supplyFixture();
+  const pickup='pickup:'+donor.room.storage.id;
+  m.observation.current.version=h.load('version');
+  h.load('reporting.observation').record([],m,false,{},new Map([[pickup,50000]]));
+  assert.equal(policy().importSupplier,null);
+  const saved=JSON.stringify(h.Memory);
+  h.reset();openPath();
+  assert.equal(policy().importAmount,2000);
+  assert.equal(JSON.stringify(h.Memory),saved);
+  const live=h.Memory.enclave.colonies[home];
+  const helper=h.addWorker(donor.room,'delivery',50);
+  Object.assign(helper.memory,{role:'reliefCarrier',home:name,targetRoom:room.name});
+  live.relief={sponsor:name,worker:helper.name,readyAt:1190};
+  const before=JSON.stringify(h.Memory);
+  const result=policy();
+  assert.equal(result.importSupplier,name);
+  assert.equal(result.importAmount,0);
+  assert.equal(result.recommendedAction,'WAIT_FOR_IMPORT');
+  assert.equal(result.limitingConstraint,'RELIEF_ASSIGNED');
+  assert.equal(JSON.stringify(h.Memory),before);
+  assert.equal(helper.calls.length,0);
+});
+
+test('high theoretical source demand remains independent of the affordable and operational counts', () => {
+  const {record,policy}=fixture(6);
+  record.exportDemand=108;
+  const p=policy();
+  assert.equal(p.currentRemoteSources,0);
+  assert.equal(p.desiredRemoteSources,22);
+  assert.equal(p.affordableRemoteSources,1);
+  assert.equal(p.operationalTarget,2);
+});
