@@ -343,7 +343,8 @@ test('legacy unpaid startup and shared productive replacements reserve only miss
  w.h.Game.time=25;const model=w.h.load('economy.investment');
  model.reconcile(w.colony(),rec,w.mem);assert.equal(rec.investment.sourceId,one.sourceId);
  delete rec.investment;one.delivered=10000;
- const two={...one,sourceId:'second',delivered:5000};rec.expansion.remotes.push(two);
+ const second=w.mem.intel[one.room].sources.find(s=>s.id!==one.sourceId);
+ const two={...one,sourceId:second.id,delivered:5000};rec.expansion.remotes.push(two);
  const haul=w.role('partial','remoteHauler',one);haul.body=[{type:'carry',hits:100},{type:'move',hits:100}];
  const expiring=w.role('old','remoteMiner',two);expiring.ticksToLive=1;
  model.reconcile(w.colony(),rec,w.mem);
@@ -709,4 +710,38 @@ test('CPU exhaustion defers only fresh searches and an established replacement s
  w.update(119);assert.equal(other.checked,19);
  w.h.load('core.runtime').optionalWorkAllowed=()=>true;w.h.load('movement.remote').distance=()=>25;
  w.update(120);assert.equal(other.checked,120);
+});
+
+test('a surveyed pledge awaiting admission is repriced before a competing source can spend',()=>{
+ const w=fundedStartup(),other=addPeer(w,false),f=w.record.investment;
+ other.delivered=0;delete other.deliverySample;
+ w.record.expansion.remotes=[other];w.record.expansion.remote=other;
+ f.remaining=2050;
+ w.home.room.storage.store.energy=w.record.budget.reserveFloor+2050+3250;
+ assert.equal(w.request(),null);
+ assert.equal(f.cost,3250);assert.equal(f.remaining,3250);
+ w.home.room.storage.store.energy+=1200;
+ assert.equal(w.request()?.sourceId,other.sourceId);
+});
+
+test('a new replacement need cannot consume another source provision between samples',()=>{
+ const w=sharedStartups(),rec=w.record,model=w.h.load('economy.investment');
+ delete rec.investment;w.op.delivered=400;w.other.retiring=true;
+ w.role('cover','reserver',w.op).body=[{type:'claim',hits:100}];
+ const other=addPeer(w,false);other.deliverySample.rate=7;staffSource(w,other,8);
+ w.h.Game.time=25;model.reconcile(w.colony(),rec,w.mem);
+ assert.equal(rec.replacementReserve,1700);
+ delete w.h.Game.creeps['miner-'+w.op.sourceId];
+ const req=w.request();assert.equal(req.sourceId,w.op.sourceId);assert.equal(req.role,'remoteMiner');
+ model.spawned(rec,w.op,req,'new-miner',750);
+ assert.equal(rec.replacementReserve,1700);
+});
+
+test('expired startup cannot revive its progress deadline through request-time repricing',()=>{
+ const w=fundedStartup(),f=w.record.investment;
+ f.available=0;f.gap=3250;f.checked=w.op.checked=w.mem.intel[w.op.room].lastSeen=1520;
+ w.h.Game.time=1521;
+ assert.equal(w.request(),null);assert.equal(f.advanced,19);
+ w.h.load('economy.investment').reconcile(w.colony(),w.record,w.mem);
+ assert.equal(w.record.investment,undefined);
 });
