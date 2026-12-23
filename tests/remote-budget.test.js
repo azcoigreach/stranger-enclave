@@ -834,3 +834,38 @@ test('capacity changes reopen a physically reachable marginal route without reop
   assert.equal(w.request(),null);assert.equal(paths,1);
  }
 });
+
+test('a rejected reservation owner yields to an independently funded productive reserver',()=>{
+ const w=sharedStartups();w.other.delivered=500;w.op.grossIncome=1;
+ w.h.Game.time=21;
+ const f=w.record.investment;f.remaining=1300;
+ w.home.room.storage.store.energy=w.record.budget.reserveFloor+1300;
+ assert.equal(w.request(),null);
+ w.home.room.storage.store.energy+=1300;
+ const req=w.request();assert.equal(req?.role,'reserver');assert.equal(req.sourceId,w.other.sourceId);
+ w.h.load('economy.investment').spawned(w.record,w.other,req,'productive',1300);
+ assert.equal(f.remaining,1300);assert.equal(f.reservation,1300);
+ w.h.Game.time=22;assert.equal(w.request(),null);assert.equal(f.remaining,1300);
+ w.h.Game.time=25;w.h.load('economy.investment').reconcile(w.colony(),w.record,w.mem);
+ assert.equal(w.record.investment,undefined);
+});
+
+test('a deferred detour resumes after serialized Memory and invalidates when its storage anchor changes',()=>{
+ for(const replaceAnchor of [false,true]){
+  const w=fundedStartup();let direct=0,detours=0,allowed=true;
+  w.mem.lastPassage={goal:{room:w.op.room,home:w.home.room.name}};
+  w.h.Game.time=119;w.h.load('core.runtime').optionalWorkAllowed=()=>allowed;
+  w.h.context.PathFinder.search=(_from,_goal,opts)=>{
+   if(opts.maxRooms===2){direct++;allowed=false;return {incomplete:true,path:[],cost:0};}
+   detours++;return {incomplete:false,path:[{}],cost:27};
+  };
+  assert.equal(w.request(),null);
+  w.h.persistMemory();w.h.Game.time=120;allowed=true;
+  if(replaceAnchor)w.home.room.storage={...w.home.room.storage,id:'new-bank',pos:position(27,27,w.home.room.name)};
+  const update=()=>w.h.load('operations.remote').update(w.colony(),w.h.Memory.enclave,w.recordNow());
+  update();
+  if(replaceAnchor){assert.equal(direct,2);assert.equal(detours,0);w.h.persistMemory();w.h.Game.time++;allowed=true;update();}
+  assert.equal(w.recordNow().expansion.remotes[0].travel,27);
+  assert.equal(direct,replaceAnchor?2:1);assert.equal(detours,1);
+ }
+});
