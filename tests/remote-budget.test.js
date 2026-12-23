@@ -870,18 +870,67 @@ test('a deferred detour resumes after serialized Memory and invalidates when its
  }
 });
 
-test('a constrained pledge holds its prior balance or a larger live bill until reconciliation',()=>{
+function partiallyStaffedStartup(){
  const w=fundedStartup(),model=w.h.load('economy.investment'),bodies=w.h.load('economy.remotecrew');
  const other=addPeer(w,false);other.delivered=0;delete other.deliverySample;
  const f=w.record.investment;
  model.spawned(w.record,w.op,{role:'remoteMiner',body:bodies.miner},'installed',750);
  const miner=w.role('installed','remoteMiner',w.op),hauler=w.role('arrived','remoteHauler',w.op);
  hauler.body=bodies.hauler(12).map(type=>({type,hits:100}));
- w.op.grossIncome=1;w.h.Game.time=21;model.reconcile(w.colony(),w.record,w.mem);
+ w.h.Game.time=21;model.reconcile(w.colony(),w.record,w.mem);
  w.home.room.storage.store.energy=w.record.budget.reserveFloor+1300+3250;
+ assert.equal(f.remaining,2500);
+ const quote=model.quote(w.home.room,w.record,w.mem,w.op);
+ assert.equal(quote.cost,1300);assert.equal(quote.constraint,null);
+ return {...w,model,other,f,miner,hauler};
+}
+
+test('a constrained pledge holds its prior balance or a larger live bill until reconciliation',()=>{
+ const w=partiallyStaffedStartup(),{model,other,f,miner,hauler}=w;
+ w.op.grossIncome=1;
  assert.equal(w.request(),null);assert.equal(f.remaining,2500);
  delete w.h.Game.creeps[miner.name];delete w.h.Game.creeps[hauler.name];
  assert.equal(w.request(),null);assert.equal(f.remaining,3250);
  w.h.Game.time=25;model.reconcile(w.colony(),w.record,w.mem);
  assert.equal(w.record.investment,undefined);assert.equal(w.request()?.sourceId,other.sourceId);
+});
+
+for(const refresh of [false,true])test((refresh?'a newly failed path refresh':'a previously invalid physical route')+' retains its pledge until cancellation',()=>{
+ const w=partiallyStaffedStartup();
+ let searches=0;
+ if(refresh){
+  assert.ok(w.model.eligibleRoute(w.op,w.mem));
+  w.h.Game.time=119;w.other.checked=119;
+  w.h.load('movement.remote').distance=()=>{searches++;return null;};
+ }else w.op.routeValid=false;
+ const request=w.request();
+ assert.equal(searches,refresh?1:0);
+ assert.deepEqual({held:w.f.remaining,requestedSource:request?.sourceId ?? null},
+  {held:2500,requestedSource:null});
+ w.update(w.h.Game.time);
+ assert.equal(w.op.routeValid,false);assert.equal(w.record.investment,undefined);
+ assert.equal(w.request()?.sourceId,w.other.sourceId);
+});
+
+test('a physically invalid route still protects a larger outstanding crew bill',()=>{
+ const w=partiallyStaffedStartup();
+ w.op.routeValid=false;
+ delete w.h.Game.creeps[w.miner.name];delete w.h.Game.creeps[w.hauler.name];
+ // The old pledge plus the competing startup would fit exactly.
+ w.home.room.storage.store.energy=w.record.budget.reserveFloor+2500+3250;
+ assert.equal(w.request(),null);assert.equal(w.f.remaining,3250);
+ assert.equal(w.f.advanced,19);
+});
+
+test('a valid route releases surplus funding without extending a stalled investment deadline',()=>{
+ const w=partiallyStaffedStartup();
+ // The routes were checked recently, but the last funding progress was at tick 19.
+ w.h.Game.time=1519;
+ w.f.checked=w.op.checked=w.other.checked=1518;
+ for(const op of [w.op,w.other])w.mem.intel[op.room].lastSeen=1518;
+ assert.equal(w.request()?.sourceId,w.other.sourceId);
+ assert.equal(w.f.remaining,1300);assert.equal(w.f.advanced,19);assert.equal(w.f.checked,1518);
+ w.h.Game.time++;
+ w.model.reconcile(w.colony(),w.record,w.mem);
+ assert.equal(w.record.investment,undefined);assert.equal(w.op.retiring,true);
 });
