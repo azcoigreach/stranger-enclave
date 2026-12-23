@@ -64,7 +64,7 @@ function observe(ledger,home,prior){
   const previous=ledger?.previous,current=ledger?.current;
   const rotating=previous && current && previous.to+1===current.from && (current.rooms[home]?.ticks ?? 0)<ENERGY_REGEN_TIME &&
     prior?.rates && prior.tick>=previous.from && prior.tick<=current.to+1;
-  const reliable=rows.length===2 ? imports : rotating ? Math.min(imports,prior.rates.imports) : 0;
+  const reliable=rows.length===2 ? imports : rotating ? Math.min(imports,prior.rates?.imports ?? 0) : 0;
   return {balance:net/ticks,exports:out/ticks,imports:reliable,trend:intervals ? delta/intervals : null};
 }
 /** @param {ReturnType<typeof observe>} rates @param {number} stored @param {number} target
