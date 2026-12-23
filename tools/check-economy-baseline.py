@@ -95,6 +95,11 @@ if args.shadow_policy:
                 assert r['desiredRemoteSources'] == 0
             if r['recommendedAction'] == 'REQUEST_IMPORT':
                 assert r['importSupplier'] and r['importSupplier'] != r['name']
+            if 'importAmount' in r:  # Added during #118 review. Older retained reports lack this field.
+                assert (r['importAmount'] > 0) == (r['recommendedAction'] == 'REQUEST_IMPORT')
+                if r['recommendedAction'] == 'WAIT_FOR_IMPORT':
+                    assert r['importSupplier'] and r['importAmount'] == 0
+                    assert r['limitingConstraint'] in ('DELIVERY_THRESHOLD','RELIEF_ASSIGNED','TERMINAL_PENDING')
         if s['t'] % 1500 == 0:
             windows = [s['observation']]
             if s['t'] > 1500:

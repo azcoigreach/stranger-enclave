@@ -7,6 +7,7 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 ## [0.2.118]
 
 - Room and regional reports show advisory growth income targets by RCL, measured and projected production, and feasible mining or import options (#108, #110).
+- Shadow reports flag failed established mines for recovery and distinguish a funded import route from an eligible delivery, including endpoint capacity, reservations and stock thresholds (#110).
 
 [PR #118](https://github.com/azcoigreach/stranger-enclave/pull/118)
 
