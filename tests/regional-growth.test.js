@@ -102,3 +102,41 @@ test('after bridge funds run down, two settled coverage windows release the form
   restored.tradeFlows.energyIn+=500;tick(1400);restored.tradeFlows.energyIn+=500;tick(1700);
   assert.equal(restored.incomeBridge,undefined);
 });
+
+test('growth charges industry crews and travelling relief carriers once to their home',()=>{
+  const h=harness(),home=h.addRoom('W5N1',{level:6}).room,away=h.addRoom('W6N1').room;
+  const memory=h.load('core.memory').initialize();
+  for(const [role,where,owner] of [
+    ['bootstrap',home,home],['industryHauler',home,home],['mineralMiner',home,home],['reliefCarrier',away,home],
+    ['remoteMiner',away,home],['pioneer',away,home],['industryHauler',home,away]
+  ]){
+    const c=h.addWorker(where,role+owner.name);Object.assign(c.memory,{role,home:owner.name});
+  }
+  const record=memory.colonies[home.name]={economy:{lastWindow:{ticks:300,harvested:0,upgradeEnergy:300}}};
+  const snapshot=h.load('colony.snapshot').create(home);
+  h.load('economy.growth').update(snapshot,record,memory);
+  assert.equal(record.growth.spending,1+4*200/1500);
+});
+
+test('a returning remote hauler refills an idle spawn before bulk unloading',()=>{
+  const h=harness(),{room,spawn,objects}=h.addRoom('W5N1',{level:3});
+  const worker=h.addWorker(room,'upgrader'),creep=h.addWorker(room,'collector',50);
+  creep.memory.role='remoteHauler';
+  const bin={id:'bin',structureType:'container',pos:worker.pos,store:store(0,2000)};
+  const extension={id:'ext',structureType:'extension',my:true,pos:spawn.pos,store:store(40,50)};
+  objects[h.constants.FIND_STRUCTURES].push(extension,bin);
+  for(let i=0;i<4;i++)objects[h.constants.FIND_STRUCTURES].unshift({...extension,id:'full'+i,store:store(50,50)});
+  room.energyAvailable=540;room.energyCapacityAvailable=550;
+  const deliver=(reserved=new Map())=>{
+    h.load('economy.hauler').deliver(creep,h.load('colony.snapshot').create(room),{},reserved);
+    return creep.calls.at(-1).target;
+  };
+  assert.equal(deliver(),extension);
+  objects[h.constants.FIND_STRUCTURES].pop();assert.equal(deliver(),extension); // Bulk receiver sorting also preserves the refill.
+  objects[h.constants.FIND_STRUCTURES].push(bin);
+  assert.equal(deliver(new Map([[extension.id,10]])),bin);
+  spawn.spawning={name:'replacement'};
+  assert.equal(deliver(),bin);
+  spawn.spawning=null;room.energyAvailable=room.energyCapacityAvailable;
+  extension.store.energy=50;assert.equal(deliver(),bin);
+});

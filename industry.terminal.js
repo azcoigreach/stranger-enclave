@@ -112,7 +112,7 @@ function run(colonies,memory,reservations) {
       const limit = Math.min(1000,missing,surplus,receiver.store.getFreeCapacity()-incoming);
       const exportable=Math.max(0,bank.store.energy+(terminal.store.energy || 0)-growth.importTarget(record)-
         (reservations?.get('pickup:'+bank.id) || 0));
-      const energyBudget = resource===RESOURCE_ENERGY ? Math.min(surplus,exportable) : Math.min((terminal.store.energy || 0)+spendable,
+      const energyBudget = resource===RESOURCE_ENERGY ? Math.min(surplus,exportable) : Math.min(exportable,(terminal.store.energy || 0)+spendable,
         Math.max(0,(terminal.store.energy || 0)+bank.store.energy-(state.demand.energy || 0)));
       const amount = affordableAmount(limit,resource===RESOURCE_ENERGY,energyBudget,room.name,dest.name);
       if (amount <= 0) {

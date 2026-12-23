@@ -16,33 +16,63 @@ function average(resource){
   return volume ? days.reduce((sum,d)=>sum+d.volume*d.avgPrice,0)/volume : 0;
 }
 
-/** A connected donor can cover payload plus fee. Reserve its own development stock and current pickups.
- * @param {ColonySnapshot} dest @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {Map<string,number>} reservations */
-function deficit(dest,colonies,memory,reservations){
-  const room=dest.room, record=memory.colonies[room.name], plan=record.growth;
-  if(!plan || !room.storage || !room.terminal || dest.hostiles.length)return 0;
-  const incoming=record.relief && Game.creeps[record.relief.worker];
-  const carried=incoming?.memory.role==='reliefCarrier' && !incoming.memory.reliefReturning ? incoming.store.energy : 0;
-  let need=growth.importTarget(record)-room.storage.store.energy-room.terminal.store.energy-
-    (record.industry?.transit.energy || 0)-carried-Math.max(0,plan.balance)*ENERGY_REGEN_TIME;
-  for(const donor of colonies){
-    if(need<=0)break;
-    if(donor===dest || donor.hostiles.length || !donor.room.storage?.isActive())continue;
-    const origin=memory.colonies[donor.room.name], shipment=origin.industry?.shipment;
-    if(shipment?.destination===room.name && shipment.resource===RESOURCE_ENERGY)return 0;
-    const adjacent=Object.values(Game.map.describeExits(donor.room.name)||{}).includes(room.name);
-    const bank=donor.room.storage, terminal=donor.room.terminal;
-    const spare=bank.store.energy+(terminal?.store.energy || 0)-growth.importTarget(origin)-(reservations.get('pickup:'+bank.id)||0);
-    if(!origin.budget || spare<=0)continue;
-    if(terminal?.isActive() && terminalOps.connected(donor.room.name,room.name)){
-      const fee=Game.market.calcTransactionCost(1000,donor.room.name,room.name);
-      need-=Math.floor(spare*1000/(1000+fee));
-    }else if(adjacent && !terminal?.isActive() && require('defense.movement').safe(donor.room.name,memory,donor.controller.owner?.username || '')){
-      // A ground load already in transit was deducted above. Future deliveries have no receipt yet.
-      if(origin.growth && (record.relief?.sponsor===donor.room.name && !carried))need-=Math.min(300,spare);
+/** Reserve cargo space at the receiving terminal and energy at the sending room before
+ * allocating the remaining internal supply. Amounts stay tick-local until a receipt settles.
+ * @param {ColonySnapshot[]} hubs @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {Map<string,number>} reservations */
+function residualNeeds(hubs,colonies,memory,reservations){
+  /** @type {Map<string,{cargo:number,energy:number}>} */
+  const inbound=new Map();
+  const rooms=colonies.map(colony=>{
+    const room=colony.room, record=memory.colonies[room.name], shipment=record.industry?.shipment;
+    let liquid=(room.storage?.store.energy || 0)+(room.terminal?.isActive() ? room.terminal.store.energy || 0 : 0);
+    if(shipment){
+      const incoming=inbound.get(shipment.destination) || {cargo:0,energy:0};
+      const energy=shipment.resource===RESOURCE_ENERGY ? shipment.amount : 0;
+      incoming.cargo+=shipment.amount;
+      incoming.energy+=energy;
+      inbound.set(shipment.destination,incoming);
+      liquid-=energy+(shipment.fee ?? Game.market.calcTransactionCost(shipment.amount,room.name,shipment.destination));
     }
+    const headroom=liquid-growth.importTarget(record);
+    const spare=record.budget && !colony.hostiles.length && room.storage?.isActive()
+      ? Math.max(0,headroom-(reservations.get('pickup:'+room.storage.id)||0)) : 0;
+    return {colony,room,record,headroom,spare};
+  }).sort((a,b)=>a.room.name.localeCompare(b.room.name));
+  const hubsByName=new Set(hubs.map(c=>c.room.name));
+  /** @type {Map<string,number>} */ const needs=new Map();
+  /** @type {Map<string,number>} */ const space=new Map();
+  for(const dest of rooms){
+    const {room,record}=dest;
+    if(!hubsByName.has(room.name) || !room.terminal || !record.growth)continue;
+    const incoming=inbound.get(room.name);
+    const free=Math.max(0,room.terminal.store.getFreeCapacity()-(incoming?.cargo || 0));
+    space.set(room.name,free);
+    const carrier=record.relief && Game.creeps[record.relief.worker];
+    const carried=carrier?.memory.role==='reliefCarrier' && !carrier.memory.reliefReturning ? carrier.store.energy : 0;
+    const shortage=-dest.headroom-(incoming?.energy || 0)-(record.industry?.transit.energy || 0)-
+      carried-Math.max(0,record.growth.balance)*ENERGY_REGEN_TIME;
+    let need=Math.max(0,Math.min(Math.floor(shortage),free));
+    for(const donor of rooms){
+      if(!need)break;
+      if(donor===dest || !donor.spare)continue;
+      const origin=donor.room;
+      if(origin.terminal?.isActive()){
+        if(!terminalOps.connected(origin.name,room.name))continue;
+        const payload=terminalOps.affordableAmount(need,true,donor.spare,origin.name,room.name);
+        if(!payload)continue;
+        donor.spare-=payload+Game.market.calcTransactionCost(payload,origin.name,room.name);
+        need-=payload;
+      }else if(!carried && record.relief?.sponsor===origin.name && donor.record.growth &&
+          Object.values(Game.map.describeExits(origin.name)||{}).includes(room.name) &&
+          require('defense.movement').safe(origin.name,memory,donor.colony.controller.owner?.username || '')){
+        const load=Math.min(need,300,donor.spare);
+        donor.spare-=load;
+        need-=load;
+      }
+    }
+    needs.set(room.name,need);
   }
-  return Math.floor(Math.max(0,Math.min(need,room.terminal.store.getFreeCapacity())));
+  return {needs,space};
 }
 
 /** @param {Room} room @param {ResourceConstant} resource @param {ORDER_BUY|ORDER_SELL} type */
@@ -52,8 +82,8 @@ function orders(room,resource,type){
 }
 
 /** Track only the finite order created by this bot. Leave orders with ambiguous ownership untouched.
- * @param {NonNullable<BotMemory['market']>} state @param {Map<string,number> | undefined} needs @param {BotMemory} memory */
-function reconcileBid(state,needs,memory){
+ * @param {NonNullable<BotMemory['market']>} state @param {BotMemory} memory @param {ReturnType<typeof residualNeeds>} [allocation] */
+function reconcileBid(state,memory,allocation){
   const bid=state.bid;
   if(!bid)return;
   const matches=Object.values(Game.market.orders).filter(o=>o.roomName===bid.room && o.type===ORDER_BUY &&
@@ -69,9 +99,10 @@ function reconcileBid(state,needs,memory){
   }
   bid.id=order.id;
   if(!order.remainingAmount){delete state.bid;state.reason='BID_FILLED';return;}
-  if(!needs)return;
-  const need=needs.get(bid.room)||0;
-  if(!need || need+config.marketMinimumBatch<order.remainingAmount || Game.time-bid.tick>=CREEP_LIFE_TIME){
+  if(!allocation)return;
+  const need=allocation.needs.get(bid.room)||0;
+  const free=allocation.space.get(bid.room)||0;
+  if(!need || free<order.remainingAmount || need+config.marketMinimumBatch<order.remainingAmount || Game.time-bid.tick>=CREEP_LIFE_TIME){
     if(Game.market.cancelOrder(order.id)===OK){delete state.bid;state.reason='BID_WITHDRAWN';}
   }
 }
@@ -162,11 +193,12 @@ function sell(colony,colonies,memory,energyValue,reservations){
 /** Account for resolved trades in currently owned rooms. The dealer pays the energy fee.
  * @param {BotMemory} memory @param {NonNullable<BotMemory['market']>} state */
 function receipts(memory,state){
-  const since=state.lastReceiptTick ?? Game.time-1;
+  const since=state.lastReceiptTick ?? Game.time-2;
   for(const incoming of [true,false]){
     const transactions=incoming ? Game.market.incomingTransactions : Game.market.outgoingTransactions;
     for(const tx of transactions || []){
-      if(!tx.order || tx.time<=since || tx.time>=Game.time)continue;
+      if(tx.time<=since)break; // The engine returns newest transactions first.
+      if(!tx.order || tx.time>=Game.time)continue;
       const name=incoming ? tx.to : tx.from;
       if(!Game.rooms[name]?.controller?.my || !memory.colonies[name])continue;
       const pending=state.pending;
@@ -192,26 +224,26 @@ function receipts(memory,state){
 /** @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {Map<string,number>} reservations */
 function run(colonies,memory,reservations){
   if(!Game.market?.getHistory)return;
-  if(Game.time%100!==0){
-    if(memory.market?.pending)receipts(memory,memory.market);
-    if(memory.market?.bid && !memory.market.bid.id)reconcileBid(memory.market,undefined,memory);
-    return;
-  }
   const state=memory.market ||= {reason:'OBSERVING'};
   receipts(memory,state);
+  if(Game.time%100!==0){
+    if(state.bid && !state.bid.id)reconcileBid(state,memory);
+    return;
+  }
   if(!require('core.runtime').optionalWorkAllowed())return;
   const hubs=colonies.filter(c=>c.room.terminal?.isActive() && c.room.storage?.isActive() && !c.hostiles.length &&
     memory.colonies[c.room.name].growth);
   if(!hubs.length && !state.bid)return;
-  const needs=new Map(hubs.map(c=>[c.room.name,deficit(c,colonies,memory,reservations)]));
+  const allocation=residualNeeds(hubs,colonies,memory,reservations);
+  const {needs}=allocation;
   const ceiling=Math.min(config.marketDeliveredCeiling,average(RESOURCE_ENERGY));
   const open=Object.values(Game.market.orders);
   const committed=open.filter(o=>o.type===ORDER_BUY).reduce((sum,o)=>sum+o.remainingAmount*o.price,0);
   if(state.bid && (state.bid.price*1.05>ceiling+0.000001 || Game.market.credits-committed<config.marketCreditFloor))
     needs.set(state.bid.room,0);
-  reconcileBid(state,needs,memory);
+  reconcileBid(state,memory,allocation);
   if(!ceiling){state.reason='WAIT_MARKET_HISTORY';return;}
-  const buyer=hubs.slice().sort((a,b)=>(needs.get(b.room.name)||0)-(needs.get(a.room.name)||0))[0];
+  const buyer=hubs.slice().sort((a,b)=>(needs.get(b.room.name)||0)-(needs.get(a.room.name)||0) || a.room.name.localeCompare(b.room.name))[0];
   const need=buyer && needs.get(buyer.room.name) || 0;
   if(buyer && need>=config.marketMinimumBatch){
     const covered=state.bid || open.some(o=>o.roomName===buyer.room.name && o.type===ORDER_BUY && o.resourceType===RESOURCE_ENERGY && o.remainingAmount>0);

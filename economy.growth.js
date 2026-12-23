@@ -43,6 +43,16 @@ function frontier(room,memory) {
     territory.contains(name,memory.block) && !Game.rooms[name]?.controller?.my);
 }
 
+/** Industry crews and relief carriers draw their replacement energy from their home even
+ * when travelling. Remote and claim crews have separate funding.
+ * @param {ColonySnapshot} colony */
+function replacementRate(colony){
+  const support=Object.values(Game.creeps).filter(c=>c.memory.home===colony.room.name &&
+    (c.memory.role==='industryHauler' || c.memory.role==='mineralMiner' || c.memory.role==='reliefCarrier'));
+  const crew=colony.workers.concat(support);
+  return crew.reduce((sum,c)=>sum+c.body.reduce((cost,b)=>cost+BODYPART_COST[b.type],0),0)/CREEP_LIFE_TIME;
+}
+
 /** Forecast one source cycle of local development. Transfers change physical stocks, never production.
  * @param {ColonySnapshot} colony @param {ColonyRecord} record @param {BotMemory} memory */
 function update(colony,record,memory) {
@@ -66,7 +76,7 @@ function update(colony,record,memory) {
   const remoteNet=ranking.operations(record).filter(op=>!op.retiring).reduce((sum,op)=>
     sum+(op.reason==='ACTIVE' ? measuredNet(op) : 0),0);
   const local=window.harvested/window.ticks;
-  const replacements=colony.workers.reduce((sum,c)=>sum+c.body.reduce((cost,b)=>cost+BODYPART_COST[b.type],0),0)/CREEP_LIFE_TIME;
+  const replacements=replacementRate(colony);
   const upgrading=Math.max(1,window.upgradeEnergy/window.ticks);
   const building=Math.max(colony.sites.length ? BUILD_POWER : 0,(window.workSpent || 0)/window.ticks);
   const totalFees=(record.tradeFlows?.transferFees || 0)+(record.tradeFlows?.marketFees || 0);
@@ -171,4 +181,4 @@ function displaced(record,room) {
       op.lastProductive && Game.time-op.lastProductive.tick<=CREEP_LIFE_TIME ? op.lastProductive.rate-economics.remoteCosts(op) : 0),0);
 }
 
-module.exports={uncommittedIncome,importTarget,flows,update,assign,frontier,measuredNet,target,displaced,bridgeReserve};
+module.exports={replacementRate,uncommittedIncome,importTarget,flows,update,assign,frontier,measuredNet,target,displaced,bridgeReserve};

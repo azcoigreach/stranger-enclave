@@ -235,6 +235,14 @@ function run(creep, colony, block, reservations) {
   return deliver(creep, colony, block, reservations, suppliesStorage(colony, creep));
 }
 
+/** An idle spawn can use a refill immediately. Other carriers may already cover the missing energy.
+ * @param {ColonySnapshot} colony @param {Map<string,number>} reservations */
+function needsSpawnRefill(colony,reservations){
+  if(colony.room.energyAvailable>=colony.room.energyCapacityAvailable || !colony.spawns.some(s=>!s.spawning))return false;
+  return colony.structures.some(s=>(s.structureType===STRUCTURE_SPAWN || s.structureType===STRUCTURE_EXTENSION) &&
+    s.my && s.isActive?.()!==false && s.store.getFreeCapacity(RESOURCE_ENERGY)>(reservations.get(s.id)||0));
+}
+
 /** @param {Creep} creep @param {ColonySnapshot} colony @param {BlockBounds} block @param {Map<string,number>} reservations
  * @param {boolean} [bankFirst] */
 function deliver(creep, colony, block, reservations, bankFirst = false) {
@@ -248,7 +256,8 @@ function deliver(creep, colony, block, reservations, bankFirst = false) {
     else targets.push(storage);
   }
   if(creep.memory.role==='remoteHauler' && !storage && !colony.hostiles.length &&
-      colony.controller.ticksToDowngrade>=config.downgradeUrgency && colony.room.energyAvailable>=200 &&
+      colony.controller.ticksToDowngrade>=config.downgradeUrgency &&
+      !needsSpawnRefill(colony,reservations) &&
       !colony.structures.some(s=>s.structureType===STRUCTURE_TOWER && s.my && s.store.energy<500)){
     const consumers=plan.workers;
     const buffer=colony.structures.find(s=>s.structureType===STRUCTURE_CONTAINER &&

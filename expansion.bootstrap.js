@@ -145,7 +145,7 @@ function run(c,memory){
 function supportNeeds(colony,record){
   const handoff=record.independence,window=record.economy?.lastWindow;
   if(!handoff || !window?.ticks)return;
-  const replacement=colony.workers.reduce((sum,c)=>sum+c.body.reduce((cost,part)=>cost+BODYPART_COST[part.type],0),0)/CREEP_LIFE_TIME;
+  const replacement=require('economy.growth').replacementRate(colony);
   handoff.importNeedPerTick=Math.max(0,replacement+(window.upgradeEnergy-window.harvested)/window.ticks);
 }
 module.exports={update,request,run,supportNeeds};
