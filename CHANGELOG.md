@@ -14,6 +14,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 - Allocate energy staged at a terminal to its intended receiver. A sender can dispatch its paid cargo after losing a courier when it cannot fund a replacement (#111).
 
+- Reconcile a legacy courier’s last-tick terminal delivery before removing its saved assignment (#111).
+
 [PR #122](https://github.com/azcoigreach/stranger-enclave/pull/122)
 
 ## [0.2.120]

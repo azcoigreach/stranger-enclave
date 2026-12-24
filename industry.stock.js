@@ -9,6 +9,23 @@ function count(stock, store) {
 }
 /** @param {IndustryRoom} state @param {ResourceConstant} resource */
 function total(state, resource) { return (state.stock[resource] || 0) + (state.transit[resource] || 0); }
+/** @param {IndustryJob} job @param {Room} room @param {Set<string>} carriers */
+function delivered(job,room,carriers){
+  return room.getEventLog().reduce((sum,e)=>sum+(e.event===EVENT_TRANSFER && carriers.has(e.objectId) &&
+    e.data.targetId===job.to && e.data.resourceType===job.resource ? e.data.amount : 0),0);
+}
+/** Reconcile a legacy courier's final receipt before its saved assignment is pruned.
+ * @param {string} name @param {IndustryJob} trip @param {Room|undefined} room @param {IndustryRoom|undefined} state */
+function settleExpired(name,trip,room,state){
+  const job=state?.haul;
+  if(!room || !job || job.targetEnergy!==undefined || job.resource!==RESOURCE_ENERGY ||
+    job.from!==room.storage?.id || job.to!==room.terminal?.id ||
+    trip.from!==job.from || trip.to!==job.to || trip.resource!==job.resource)return;
+  const tomb=room.find(FIND_TOMBSTONES).find(t=>t.deathTime===Game.time-1 && t.creep?.my && t.creep.name===name);
+  if(!tomb)return;
+  job.amount=Math.max(0,job.amount-delivered(job,room,new Set([String(tomb.creep.id)])));
+  if(!job.amount)delete state.haul;
+}
 // Legacy jobs record the pickup amount but have no destination target. The last
 // tick's matched transfer can already have settled before the upgrade or reset.
 /** @param {IndustryJob} job @param {Room} room */
@@ -20,9 +37,7 @@ function outstanding(job,room){
     c.memory.industryJob.to===job.to && c.memory.industryJob.resource===job.resource);
   if(!carriers.length)return job.amount;
   const ids=new Set(carriers.map(c=>String(c.id)));
-  const delivered=room.getEventLog().reduce((sum,e)=>sum+(e.event===EVENT_TRANSFER && ids.has(e.objectId) &&
-    e.data.targetId===job.to && e.data.resourceType===job.resource ? e.data.amount : 0),0);
-  return Math.max(0,job.amount-delivered);
+  return Math.max(0,job.amount-delivered(job,room,ids));
 }
 // A refreshed market goal can reduce or cancel its uncollected leg.
 /** @param {IndustryJob} job @param {Room} room @param {IndustryRoom|undefined} state */
@@ -66,4 +81,4 @@ function staffed(crew,role){
   return crew.some(c=>c.memory.role===role && (c.spawning ||
     (canHaul(c) && (role!=='mineralMiner' || c.getActiveBodyparts(WORK)>0))));
 }
-module.exports = {staffed,add,count,total,remaining,carried,spendable,initialize,crew,canHaul};
+module.exports = {settleExpired,staffed,add,count,total,remaining,carried,spendable,initialize,crew,canHaul};
