@@ -29,6 +29,11 @@ function build(colony, record, allowed) {
     }
     const backlog = colony.sites.reduce((sum,s) => sum + s.progressTotal - s.progress, 0);
     if(record.industryProject && record.industryProject.type!==type)delete record.industryProject;
+    if (!mature.safePosition(slot, record.perimeter)) {
+      delete record.industryProject;
+      record.planning = 'INDUSTRY_INVALID_RESERVATION_' + type;
+      return true;
+    }
     const required=backlog+CONSTRUCTION_COST[type];
     const available=require('industry.stock').spendable(record,colony.room,undefined,'industry');
     if(record.budget)record.industryProject={type,cost:required,requiredStorage:record.budget.reserveFloor+required};
@@ -37,7 +42,6 @@ function build(colony, record, allowed) {
       return true;
     }
     if (!allowed()) { record.planning = 'DEFERRED_CPU'; return true; }
-    if (!mature.safePosition(slot, record.perimeter)) { record.planning = 'INDUSTRY_INVALID_RESERVATION_' + type; return true; }
     const result = colony.room.createConstructionSite(slot.x, slot.y, type);
     if (result === OK) {layout.rememberSite(record, slot);delete record.industryProject;}
     record.planning = result === OK ? 'PLACED_RESERVED_' + type : 'INDUSTRY_SITE_FAILED_' + type + '_' + result;

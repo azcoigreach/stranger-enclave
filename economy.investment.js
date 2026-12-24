@@ -128,12 +128,12 @@ function reconcileRefill(rec,room){
   if(hold.amount<=0){delete rec.spawnRefill;return;}
   hold.pool=room.energyAvailable;hold.tick=Game.time;
 }
-/** @param {ColonyRecord} rec @param {Room} room @param {number} cost @param {boolean} remote */
-function spendPool(rec,room,cost,remote){
-  if(!room.storage?.my || !rec.budget || !remote && !rec.spawnRefill)return;
+/** @param {ColonyRecord} rec @param {Room} room @param {number} cost @param {boolean} funded */
+function spendPool(rec,room,cost,funded){
+  if(!room.storage?.my || !rec.budget || !funded && !rec.spawnRefill)return;
   const hold=rec.spawnRefill ||= {bank:room.storage.id,amount:0,pool:room.energyAvailable,tick:Game.time};
   hold.pool=Math.max(0,room.energyAvailable-cost);hold.tick=Game.time;
-  if(remote)hold.amount+=cost;
+  if(funded)hold.amount+=cost;
 }
 /** Reconcile legacy operations, expiring crews, ownership and one optional startup.
  * @param {ColonySnapshot} colony @param {ColonyRecord} rec @param {BotMemory} memory */

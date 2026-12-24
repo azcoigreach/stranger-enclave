@@ -77,8 +77,18 @@ function run(colony, memory, record) {
   const result = spawn.spawnCreep(body, name, {
     memory: { role, ...(['pioneer','supply'].includes(role)?{missionId:mission?.id}:{}), home: colony.room.name, working: false, ...(request?.defenseRoom ? {defenseRoom:request.defenseRoom} : {}), ...(request && request.targetRoom ? {targetRoom:request.targetRoom,...(role==='scout' ? {scoutSince:Game.time} : {})} : {}), ...(request && request.sourceId ? { sourceId: request.sourceId } : {}) },
   });
-  if(result===OK)require('economy.investment').spendPool(record,colony.room,cost,
-    !!request?.sourceId && ['remoteMiner','remoteHauler','reserver'].includes(role));
+  if(result===OK){
+    const job=record.industry?.haul,draw=request?.industryDraw || 0;
+    if(job && draw){
+      job.amount=Math.max(0,job.amount-draw);
+      if(job.targetEnergy!==undefined)job.targetEnergy-=draw;
+      const stage=record.industry?.staging;
+      if(stage)stage.energy=Math.max(0,stage.energy-draw);
+      if(!job.amount && record.industry)delete record.industry.haul;
+    }
+    require('economy.investment').spendPool(record,colony.room,cost,
+      draw>0 || !!request?.sourceId && ['remoteMiner','remoteHauler','reserver'].includes(role));
+  }
   if(result===OK && (role==='reliefWorker' || role==='reliefCarrier') && request?.targetRoom){
     memory.colonies[request.targetRoom].relief={worker:name,sponsor:colony.room.name,readyAt:Game.time+body.length*CREEP_SPAWN_TIME};
   }

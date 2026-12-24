@@ -157,7 +157,9 @@ function withdrawForDemand(creep, colony, block, reservations) {
   const plan = construction.assignment(colony);
   const targets=recipients(colony,creep,reservations,plan);
   const rec=Memory.enclave?.colonies[colony.room.name];
-  const protect=rec && (rec.investment || rec.replacementReserve || rec.spawnRefill) && !colony.hostiles.length && !plan.urgent && !plan.focused;
+  const funding=require('economy.funding');
+  const protect=rec && (rec.investment || rec.replacementReserve || rec.spawnRefill || rec.forwardReserve ||
+    rec.claimReserve || rec.campaignReserve || funding.bridge(rec) || funding.project(rec) || funding.queuedEnergy(rec,colony.room)) && !colony.hostiles.length && !plan.urgent && !plan.focused;
   const priority=targets.reduce((sum,t)=>sum+('structureType' in t &&
     (t.structureType===STRUCTURE_SPAWN || t.structureType===STRUCTURE_EXTENSION || t.structureType===STRUCTURE_TOWER) ?
     Math.max(0,deliveryNeed(t,colony,plan.builders)-(reservations.get(t.id)||0)) : 0),0);
@@ -167,15 +169,17 @@ function withdrawForDemand(creep, colony, block, reservations) {
   if (neededEnergy <= reserved) return false;
   const stock=storage.store.getUsedCapacity(RESOURCE_ENERGY)-reserved;
   const bypass=protect ? Math.max(0,priority-(reservations.get('priority:'+storage.id)||0)) : 0;
-  const free=protect ? Math.max(0,stock-require('economy.funding').protectedCash(rec,undefined,undefined,colony.room)) : stock;
+  const free=protect ? Math.max(0,stock-funding.protectedCash(rec,undefined,undefined,colony.room)) : stock;
   const amount = Math.min(creep.store.getFreeCapacity(RESOURCE_ENERGY), stock, free+bypass,
     creep.memory.role === 'distributor' ? Infinity : neededEnergy - reserved);
   if (amount <= 0) return false;
-  if(protect)reservations.set('priority:'+storage.id,(reservations.get('priority:'+storage.id)||0)+Math.min(bypass,amount));
-  reservations.set(`pickup:${storage.id}`, reserved + amount);
   creep.memory.task = creep.memory.role === 'distributor' ? 'DISTRIBUTE_WITHDRAW' : 'HAUL_STORAGE_WITHDRAW';
   creep.memory.lastAction = creep.withdraw(storage, RESOURCE_ENERGY, amount);
-  if (creep.memory.lastAction === OK) creep.memory.working = true;
+  if (creep.memory.lastAction === OK) {
+    if(protect)reservations.set('priority:'+storage.id,(reservations.get('priority:'+storage.id)||0)+Math.min(bypass,amount));
+    reservations.set(`pickup:${storage.id}`,reserved+amount);
+    creep.memory.working=true;
+  }
   if (creep.memory.lastAction === ERR_NOT_IN_RANGE) movement.move(creep, storage.pos, 1, block);
   return true;
 }

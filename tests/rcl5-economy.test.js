@@ -316,3 +316,11 @@ for(const claim of ['haul','forward','project','failed pickup'])test('priority w
  if(claim==='failed pickup'){tryPickup('far',-9);assert.equal(jobs.get('pickup:bank')||0,0);}
  assert.equal(tryPickup('near',0),1);
 });
+
+test('a recovery engineer without project funding keeps its perimeter repair',()=>{
+ const w=world(),gate=w.barrier('gate','rampart',100000),e=w.engineer('repairer',50);
+ w.record.perimeter={version:2,tiles:[{type:'rampart',x:gate.pos.x,y:gate.pos.y}]};
+ w.bank.store.energy=50000;w.record.budget={reserveFloor:50000,industryBacklog:5000,engineerWork:1};
+ w.objects[w.h.constants.FIND_MY_CONSTRUCTION_SITES]=[{id:'lab',structureType:'lab',pos:w.at(32,30),progress:0,progressTotal:5000}];
+ w.h.load('economy.engineer').run(e,w.colony(),w.memory.block,new Map());assert.equal(e.calls[0]?.target,gate);
+});

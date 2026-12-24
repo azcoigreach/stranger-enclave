@@ -9,6 +9,37 @@ function count(stock, store) {
 }
 /** @param {IndustryRoom} state @param {ResourceConstant} resource */
 function total(state, resource) { return (state.stock[resource] || 0) + (state.transit[resource] || 0); }
+// Legacy jobs record the pickup amount but have no destination target. The last
+// tick's matched transfer can already have settled before the upgrade or reset.
+/** @param {IndustryJob} job @param {Room} room */
+function outstanding(job,room){
+  const terminal=room.terminal;
+  if(!terminal || job.to!==terminal.id)return job.amount;
+  if(job.targetEnergy!==undefined)return Math.min(job.amount,Math.max(0,job.targetEnergy-(terminal.store.energy || 0)));
+  const carriers=crew(room).filter(c=>c.memory.industryJob?.from===job.from &&
+    c.memory.industryJob.to===job.to && c.memory.industryJob.resource===job.resource);
+  if(!carriers.length)return job.amount;
+  const ids=new Set(carriers.map(c=>String(c.id)));
+  const delivered=room.getEventLog().reduce((sum,e)=>sum+(e.event===EVENT_TRANSFER && ids.has(e.objectId) &&
+    e.data.targetId===job.to && e.data.resourceType===job.resource ? e.data.amount : 0),0);
+  return Math.max(0,job.amount-delivered);
+}
+// A refreshed market goal can reduce or cancel its uncollected leg.
+/** @param {IndustryJob} job @param {Room} room @param {IndustryRoom|undefined} state */
+function remaining(job,room,state){
+  const amount=outstanding(job,room);
+  if(!job.market)return amount;
+  const stage=state?.marketStage;
+  return !stage || stage.until<Game.time || stage.resource!==job.resource ? 0 :
+    Math.min(amount,Math.max(0,stage.amount-(room.terminal?.store[job.resource] || 0)));
+}
+/** @param {IndustryJob} job @param {Room} room */
+function carried(job,room){
+  return crew(room).reduce((sum,c)=>{
+    const trip=c.memory.industryJob;
+    return sum+(trip?.from===job.from && trip.to===job.to && trip.resource===job.resource ? (c.store[job.resource] || 0) : 0);
+  },0);
+}
 /** @param {ColonyRecord} record @param {Room} room @param {ReadonlyMap<string,number>} [reservations] @param {'industry'|'haul'} [owner] */
 function spendable(record,room,reservations,owner) {
   const funding=require('economy.funding');
@@ -30,4 +61,4 @@ function crew(room) {
 function canHaul(creep) {
   return creep.getActiveBodyparts(CARRY)>0 && creep.getActiveBodyparts(MOVE)>0;
 }
-module.exports = {add,count,total,spendable,initialize,crew,canHaul};
+module.exports = {add,count,total,remaining,carried,spendable,initialize,crew,canHaul};

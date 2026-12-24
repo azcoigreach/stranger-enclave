@@ -35,11 +35,8 @@ function queuedEnergy(rec,room){
   if(!source || source.id!==job.from || source.structureType && source.structureType!==STRUCTURE_STORAGE)return 0;
   const home=room || source.room;
   if(!home)return 0;
-  const carried=require('industry.stock').crew(home).reduce((n,c)=>{
-    const trip=c.memory.industryJob;
-    return n+(trip?.from===job.from && trip.to===job.to && trip.resource===job.resource ? c.store.energy : 0);
-  },0);
-  return Math.max(0,job.amount-carried);
+  const stock=require('industry.stock');
+  return Math.max(0,stock.remaining(job,home,rec.industry)-stock.carried(job,home));
 }
 /** Ordinary expenses save the whole outstanding quote. Existing contracts can draw
  * their own funds when the colony has only partially financed the next mine.

@@ -13,8 +13,9 @@ function run(colony, record, memory, evacuated) {
   const assigned=state.haul,terminal=room.terminal;
   if(assigned && bank?.isActive() && terminal?.isActive() && assigned.from===bank.id && assigned.to===terminal.id &&
       assigned.resource===RESOURCE_ENERGY && colony.controller.level>=6 && !colony.hostiles.length){
+    if(assigned.targetEnergy===undefined && state.marketStage?.resource===RESOURCE_ENERGY && !state.staging)assigned.market=true;
+    assigned.amount=stock.remaining(assigned,room,state);
     assigned.targetEnergy ??= (terminal.store.energy || 0)+assigned.amount;
-    assigned.amount=Math.min(assigned.amount,assigned.targetEnergy-(terminal.store.energy || 0),terminal.store.getFreeCapacity());
     if(assigned.amount<=0)delete state.haul;
   }else delete state.haul;
   delete state.inputs;
@@ -95,22 +96,28 @@ function haul(colony,record,memory,evacuated,reservations = new Map()) {
   const terminal = colony.room.terminal;
   const spendable = stock.spendable(record,colony.room);
   const stage=state.marketStage;
-  const feeReserve=stage?.resource===RESOURCE_ENERGY && stage.until>=Game.time ? stage.amount : 0;
+  const marketReserve=stage?.resource===RESOURCE_ENERGY && stage.until>=Game.time ? stage.amount : 0;
   // The engine resolves creep withdrawals before market deals. Preserve inventory on the dispatch tick.
   if(state.marketAction===Game.time)return;
   const growthNeed=record.growth ? require('economy.growth').importTarget(record)-(bank.store.energy || 0) : 0;
-  const fundedPickup=state.haul?.from===bank.id && state.haul.to===terminal?.id &&
-    state.haul.resource===RESOURCE_ENERGY && stock.spendable(record,colony.room,reservations,'haul')>0;
+  const outbound=state.haul?.from===bank.id && state.haul.to===terminal?.id && state.haul.resource===RESOURCE_ENERGY;
+  const fundedPickup=outbound && stock.spendable(record,colony.room,reservations,'haul')>0;
+  const unfunded=outbound && state.haul && !fundedPickup && !stock.carried(state.haul,colony.room);
   if ((state.recoveringEnergy || growthNeed>0) && terminal?.isActive() && state.shipment?.tick!==Game.time &&
-      (!state.haul || (!haulers.length && spendable<=0 && !fundedPickup))) {
+      (!state.haul || unfunded || (!outbound && !haulers.length && spendable<=0))) {
+    const feeReserve=Math.max(marketReserve,unfunded ? 0 : state.staging?.energy || 0);
     const recovery = reactions.job(terminal,bank,RESOURCE_ENERGY,Math.min(terminal.store.energy-feeReserve,Math.max(growthNeed,state.recoveringEnergy ? recoveryHeadroom(colony.room)-spendable : 0)));
-    if (recovery) state.haul = recovery;
+    if (recovery) {
+      state.haul = recovery;
+      if(unfunded)delete state.staging;
+    }
   }
   if(stage && terminal?.isActive()){
     if(stage.until<Game.time)delete state.marketStage;
     else if(!state.haul && !state.shipment){
       const available=stage.resource===RESOURCE_ENERGY ? Math.max(0,stock.spendable(record,colony.room,reservations)) : bank.store[stage.resource] || 0;
       state.haul=reactions.job(bank,terminal,stage.resource,Math.min(available,stage.amount-(terminal.store[stage.resource] || 0)));
+      if(state.haul)state.haul.market=true;
     }
   }
   const delivering = haulers.some(c=>c.store.getUsedCapacity()>0);
@@ -134,7 +141,8 @@ function haul(colony,record,memory,evacuated,reservations = new Map()) {
     const bankEnergy = source.id===bank.id && task.resource===RESOURCE_ENERGY;
     const available = bankEnergy ? stock.spendable(record,colony.room,reservations,'haul') : (source.store[task.resource] || 0) -
       (reservations.get(`pickup:${source.id}:${task.resource}`) || 0);
-    const amount = Math.min(task.amount,creep.store.getFreeCapacity(),available);
+    const space=bankEnergy && terminal?.id===task.to ? terminal.store.getFreeCapacity(task.resource) : Infinity;
+    const amount = Math.min(task.amount,creep.store.getFreeCapacity(),available,space);
     if (amount<=0) continue;
     creep.memory.industryJob = {...task,amount};
     creep.memory.task = 'WITHDRAW_' + task.resource;
@@ -166,10 +174,21 @@ function request(colony,record) {
       task.from===room.terminal.id && task.to===room.storage.id) {
     budget = Math.max(budget,Math.min(task.amount,room.terminal.store.energy,room.storage.store.getFreeCapacity()));
   }
+  // When the only available cash belongs to the unstaffed job, commission the
+  // smallest courier and convert exactly its draw to a pool refill on acceptance.
+  const minimum=BODYPART_COST[CARRY]+BODYPART_COST[MOVE];
+  let industryDraw=0;
+  if(role==='industryHauler' && budget<minimum && task && task.from===room.storage?.id &&
+      task.to===room.terminal?.id && task.resource===RESOURCE_ENERGY &&
+      require('economy.funding').queuedEnergy(record,room)>=minimum-budget &&
+      stock.spendable(record,room,undefined,'haul')>=minimum){
+    industryDraw=minimum-budget;
+    budget=minimum;
+  }
   const unit = role === 'industryHauler' ? [CARRY,MOVE] : [WORK,WORK,CARRY,MOVE,MOVE];
   const cost = unit.reduce((sum,p)=>sum+BODYPART_COST[p],0);
   const count = Math.min(role==='industryHauler'?8:4,Math.floor(colony.room.energyCapacityAvailable/cost),
     Math.floor(budget/cost));
-  return count>0 ? {role,body:Array.from({length:count},()=>unit).flat(),priority:10,reason:'INDUSTRY_DEMAND'} : null;
+  return count>0 ? {role,...(industryDraw ? {industryDraw} : {}),body:Array.from({length:count},()=>unit).flat(),priority:10,reason:'INDUSTRY_DEMAND'} : null;
 }
 module.exports = {run,haul,request};

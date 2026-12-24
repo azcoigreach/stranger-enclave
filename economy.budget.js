@@ -58,7 +58,7 @@ function update(colony,record){
     record.recoverySample={tick:Game.time,rates};
   }
   const project=Math.max(industryBacklog,funding.project(record));
-  const obligations=(record.investment?.remaining || 0)+(record.replacementReserve || 0)+funding.bridge(record)+
+  const obligations=(record.investment?.remaining || 0)+(record.replacementReserve || 0)+(record.spawnRefill?.amount || 0)+funding.bridge(record)+
     Math.max(0,project-Math.min(50000,constructionEnergy))+(record.forwardReserve || 0);
   const recoveryForecast=funding.forecast(record.recoverySample.rates,stored,reserveTarget,obligations,record.exportDemand || 0);
   const reserveRecovery=recoveryForecast.planned;

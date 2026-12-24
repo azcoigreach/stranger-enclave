@@ -26,13 +26,18 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.intent_log:
         rows = [json.loads(line) for line in args.intent_log.read_text().splitlines()]
-        for cpu, previous in ((10, 133), (220, None)):
+        for cpu in (10, 220):
             changes = [r for r in rows if r['cpu'] == cpu and 'action' in r]
-            assert len(changes) == 1
-            action = changes[0]
-            assert (action['tick'], action['action']) == (588, 'withdraw')
-            assert (action['after']['resourceType'], action['after']['amount']) == ('energy', 300)
-            assert action.get('before', {}).get('amount') == previous
+            # On tick 588 the legacy 433-energy job has already delivered 300.
+            # At low CPU both builds collect the exact remainder. The reviewed
+            # control fails to issue that pickup at the high CPU reading.
+            if cpu == 10:
+                assert changes == []
+            else:
+                action, = changes
+                assert (action['tick'], action['action']) == (588, 'withdraw')
+                assert action['id'] == '00000000000000000000004e' and 'before' not in action
+                assert action['after'] == {'id':'000000000000000000000003','resourceType':'energy','amount':133}
             stats, = [r for r in rows if r['cpu'] == cpu and 'inputs' in r]
             assert (stats['inputs'], stats['spawnIntents'], stats['sourceComparisons']) == (26, 17, 286)
 

@@ -32,6 +32,17 @@ test('regional targets fund upgrades, building and a bounded last ground leg fro
   h.reset();const restored=h.Memory.enclave;
   h.Game.time=200;h.load('defense.movement').path=()=>[position(25,25,edge.name)];h.load('economy.growth').assign(snapshots,restored);
   assert.equal(restored.colonies[inside.name].forwardReserve,1200);
+  const courier=h.addWorker(inside,'inTransit',0);
+  Object.assign(courier.memory,{role:'reliefCarrier',targetRoom:edge.name});
+  courier.store=store(600,600);
+  restored.colonies[edge.name].relief={worker:courier.name,sponsor:inside.name,readyAt:1};
+  h.Game.time=300;h.load('economy.growth').assign(snapshots,restored);
+  assert.equal(restored.colonies[inside.name].forwardReserve,600);
+  courier.store.energy=0;
+  restored.colonies[inside.name].investment={remaining:2650};
+  restored.colonies[inside.name].forwardReserve=0;
+  h.Game.time=400;h.load('economy.growth').assign(snapshots,restored);
+  assert.equal(restored.colonies[inside.name].forwardReserve,0,'replanning cannot redraw a spent load from the mine');
 });
 
 test('pre-storage aid uses free receiver capacity and records energy only after a resolved transfer',()=>{

@@ -128,12 +128,13 @@ function reconcileBid(state,memory,colonies,allocation){
 function buy(room,need,ceiling,credits,state,record,reservations){
   const terminal=room.terminal;
   if(!terminal || credits<=0)return;
+  const availableFee=Math.max(0,terminal.store.energy-(record.industry?.staging?.energy || 0));
   if(terminal.cooldown){state.reason='TERMINAL_COOLDOWN';return;}
   const offers=orders(room,RESOURCE_ENERGY,ORDER_SELL).filter(o=>o.price<=ceiling).map(o=>{
     const from=/** @type {string} */(o.roomName);
     const limit=Math.min(o.amount,need,config.marketBatch,Math.floor(credits/o.price));
     const fee=Game.market.calcTransactionCost(limit,room.name,from);
-    const amount=terminalOps.affordableAmount(limit,false,terminal.store.energy,room.name,from);
+    const amount=terminalOps.affordableAmount(limit,false,availableFee,room.name,from);
     const net=amount-Game.market.calcTransactionCost(amount,room.name,from);
     return {o,amount,fee,limit,price:net>0 ? o.price*amount/net : Infinity,
       stagedPrice:limit>fee ? o.price*limit/(limit-fee) : Infinity};
@@ -153,7 +154,7 @@ function buy(room,need,ceiling,credits,state,record,reservations){
   const stage=offers.filter(q=>q.limit>=config.marketMinimumBatch && q.stagedPrice<=ceiling &&
     q.fee>terminal.store.energy && q.fee-terminal.store.energy<=spendable)
     .sort((a,b)=>a.stagedPrice-b.stagedPrice || a.o.id.localeCompare(b.o.id))[0];
-  if(stage && record.industry && (!state.feeWait || state.feeWait.room!==room.name || Game.time-state.feeWait.tick<=200)){
+  if(stage && record.industry && !record.industry.staging && (!state.feeWait || state.feeWait.room!==room.name || Game.time-state.feeWait.tick<=200)){
     if(state.feeWait?.room!==room.name)state.feeWait={room:room.name,tick:Game.time};
     record.industry.marketStage={resource:RESOURCE_ENERGY,amount:stage.fee,until:Game.time+100};
     state.reason='STAGE_DEAL_FEE';return;
@@ -171,7 +172,7 @@ function buy(room,need,ceiling,credits,state,record,reservations){
  * @param {ColonySnapshot} colony @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {number} energyValue @param {Map<string,number>} reservations */
 function sell(colony,colonies,memory,energyValue,reservations){
   const room=colony.room,record=memory.colonies[room.name],industry=record.industry,terminal=room.terminal,bank=room.storage;
-  if(!industry || !terminal || !bank || terminal.cooldown || industry.haul || industry.shipment)return false;
+  if(!industry || !terminal || !bank || terminal.cooldown || industry.haul || industry.staging || industry.shipment)return false;
   const mineral=room.find(FIND_MINERALS)[0]?.mineralType;
   if(!mineral)return false;
   const keep=Math.max(industry.targets?.[mineral] ?? 3000,industry.demand[mineral] || 0);

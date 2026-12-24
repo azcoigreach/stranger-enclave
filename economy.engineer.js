@@ -22,13 +22,15 @@ function run(creep,colony,block,reservations) {
   const urgent=towerCover && recovery.some(s=>s!==critical) ? undefined : critical;
   const funding=require('economy.funding');
   const available=stored-(reservations.get('pickup:'+storage.id)||0);
-  const projectOnly=(budget.industryBacklog || 0)>0 &&
-    available<=funding.protectedCash(record,undefined,stored,colony.room);
+  const energy=creep.store.getUsedCapacity(RESOURCE_ENERGY);
+  if(!energy)delete creep.memory.industryConstruction;
+  const projectOnly=(budget.industryBacklog || 0)>0 && (creep.memory.industryConstruction ||
+    available<=funding.protectedCash(record,undefined,stored,colony.room) &&
+    available>funding.protectedCash(record,'construction',stored,colony.room));
   const site=colony.sites.filter(s=>!projectOnly || funding.industryTypes.some(t=>t===s.structureType)).sort((a,b)=>{
     const priority=(/** @type {BuildableStructureConstant} */ t)=>t===STRUCTURE_RAMPART ? 0 : t===STRUCTURE_WALL ? 2 : 1;
     return priority(a.structureType)-priority(b.structureType)||a.id.localeCompare(b.id);
   }).find(()=>true);
-  const energy=creep.store.getUsedCapacity(RESOURCE_ENERGY);
   if (!energy) {
     const guard=record.perimeterMigration?.guard;
     const assigned=colony.workers.filter(c=>c.memory.role==='engineer' && !c.spawning).sort((a,b)=>a.name.localeCompare(b.name));
@@ -45,6 +47,7 @@ function run(creep,colony,block,reservations) {
     if (amount<=0) {creep.memory.task='ENGINEER_RESERVE_PAUSE';return;}
     reservations.set(`pickup:${storage.id}`,reserved+amount);
     creep.memory.task='ENGINEER_WITHDRAW';creep.memory.lastAction=creep.withdraw(storage,RESOURCE_ENERGY,amount);
+    if(creep.memory.lastAction===OK && projectOnly && project && !urgent && !recovery.length)creep.memory.industryConstruction=true;
     if (creep.memory.lastAction===ERR_NOT_IN_RANGE) movement.move(creep,storage.pos,1,block);
     return;
   }
@@ -66,7 +69,7 @@ function run(creep,colony,block,reservations) {
   const candidates=recovering.filter(s=>s.hits<stage);
   const repair=candidates.find(s=>s.id===creep.memory.workTarget) ||
     candidates.sort((a,b)=>a.hits-b.hits || a.id.localeCompare(b.id)).find(()=>true);
-  const target=urgent || repair || site || saved || repairable.sort((a,b)=>a.hits-b.hits || creep.pos.getRangeTo(a)-creep.pos.getRangeTo(b) || a.id.localeCompare(b.id))[0];
+  const target=urgent || (projectOnly && site) || repair || site || saved || repairable.sort((a,b)=>a.hits-b.hits || creep.pos.getRangeTo(a)-creep.pos.getRangeTo(b) || a.id.localeCompare(b.id))[0];
   if (!target) {delete creep.memory.workTarget;creep.memory.task='ENGINEER_READY';return;}
   creep.memory.workTarget=target.id;
   const building=target===site;

@@ -1,6 +1,6 @@
 type IndustryStock = Partial<Record<ResourceConstant,number>>;
 type IndustryStore = StructureStorage | StructureTerminal | StructureLab;
-interface IndustryJob { targetEnergy?:number; from: Id<IndustryStore>; to: Id<IndustryStore>; resource: ResourceConstant; amount: number }
+interface IndustryJob { market?:boolean; targetEnergy?:number; from: Id<IndustryStore>; to: Id<IndustryStore>; resource: ResourceConstant; amount: number }
 interface IndustryBatch { product: MineralCompoundConstant; reagents: [MineralConstant|MineralCompoundConstant,MineralConstant|MineralCompoundConstant]; quantity: number; finishStock?: number }
 interface IndustryRoom {
   targets?: IndustryStock;
@@ -14,6 +14,7 @@ interface IndustryRoom {
   mining: string;
   haul?: IndustryJob;
   minerNeeded?: boolean;
+  staging?:{destination:string;resource:ResourceConstant;amount:number;energy:number};
   marketAction?:number;
   marketStage?:{resource:ResourceConstant;amount:number;until:number};
   recoveringEnergy?: boolean;
@@ -24,8 +25,8 @@ interface IndustryRoom {
   observedTick?: number;
   shipment?: {tick:number; destination:string; resource:ResourceConstant; amount:number; tag:string;fee?:number};
 }
-interface ColonyRecord { relief?:{worker:string; sponsor:string; readyAt:number}; industry?:IndustryRoom; industryProject?:{type:BuildableStructureConstant; requiredStorage:number;cost?:number} }
-interface CreepMemory { reliefReturning?:boolean; industryJob?:IndustryJob; mineralReturning?:boolean }
+interface ColonyRecord { forwardCash?:number; relief?:{worker:string; sponsor:string; readyAt:number}; industry?:IndustryRoom; industryProject?:{type:BuildableStructureConstant; requiredStorage:number;cost?:number} }
+interface CreepMemory { industryConstruction?:boolean; reliefReturning?:boolean; industryJob?:IndustryJob; mineralReturning?:boolean }
 interface GameMap { hasTerminalConnection?(from:string,to:string):boolean }
 
 declare const STRUCTURE_TERMINAL_NODE: 'terminalNode';

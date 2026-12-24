@@ -113,8 +113,10 @@ function update(colony,record,memory) {
  * @param {ColonySnapshot[]} colonies @param {BotMemory} memory */
 function assign(colonies,memory) {
   if(Game.time%100!==0 || !require('core.runtime').optionalWorkAllowed())return;
+  const previous=new Map(colonies.map(({room})=>[room.name,memory.colonies[room.name].forwardReserve || 0]));
   for(const {room} of colonies){
     const record=memory.colonies[room.name];
+    delete record.forwardCash;
     record.exportDemand=0;record.forwardReserve=0;delete record.groundHub;
   }
   // Stock the last ground leg at an owned storage hub. Only this hub budgets that load.
@@ -133,7 +135,15 @@ function assign(colonies,memory) {
     if(hub){
       child.groundHub=hub.room.name;
       const origin=memory.colonies[hub.room.name];
-      origin.forwardReserve=(origin.forwardReserve || 0)+Math.min(need,2*600);
+      const loaded=require('industry.terminal').incomingRelief(child,dest.room)?.energy || 0;
+      let reserve=Math.max(0,Math.min(need,2*600)-loaded);
+      if(origin.investment || origin.replacementReserve){
+        const free=(hub.room.storage?.store.energy || 0)-importTarget(origin);
+        const retained=(previous.get(hub.room.name) || 0)-(origin.forwardReserve || 0);
+        reserve=Math.min(reserve,Math.max(0,free,retained));
+      }
+      child.forwardCash=reserve;
+      origin.forwardReserve=(origin.forwardReserve || 0)+reserve;
     }
   }
   const eligible=colonies.filter(c=>{

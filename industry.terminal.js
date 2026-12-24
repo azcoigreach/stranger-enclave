@@ -130,6 +130,17 @@ function run(colonies,memory,reservations) {
       return {room:c.room,resource,missing:target-stock.total(state,resource)-(inbound?.[resource] || 0),priority};
     }).filter(r=>r.missing > 0)];
   }).sort((a,b)=>a.priority-b.priority || b.missing-a.missing || a.room.name.localeCompare(b.room.name) || a.resource.localeCompare(b.resource));
+  // Release the outbound allocation when its original receiver or demand disappears.
+  for(const {room} of colonies){
+    const state=memory.colonies[room.name]?.industry,stage=state?.staging;
+    if(!state || !stage)continue;
+    if(!donors.some(c=>c.room===room) || (room.storage?.store.energy || 0)<require('economy.funding').floor(memory.colonies[room.name]) ||
+        !connected(room.name,stage.destination) ||
+        !requests.some(r=>r.room.name===stage.destination && r.resource===stage.resource)){
+      delete state.staging;
+      if(state.haul?.from===room.storage?.id && state.haul?.to===room.terminal?.id && !state.haul?.market)delete state.haul;
+    }
+  }
   for (const {room:dest,resource,missing} of requests) {
     if (reserved.has(dest.name)) continue;
     const receiver = /** @type {StructureTerminal} */ (dest.terminal);
@@ -138,6 +149,8 @@ function run(colonies,memory,reservations) {
       const record = memory.colonies[room.name], state = /** @type {IndustryRoom} */ (record.industry);
       const bank = /** @type {StructureStorage} */ (room.storage), terminal = /** @type {StructureTerminal} */ (room.terminal);
       if (state.shipment || terminal.cooldown || (!record.budget || bank.store.energy<require('economy.funding').floor(record))) continue;
+      const stage=state.staging;
+      if(stage && (stage.destination!==dest.name || stage.resource!==resource))continue;
       const spendable = Math.max(0,stock.spendable(record,room,reservations));
       const availableSurplus=surplus(room,state,resource,spendable,reservations);
       if (availableSurplus <= 0) continue;
@@ -145,8 +158,8 @@ function run(colonies,memory,reservations) {
       // Local deliveries reserve first claim on their destination and source.
       const receiverState = /** @type {IndustryRoom} */ (memory.colonies[dest.name].industry);
       const free=receivingSpace(dest,receiverState); // Destinations with pending shipments were skipped above.
-      const limit = Math.min(1000,missing,availableSurplus,free);
-      const exportable=Math.max(0,bank.store.energy+(terminal.store.energy || 0)-growth.importTarget(record)-
+      const limit = Math.min(stage?.amount ?? 1000,1000,missing,availableSurplus,free);
+      const exportable=Math.max(0,Math.min(stage?.energy || 0,terminal.store.energy || 0),bank.store.energy+(terminal.store.energy || 0)-growth.importTarget(record)-
         (reservations?.get('pickup:'+bank.id) || 0));
       const energyBudget = resource===RESOURCE_ENERGY ? Math.min(availableSurplus,exportable) : Math.min(exportable,(terminal.store.energy || 0)+spendable,
         Math.max(0,(terminal.store.energy || 0)+bank.store.energy-(state.demand.energy || 0)));
@@ -164,6 +177,7 @@ function run(colonies,memory,reservations) {
         if (state.haul) continue;
         if ((terminal.store.energy || 0) < energyNeeded) {
           state.haul = job(bank,terminal,RESOURCE_ENERGY,Math.min(energyNeeded-(terminal.store.energy || 0),spendable));
+          if(state.haul)state.staging={destination:dest.name,resource,amount,energy:Math.min(energyNeeded,(terminal.store.energy || 0)+state.haul.amount)};
           state.terminal = 'WAIT_FEE_ENERGY';
         } else {
           state.haul = job(bank,terminal,resource,amount-available);
@@ -180,6 +194,7 @@ function run(colonies,memory,reservations) {
       const result = action(terminal,()=>terminal.send(resource,amount,dest.name,tag));
       state.terminal = result === OK ? 'DISPATCHED' : 'SEND_FAILED_' + result;
       if (result !== OK) continue;
+      delete state.staging;
       state.shipment = {tick:Game.time,destination:dest.name,resource,amount,tag,fee};
       reserved.add(dest.name);
       reserved.add(room.name);
