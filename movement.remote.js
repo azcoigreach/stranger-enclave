@@ -41,7 +41,7 @@ function workGoal(creep,destination,memory){
  */
 function travel(creep,destination,memory,scout = false) {
   const path = route(creep.room.name,destination,memory,creep.memory.home || '',scout,
-    scout && creep.memory.task!=='SCOUT_RETREAT' ? creep.memory.scoutBlockedExits : undefined);
+    scout && creep.memory.task!=='SCOUT_RETREAT' ? {...memory.survey?.edges,...creep.memory.scoutBlockedExits} : undefined);
   if (!path || !path.length) { creep.memory.task = path ? 'AT_DESTINATION' : 'NO_SAFE_ROUTE'; return ERR_NO_PATH; }
   const next = path[0].room;
   if(yielding.held(creep))return OK;

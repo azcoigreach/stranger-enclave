@@ -231,21 +231,22 @@ function request(colony,memory,record) {
   const scouts=Object.values(Game.creeps).filter(c=>c.memory.role==='scout');
   const stale=ranking.operations(record).find(op=>!op.retiring && op.delivered>0 && op.reason==='STALE_INTEL' &&
     intel.scoutDestination(memory.intel[op.room],colony.controller.owner?.username || '') &&
-    !scouts.some(c=>c.memory.home===home || c.memory.targetRoom===op.room));
-  if(stale && runtime.optionalWorkAllowed() && colony.spawns.length && colony.controller.ticksToDowngrade>=5000)
+    !memory.survey?.leases[op.room] && !scouts.some(c=>c.memory.home===home || c.memory.targetRoom===op.room));
+  if(stale && runtime.optionalWorkAllowed() && colony.spawns.length && colony.controller.ticksToDowngrade>=5000 &&
+    require('operations.survey').roster(memory).size<require('operations.survey').schedule(memory).slots.length+1)
     return {role:'scout',targetRoom:stale.room,body:[MOVE],priority:10,reason:'RESTORE_MINE_VISION'};
-  if (colony.structures.some(s => s.structureType === STRUCTURE_TOWER && s.my && s.store.getFreeCapacity(RESOURCE_ENERGY) > 0)) return null;
   if (colony.controller.ticksToDowngrade < 5000) return null;
+  const survey=require('operations.survey');
+  if (survey.infrastructureBusy(colony.room,record,colony.structures)) return null;
+  // Allocate routine scouts after home recovery and strategic construction.
+  const surveyAllowed=runtime.optionalWorkAllowed();
+  if(!surveyAllowed)record.scoutDeferred=Game.time;
+  if (surveyAllowed && survey.wants(home,memory)) {
+    return {role:'scout',body:[MOVE],priority:10,reason:'BLOCK_SURVEY'};
+  }
   const missingBuildings = record.layout ? record.layout.buildings.filter(b =>
     !colony.structures.some(s=>s.structureType===b.type && s.pos.x===b.x && s.pos.y===b.y) &&
     colony.structures.filter(s=>s.structureType===b.type && (!('my' in s) || s.my)).length < (CONTROLLER_STRUCTURES[b.type][colony.controller.level] || 0)) : [];
-  // Keep essential spawn/tower construction ahead of scouting, but ordinary development must not
-  // suppress the cheap survey role for an entire creep lifetime (for example while building storage).
-  if (missingBuildings.some(b => b.type === STRUCTURE_SPAWN || b.type === STRUCTURE_TOWER)) return null;
-  // Only the original home launches the shared block survey.
-  if (home === memory.home && runtime.optionalWorkAllowed() && Object.keys(Game.map.describeExits(home) || {}).length && !population(home,'scout').some(c => viable(c,50))) {
-    return {role:'scout',body:[MOVE],priority:10,reason:'BLOCK_SURVEY'};
-  }
   const ops=state && (state.remotes || (state.remote ? [state.remote] : [])) || [];
   const storage=colony.room.storage;
   if(!ops.length || colony.room.energyCapacityAvailable<750 || !colony.spawns.length) return null;

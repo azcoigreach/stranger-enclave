@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Coordinate regional scouts across healthy sponsors, recover from repeating border crossings and expose survey coverage, assignments and blockers through `scoutReport()` (#123).
+
 ## [0.2.122]
 
 - Protect committed construction, industry deliveries and regional forwarding while saving for remote crews. Distributors share priority refill demand, and accepted remote spawns retain funding until the energy pool refills (#108, #111, #119).

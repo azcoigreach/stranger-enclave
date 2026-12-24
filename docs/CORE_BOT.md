@@ -26,6 +26,7 @@ At RCL 2, the bootstrap planner starts extensions. At RCL 3, it prioritizes a to
 
 - `status()` — CPU sample summary, schema, home, block, and recent alerts.
 - `roomReport('W5N1')` — staffing, energy, spawn decision, placement status, and observation age.
+- `scoutReport()` — regional coverage, 9×9 age map, target leases, recent crossings, route retries, sponsor demand and spawn decisions. Counts distinguish observed rooms from currently reachable rooms.
 - `territoryReport()` — all 81 rooms with observed ownership and vision age; unknown rooms remain unknown.
 - `explain('creep-name')` — the worker's assignment, current task, and last action return code. A room name returns its colony report.
 
@@ -56,7 +57,7 @@ After generation, normal colony work continues while unused CPU refills the buck
 | `territory.policy.js` | Pure signed-coordinate conversion, sector derivation, block validation, enumeration, and membership checks. Invalid names fail closed. |
 | `territory.intel.js` | Observes visible in-block rooms: source positions/capacities/slots, controller ownership/reservations, mineral, exits, hostile active parts and NPC structures. Stores timestamps and a threat cooldown. |
 | `movement.remote.js` | Validates block and route permissions before inter-room travel. Restricts tile paths to current/next authorized rooms; remote economics require a complete two-room terrain path. |
-| `operations.scout.js` | One survey role from the original home visits unknown/old reachable rooms, persists its destination, avoids known hazards, and retreats on new threats. Bounds failed route retries and optional CPU work. |
+| `operations.scout.js`, `operations.survey.js` | Healthy in-block sponsors share up to four routine survey slots. Scouts lease reachable rooms, rotate priority and ordinary work, settle arrivals, and temporarily cool a failed approach. Campaign reconnaissance and stale mine vision can justify additional coverage. |
 | `operations.remote.js` | Maintains up to four adjacent source operations per colony, with reserve/demand sizing and resize hysteresis. Supplies optional spawn requests after home deficits; tracks resolved deliveries and gross spawn spending. |
 | `operations.roles.js` | Executes remote mining, hauling to storage, reservations, and retreat. Dispatches separately from home workers, with shared remote pickup/storage reservations. |
 | `colony.snapshot.js` | Produces tick-local game-object snapshots for owned rooms. Never persists objects. |

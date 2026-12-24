@@ -137,6 +137,7 @@ interface ColonySnapshot {
   hostiles: Creep[];
 }
 declare const global: {
+  scoutReport: typeof import('../reporting.survey').report;
   economyReport: (previous?: boolean) => object|null;
   approvePerimeter: (name:string, plannedAt:number)=>object;
   status: typeof import('../reporting.console').status;

@@ -280,3 +280,17 @@ python3 tools/check-mine-investment.py --footprint "$lab/base11" "$lab/head11" \
 ```
 
 The stock replay runs the candidate twice on each captured input at ordinary and deferred CPU levels. One copy additionally queries every room and regional report. All native intents and the full serialized Memory must match. The verifier reconciles accepted crew purchases with the settled observation ledger, checks the minimum recovery-room bank on every tick, and requires actual delivery and repayment after investment. For repeatability checks, add independently seeded footprint directories to `--footprint`.
+
+### Regional scouting and intelligence coverage (#123)
+
+Run `node --test tests/regional-scout.test.js` for sponsorship, accepted spawn visibility, exclusive assignments, reset recovery, fair rotation, alternate approaches, pressure and read-only reporting. Existing expansion tests cover former cores and passage safety.
+
+Use two isolated checkouts and new disposable directories. Copy `tests/fixtures/regional-survey.{py,js}` from the candidate into the control checkout. Run the same fixture from each checkout, using distinct free loopback ports and the stock launcher. A complete comparison uses 4,500 consecutive samples from both worlds.
+
+```sh
+python3 tools/run-private-world.py "$server" regional-survey.py "$control_world" regional 23140 4500
+python3 tools/run-private-world.py "$server" regional-survey.py "$candidate_world" regional 23144 4500
+python3 tools/check-regional-survey.py "$control_world/samples.jsonl" "$candidate_world/samples.jsonl"
+```
+
+The first command runs from the control checkout and the others from the candidate. The `interrupted` variant adds a neutral campaign objective and a productive mine awaiting vision in W7N5. Run for 1,800 ticks on each build and compare actual room visibility. Run the 9,600-tick abandoned-wall scenario above to verify independent surveys, paid opening work and reuse by a scout. The multi-scout check compares actual scout positions with the room's current survey tick.

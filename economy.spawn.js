@@ -78,6 +78,7 @@ function run(colony, memory, record) {
     memory: { role, ...(['pioneer','supply'].includes(role)?{missionId:mission?.id}:{}), home: colony.room.name, working: false, ...(request?.defenseRoom ? {defenseRoom:request.defenseRoom} : {}), ...(request && request.targetRoom ? {targetRoom:request.targetRoom,...(role==='scout' ? {scoutSince:Game.time} : {})} : {}), ...(request && request.sourceId ? { sourceId: request.sourceId } : {}) },
   });
   if(result===OK){
+    if(role==='scout')require('operations.survey').accepted(memory,name,colony.room.name,request?.targetRoom);
     const job=record.industry?.haul,draw=request?.industryDraw || 0;
     if(job && draw){
       job.amount=Math.max(0,job.amount-draw);

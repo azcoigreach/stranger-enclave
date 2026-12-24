@@ -12,7 +12,7 @@ module.exports.loop=function () {
   require('bot').loop();
   const m=Memory.enclave, scout=Game.creeps.survey || Object.values(Game.creeps).find(c=>c.memory.role==='scout'), room=Game.rooms[walled];
   const walls=room?.find(FIND_STRUCTURES).filter(s=>s.structureType===STRUCTURE_WALL);
-  console.log('OBS '+JSON.stringify({t:Game.time,scout:scout?.pos,task:scout?.memory.task,
+  console.log('OBS '+JSON.stringify({t:Game.time,scoutRooms:Object.values(Game.creeps).filter(c=>c.memory.role==='scout').map(c=>c.room.name),scout:scout?.pos,task:scout?.memory.task,
     surveyed:m.intel[other]?.lastSeen,wallCount:walls?.length,
     goals:m.intel[walled]?.wallAccess?.blocked.map(g=>g.id), job:m.passage?.reason,spent:m.passage?.spent,
     last:m.lastPassage?.reason,opened:m.lastPassage?.opened,finished:m.lastPassage?.finished,

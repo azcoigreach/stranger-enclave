@@ -51,6 +51,7 @@ module.exports.loop = function loop() {
   }
   for(const colony of colonies)runtime.guard(memory, `defense:${colony.room.name}`,()=>defense.run(colony));
   runtime.guard(memory, 'defense-dispatch', () => require('defense.dispatch').update(colonies,memory));
+  if(memory.survey)runtime.guard(memory,'survey-leases',()=>require('operations.survey').clean(memory));
   const evacuated=new Set();
   for(const creep of Object.values(Game.creeps).sort((a,b)=>a.name.localeCompare(b.name))) {
     runtime.guard(memory, `evacuation:${creep.name}`,()=>{if(require('defense.civilian').run(creep,memory)){evacuated.add(creep.name);require('movement.yield').hold(creep);}});
