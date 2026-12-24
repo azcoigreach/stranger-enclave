@@ -49,6 +49,20 @@ The 17 new scenarios in `54055a7` produced 12 failures against `4b87864`. The fi
 
 On this runtime the 25-tick and 45-tick native scenarios passed the settled withdrawal, construction, shipment and refill checks against v0.2.120. The 850-tick mine repricing replay canceled the revised startup at tick 825 with zero spent. The same-input comparison matched all 34 spawn intents and 572 desired-source comparisons and reproduced the single 133-energy courier withdrawal at high CPU described below. All 52 report-isolation pairs preserved intents and Memory.
 
+## Staged energy and courier loss
+
+The [review of 43c6ed0](https://github.com/azcoigreach/stranger-enclave/pull/122#pullrequestreview-6492183714) closed the three findings above and identified two interactions for closer inspection. Three regressions in `014dfa8` failed on that head. Correction `36e9a35` passed all 605 repository tests, module and type checks and deterministic replays.
+
+| Scenario | Before | After |
+| --- | --- | --- |
+| Two short rooms, with 900 terminal energy assigned to the second | The allocator treated the stock as flexible and placed the 500-energy bid in the room that already had supply. | The 818-energy payload covers its assigned receiver. The first room places the 500-energy bid. |
+| A mineral shipment holds 100 energy for its fee | The allocator discounted an unrelated room's energy shortage. | The unrelated buyer retains its full 500-energy bid. |
+| No courier, 850 staged, 50 owed on the pickup | The 45-tick stock-engine donor sent zero. | The receiver obtained 823 in one shipment, with a 27 fee. The donor retained 100,050 in storage and the independent 2,650 crew pledge across reset. |
+
+A staffed or independently fundable courier still finishes its job. A rejected partial send keeps the pickup and terminal assignment available for retry. The market forecast credits the intended receiver with the payload already present in the sender's terminal. A pending shipment and its preceding stage are counted once. The 52 identical-input comparisons preserved all 34 spawn intents and 572 desired-source counts. The only v0.2.120 intent difference remained the 133-energy courier pickup.
+
+To reproduce the courier loss, run the current `tests/fixtures/funded-terminal.py` with variant `partial` for 45 ticks in both `43c6ed0` and the corrected checkout. Pass the two disposable world directories to `tools/check-economic-obligations.py --partial-shipments` alongside the existing control and candidate accounting worlds.
+
 ## Same-input comparison
 
 Each of 26 saved eleven-room stock-engine inputs ran at injected CPU readings of 10 and 220. They include purchases, a global reset and window transitions. All 572 room-level desired-source comparisons and all 34 native spawn intents matched the v0.2.120 control. At the low CPU reading every intent matched. At the high reading the sole difference was a 133-energy withdrawal by the W7N6 industry courier at tick 588. Its 433-energy legacy job already had a resolved transfer of 300 to that terminal. The previous candidate attempted 300 more. The corrected runtime uses the 133 still due. A separate replay of the candidate main loop with and without console reports produced identical intents and Memory on all 52 input pairs.
