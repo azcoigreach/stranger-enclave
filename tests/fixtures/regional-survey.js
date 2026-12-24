@@ -7,8 +7,16 @@ module.exports.loop=function(){
     m.home='W7N6';
     m.campaign={home:m.home,room:'W7N7',recon:'W7N7',phase:'survey'};
     m.intel.W7N7={owner:'SCENARIO_VARIANT'==='interrupted'?undefined:'Opponent',kind:'controller',lastSeen:-3000};
-    if(['split','stranded'].includes(variant))delete m.campaign;
+    if(['split','stranded','corner-recovery'].includes(variant))delete m.campaign;
     for(const c of Object.values(Game.creeps))if(c.name.startsWith('local-'))c.memory.home=c.room.name;
+    if(variant==='corner-recovery'){
+      // Restore the approach history just before the resolved inward step at (1,48).
+      const c=Game.creeps.survey,goal='W7N5';
+      require('operations.survey').claim(c,m,goal,'routine');
+      c.memory.moveGoal={roomName:goal,tick:Game.time-1};
+      c.memory.surveyTrack={room:m.home,x:1,y:49,previousTile:48*50+1,reversals:2,outbound:goal,
+        goal,next:goal,crossings:[],moved:0,best:0,advanced:0};
+    }
     Memory.scenario=true;
   }
   const started=Game.cpu.getUsed(),born=[],opportunities=[],seen=[];
@@ -52,6 +60,7 @@ module.exports.loop=function(){
   const cpu=Game.cpu.getUsed()-started;
   console.log('OBS '+JSON.stringify({t:Game.time,seen,born,opportunities,cpu,bytes:JSON.stringify(Memory).length,
     staffing,
+    ...(variant==='corner-recovery'?{edges:m.survey.edges,loops:m.survey.loops}:{}),
     ...(variant==='campaign-danger'?{strikes:m.survey?.campaignDanger?.strikes||0,unsafeUntil:m.intel.W7N7?.unsafeUntil}:{}),
     ...(variant==='stranded'?{stranded:Game.creeps.survey?.memory.surveyStrandedSince,owned:rooms.map(r=>r.name)}:{}),
     busy:Object.values(Game.spawns).filter(s=>s.spawning).length,scouts:scouts.map(c=>[c.name,c.room.name,c.pos.x,c.pos.y,c.memory.targetRoom,c.memory.task,c.ticksToLive])}));

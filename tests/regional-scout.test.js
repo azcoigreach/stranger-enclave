@@ -564,3 +564,27 @@ test('a routine lease observing the campaign objective does not create another c
   assert.ok(w.survey().claim(probe,w.memory(),target,'routine'));
   assert.equal(w.wants(home),false);assert.equal(w.wants(missing),false);
 });
+
+test('a live campaign probe returning through another sponsor is counted against its campaign',()=>{
+  const w=campaignRoster(),{h,probe,missing,home}=w;
+  assert.ok(w.claim());probe.memory.home=missing;probe.room=h.Game.rooms[missing];
+  probe.pos=position(25,25,missing);w.reset();
+  assert.equal(w.survey().roster(w.memory()).get(probe.name),missing);
+  assert.ok(w.wants(missing));assert.equal(w.wants(home),false);
+});
+
+for(const mode of ['outbound','arrival','unknown','retreat','transit'])test('diagonal corner motion respects '+mode+' evidence',()=>{
+  const {h,m,rooms,scout}=region(),room=rooms[5].room,south='E24S45',west='E23S44';
+  corridors(h,[[room.name,south],[room.name,west]]);
+  const s=h.load('operations.survey'),c=scout(room,'diagonal');
+  const step=(name,x,y)=>{c.pos=position(x,y,name);h.Game.time++;s.progress(c,m);};
+  if(mode==='arrival')step(south,1,0);
+  if(mode==='outbound'||mode==='retreat'){
+    c.memory.targetRoom=south;c.memory.moveGoal={roomName:south,tick:h.Game.time};
+  }
+  if(mode==='retreat')c.memory.task='SCOUT_RETREAT';
+  const path=mode==='transit'?[[1,48],[0,49],[1,48],[2,47],[3,46]]:[[1,48],[0,49],[1,48],[0,49],[1,48],[0,49]];
+  for(const [x,y] of path)step(room.name,x,y);
+  const expected=mode==='arrival'?[south+'/'+room.name]:mode==='outbound'?[room.name+'/'+south]:[];
+  assert.deepEqual(Object.keys(m.survey?.edges||{}),expected);
+});

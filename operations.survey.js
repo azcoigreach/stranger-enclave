@@ -234,10 +234,21 @@ function capacity(homes,limit){
 /** @param {string} home @param {BotMemory} m */
 function wants(home,m){
   if(m.survey)clean(m);
-  const slots=schedule(m).slots.filter(slot=>!slot.campaign||campaignDue(m)&&!m.survey?.leases[m.campaign?.recon||'']);
-  if(!slots.some(slot=>slot.home===home))return false;
+  const slots=schedule(m).slots,routine=slots.filter(slot=>!slot.campaign);
+  const local=routine.filter(slot=>slot.home===home).length;
+  const campaign=m.campaign,lease=campaign?.recon?m.survey?.leases[campaign.recon]:undefined;
+  const due=campaignDue(m);
+  const plannedProbe=due&&(!lease||lease.kind==='campaign')&&slots.some(slot=>slot.campaign&&slot.home===campaign?.home);
+  if(!local&&!(plannedProbe&&campaign?.home===home))return false;
+
   const homes=roster(m);
-  return capacity(homes,slots.length)&&[...homes.values()].filter(n=>n===home).length<slots.filter(s=>s.home===home).length;
+  // Attribute the named probe to its campaign even if its current return route leads to another sponsor.
+  // A probe already on its way can still serve after the route from the spawn closes.
+  const occupied=due&&lease?.kind==='campaign'&&homes.has(lease.scout);
+  if(occupied&&campaign)homes.set(lease.scout,campaign.home);
+  const campaignSlots=plannedProbe||occupied?1:0;
+  const desired=local+(home===campaign?.home?campaignSlots:0);
+  return capacity(homes,routine.length+campaignSlots)&&[...homes.values()].filter(n=>n===home).length<desired;
 }
 /** @param {string} room @param {BotMemory} m */
 function reopened(room,m){
@@ -266,6 +277,18 @@ function blockEdge(c,m,from,to,reason,duration=500){
   if(c.memory.surveyTrack)c.memory.surveyTrack.reason=reason;
   release(c,m);
 }
+/** @param {RoomPosition} pos @param {NonNullable<CreepMemory['surveyTrack']>} track @param {string|undefined} arrivedFrom */
+function reversingExit(pos,track,arrivedFrom){
+  const {x,y,roomName}=pos,exits=Game.map.describeExits(roomName);
+  const horizontal=x<=1?7:x>=48?3:undefined,vertical=y<=1?1:y>=48?5:undefined;
+  if(horizontal&&(!vertical||y===track.y))return exits?.[horizontal];
+  if(vertical&&(!horizontal||x===track.x))return exits?.[vertical];
+  if(!horizontal||!vertical)return;
+  // Both coordinates reversed at a corner. Use a recorded approach only if it touches this corner.
+  const neighbors=[exits?.[horizontal],exits?.[vertical]];
+  if(track.outbound&&neighbors.includes(track.outbound))return track.outbound;
+  if(arrivedFrom&&neighbors.includes(arrivedFrom))return arrivedFrom;
+}
 /** Record resolved movement. A normal through-route, a single return and fatigue do not constitute a loop.
  * @param {Creep} c @param {BotMemory} m */
 function progress(c,m){
@@ -290,11 +313,11 @@ function progress(c,m){
     t.reversals=tile===t.previousTile?(t.reversals||0)+1:0;
     t.previousTile=t.y*50+t.x;
     if(t.reversals>=3&&c.memory.task!=='SCOUT_RETREAT'){
-      const side=x<=1?7:x>=48?3:y<=1?1:y>=48?5:undefined;
-      const neighbor=side&&Game.map.describeExits(room)?.[side];
+      const arrival=t.crossings[t.crossings.length-1];
+      const arrivedFrom=arrival?.to===room&&now-arrival.tick<=16?arrival.from:undefined;
+      const neighbor=reversingExit(c.pos,t,arrivedFrom);
       if(neighbor){
-        const arrival=t.crossings[t.crossings.length-1];
-        const incoming=arrival?.from===neighbor&&arrival.to===room&&now-arrival.tick<=16&&t.outbound!==neighbor;
+        const incoming=arrivedFrom===neighbor&&t.outbound!==neighbor;
         if(incoming)blockEdge(c,m,neighbor,room,'EXIT_TILE_LOOP');
         else blockEdge(c,m,room,neighbor,'EXIT_TILE_LOOP');
         registry(m).loops++;t.reversals=0;

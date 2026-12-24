@@ -26,12 +26,18 @@ def interrupted(rows):
 
 
 def measure(mode, rows):
-    expected = {'split':3300, 'stranded':1800, 'campaign-only':800, 'campaign-capacity':80, 'campaign-danger':1450, 'interrupted':1800}
+    expected = {'split':3300, 'stranded':1800, 'campaign-only':800, 'campaign-capacity':80, 'corner-recovery':120, 'campaign-danger':1450, 'interrupted':1800}
     assert len(rows) == expected[mode], ('incomplete run', mode, len(rows))
     births = [(r['t'], name) for r in rows for name in r['born']]
     for r in rows:
         targets = [c[4] for c in r['scouts'] if c[4]]
         assert len(targets) == len(set(targets)), ('duplicate assignment',r['t'])
+    if mode == 'corner-recovery':
+        assert all(set(r['edges'])=={'W7N6/W7N5'} and r['loops']==1 for r in rows)
+        rooms=[(r['t'],c[1]) for r in rows for c in r['scouts'] if c[0]=='survey']
+        assert all(room!='W7N5' for _,room in rooms)
+        arrival=next(t for t,room in rooms if room=='W8N6')
+        return dict(blocked='W7N6/W7N5',alternative='W8N6',arrival=arrival,loops=1)
     if mode == 'campaign-capacity':
         initial=rows[0]
         homes={c[1] for c in initial['scouts'] if c[0].startswith('routine-')}
@@ -85,7 +91,7 @@ def measure(mode, rows):
 
 if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode',choices=['interrupted','split','campaign-only','campaign-capacity','campaign-danger','stranded'])
+    parser.add_argument('mode',choices=['interrupted','split','campaign-only','campaign-capacity','corner-recovery','campaign-danger','stranded'])
     parser.add_argument('samples',type=Path)
     args=parser.parse_args()
     print(json.dumps(measure(args.mode,read(args.samples)),indent=2))

@@ -6,6 +6,9 @@ links = None
 if variant=='split':
     homes={home,'W9N8','W4N4'}
     links=[(home,'W7N5'),('W9N8','W9N7'),('W4N4','W4N3'),('W4N3','W4N2'),('W4N2','W3N2')]
+elif variant=='corner-recovery':
+    homes={home}
+    links=[(home,'W8N6'),(home,'W7N5')]
 elif variant in ('campaign-only','campaign-danger'):
     homes={home}
     links=[(home,'W7N7')]
@@ -26,6 +29,8 @@ for a in range(1,10):
             other=f'W{a+dx}N{b+dy}'
             if links is not None and frozenset((room,other)) not in links:return '1'
             gateway=(x in (0,49) and 18<=y<=32) or (y in (0,49) and 18<=x<=32)
+            if variant=='corner-recovery' and {room,other}=={home,'W7N5'} and x==1:
+                gateway=True
             return '0' if gateway and 1<=a+dx<=9 and 1<=b+dy<=9 and 'W1N1' not in (room,other) else '1'
         room_terrain[room]=''.join(tile(x,y) for y in range(50) for x in range(50))
         if room in homes:
@@ -48,7 +53,9 @@ for a in range(1,10):
         obj('source',27,24,room,energy=1500,energyCapacity=1500)
 if variant=='campaign-danger':
     creep('danger','intruder',['attack','move'],24,24,'W7N7',foe)
-if variant not in ('campaign-only','campaign-danger'):
+if variant=='corner-recovery':
+    creep('survey','scout',['move'],1,48,home)
+elif variant not in ('campaign-only','campaign-danger'):
     creep('survey','scout',['move'],25,25 if variant=='campaign-capacity' else 1,home)
 if variant=='campaign-capacity':
     for room in ['W3N4','W4N4',home]:
