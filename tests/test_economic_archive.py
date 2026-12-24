@@ -2,6 +2,8 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
 
 
 def module(name):
@@ -40,6 +42,29 @@ class ArchiveTest(unittest.TestCase):
                 self.assertEqual(result['totals']['production'],energy)
                 self.assertEqual(result['missingOrUnresolvable'],gaps)
             self.assertIsNone(summary.report(db,7,9)['totals'])
+            db.close()
+
+    def test_stalled_ledger_stops_at_the_official_deadline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            db=collector.database(path)
+            mem=dict(observation={'current':window(1,100,7)},colonies={},samples=[],alerts={})
+            collector.archive(db,mem)
+            db.execute("UPDATE samples SET live=?", (collector.packed({'tick':100,'rooms':{}}),))
+            db.execute("INSERT INTO run VALUES (1,'A','default',100,400)")
+            db.commit()
+            ticks=iter([200,300,400])
+            args=SimpleNamespace(account='A',branch='default',directory=path,mcp=path,seed=None,
+                                 verified=True,once=False,interval=100,ticks=300)
+            with patch.object(collector,'credentials',return_value='token'), \
+                 patch.object(collector,'get',side_effect=lambda *_:{'time':next(ticks, None) or self.fail('polled beyond official stop tick')}), \
+                 patch.object(collector,'memory',return_value=mem), \
+                 patch.object(collector.time,'sleep',side_effect=lambda delay: self.assertGreater(delay,0)), \
+                 patch.object(collector.time,'time',return_value=0):
+                collector.collect(args)
+            self.assertEqual(db.execute('SELECT count(*) FROM samples').fetchone()[0],1)
+            self.assertEqual(db.execute("SELECT tick FROM events WHERE detail='collection deadline reached'").fetchone(),(400,))
+            self.assertEqual(summary.report(db,101,400)['missingOrUnresolvable'],[[101,400]])
             db.close()
 
 

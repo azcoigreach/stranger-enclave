@@ -111,7 +111,8 @@ if __name__=='__main__':
     if first is None:
         parser.error('No archived windows')
     start=args.start if args.start is not None else first
-    end=args.end if args.end is not None else last
+    finished=db.execute("SELECT stop FROM run WHERE EXISTS (SELECT 1 FROM events WHERE detail='collection deadline reached')").fetchone()
+    end=args.end if args.end is not None else (finished[0] if finished else last)
     if end<start:
         parser.error('Invalid tick range')
     print(json.dumps(report(db,start,end),indent=2))

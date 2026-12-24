@@ -83,7 +83,9 @@ def collect(args):
     token = credentials(args.mcp)
     db = database(args.directory)
     delay = 5
+    last_poll = 0
     while True:
+        at_deadline = False
         try:
             run = db.execute('SELECT account,branch,start,stop FROM run').fetchone()
             if not run or not getattr(args, 'verified', False):
@@ -98,18 +100,20 @@ def collect(args):
             else:
                 first = None
             last = db.execute('SELECT MAX(tick) FROM samples').fetchone()[0]
-            if run and last >= run[3]:
+            if run and (last >= run[3] or db.execute("SELECT 1 FROM events WHERE detail='collection deadline reached' LIMIT 1").fetchone()):
                 return
             now = get(token, 'game/time?shard=shard0')['time']
-            next_tick = min(last + args.interval, run[3]) if run else now
+            at_deadline = run is not None and now >= run[3]
+            next_tick = min(max(last, last_poll) + args.interval, run[3]) if run else now
             if now < next_tick and not args.once:
                 # The server clock is authoritative. Sleep less near the next checkpoint.
                 time.sleep(max(3, min(360, (next_tick-now)*4)))
                 continue
             mem = memory(token)
             tick = archive(db, mem)
+            last_poll = now
             if not run:
-                start = first if first is not None else db.execute('SELECT MIN(tick) FROM samples').fetchone()[0]
+                start = first if first is not None else now
                 with db:
                     db.execute('INSERT INTO run VALUES (1,?,?,?,?)', (account, branch, start, start+args.ticks))
             if db.execute('SELECT live FROM samples WHERE tick=?', (tick,)).fetchone()[0] is None:
@@ -125,12 +129,20 @@ def collect(args):
                         db.execute('INSERT INTO events VALUES (?,?,?)',(int(time.time()),tick,'live-only fields unavailable'))
             print(f'archived {tick}', flush=True)
             delay = 5
+            if at_deadline:
+                with db:
+                    db.execute('INSERT INTO events VALUES (?,?,?)',(int(time.time()),now,'collection deadline reached'))
+                return
             if args.once:
                 return
             time.sleep(5)
         except (OSError, ValueError, KeyError, StopIteration) as exc:
             with db:
                 db.execute('INSERT INTO events VALUES (?,?,?)',(int(time.time()),None,'read failed: '+type(exc).__name__))
+                if at_deadline:
+                    db.execute('INSERT INTO events VALUES (?,?,?)',(int(time.time()),now,'collection deadline reached'))
+            if at_deadline:
+                return
             if args.once:
                 raise SystemExit('Official read failed: '+type(exc).__name__)
             time.sleep(delay)
