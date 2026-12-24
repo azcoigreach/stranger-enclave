@@ -337,10 +337,16 @@ for(const [name,headroom,reserved,rc,dedicated] of [
  w.objects[w.h.constants.FIND_MY_CONSTRUCTION_SITES]=[site];
  w.bank.store.energy=50000+headroom;engineer.actionResults.withdraw=rc;
  const run=jobs=>w.h.load('economy.engineer').run(engineer,w.colony(),w.h.Memory.enclave.block,jobs);
- run(new Map([['pickup:bank',reserved]]));
+ const jobs=new Map([['pickup:bank',reserved]]);run(jobs);
  assert.equal(engineer.calls.find(c=>c.action==='withdraw')?.amount,50);
  assert.equal(!!engineer.memory.industryConstruction,dedicated);
- if(rc!==0)return;
+ if(rc!==0){
+  assert.equal(jobs.get('pickup:bank'),reserved);
+  const peer=w.engineer('near');w.record.budget.engineerWork=2;
+  w.h.load('economy.engineer').run(peer,w.colony(),w.memory.block,jobs);
+  assert.equal(peer.calls[0].amount,50);assert.equal(peer.memory.industryConstruction,true);
+  return;
+ }
  // Other pickups and the engineer's load have now settled.
  w.bank.store.energy=50000;engineer.store.energy=50;w.h.reset();engineer.calls=[];
  run(new Map());
