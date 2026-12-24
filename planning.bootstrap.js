@@ -87,6 +87,7 @@ function deliveryBuffer(colony,record,allowed){
 /** @param {ColonySnapshot} colony @param {ColonyRecord} record @param {() => boolean} allowed */
 function run(colony, record, allowed) {
   layout.observe(colony, record);
+  mature.cancelFailedProject(record);
   const project=record.industryProject;
   if(project){
     const limit=CONTROLLER_STRUCTURES[project.type][colony.controller.level] || 0;

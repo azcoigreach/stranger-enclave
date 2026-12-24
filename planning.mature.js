@@ -20,6 +20,14 @@ function access(colony,buildings) {
   for(const p of [...natural.map(s=>s.pos),...buildings])if(!grid.neighbors(cell(p)).some(i=>reachable.has(i)))return false;
   return colony.room.find(FIND_EXIT).every(p=>reachable.has(cell(p)));
 }
+/** Retire a placement pledge when its mature footprint has been rejected.
+ * @param {ColonyRecord} record */
+function cancelFailedProject(record){
+  const status=record.mature?.status;
+  if(record.industryProject && status && (status.startsWith('NO_SPACE_') || status==='FINAL_ACCESS_FAILED' ||
+    status==='NO_ROOM_FOR_TEN_LABS' || status==='EXISTING_LABS_NEED_LAYOUT_REVIEW' || status==='FIXED_MINERAL_CLEARANCE_REQUIRED'))
+    delete record.industryProject;
+}
 /** Reserve a complete legal RCL8 footprint before approving an enclosure. Small lab
  * constraint groups are translated over terrain; the rest remains distributed and connected.
  * Drafts are plain coordinates and can resume across serialization/global resets.
@@ -35,7 +43,12 @@ function run(colony,record,perimeter,allowed) {
   let plan=record.mature;
   if(!plan || plan.version!==2 || plan.policyKey!==policyKey() || plan.footprint!==footprint)plan=record.mature={version:2,policyKey:policyKey(),status:'RESERVING',buildings:unique,cursor:0,labCursor:0,footprint,insideTiles:perimeter.inside.length,
     buildingArea:perimeter.inside.filter(i=>safePosition({x:i%50,y:Math.floor(i/50)},perimeter))};
-  if(plan.status==='RESERVED' || !allowed())return;
+  if(plan.status!=='RESERVED' && allowed())advance(colony,plan,types,perimeter,allowed);
+  cancelFailedProject(record);
+}
+/** @param {ColonySnapshot} colony @param {NonNullable<ColonyRecord['mature']>} plan
+ * @param {BuildableStructureConstant[]} types @param {PerimeterPlan} perimeter @param {()=>boolean} allowed */
+function advance(colony,plan,types,perimeter,allowed){
   const inside=new Set(perimeter.inside),lanes=new Set((perimeter.routes||[]).map(cell)),terrain=colony.room.getTerrain();
   const anchor=colony.room.storage?.pos || colony.spawns[0].pos;
   const blocked=new Set(plan.buildings.map(cell));
@@ -71,4 +84,4 @@ function run(colony,record,perimeter,allowed) {
   }
   plan.status=plan.cursor>=candidates.length?`NO_SPACE_${type}`:'RESERVING';
 }
-module.exports={run,access,safePosition,policyKey};
+module.exports={run,access,safePosition,policyKey,cancelFailedProject};

@@ -17,6 +17,15 @@ function sponsorFloor(room,useProvision=true){
   return Math.max(config.reserveFloor,(room?.energyCapacityAvailable||0)*10,level===5 && useProvision ? defense-provision() : defense);
 }
 
+/** A continuing claim precedes junior capital. Storage pickups and unpaid spawn
+ * energy are already owed in both the sponsor and the displaced mining colony.
+ * @param {ColonyRecord} record @param {Room|undefined} room @param {boolean} continuing */
+function collateral(record,room,continuing){
+  const funding=require('economy.funding');
+  const capital=continuing ? 0 : (record.investment?.remaining || 0)+(record.replacementReserve || 0);
+  return Math.max(record.growth?.extra || 0,funding.project(record))+(record.forwardReserve || 0)+
+    (record.spawnRefill?.amount || 0)+funding.queuedEnergy(record,room)+capital;
+}
 /** @param {BotMemory} memory @param {string} home @param {string} target */
 function assess(memory,home,target){
   /** @type {Record<string,number>} */ const bridges={};
@@ -28,9 +37,7 @@ function assess(memory,home,target){
   const operatingGap=Math.ceil(Math.max(0,record ? -growth.uncommittedIncome(record) : 0)*CREEP_LIFE_TIME);
   const funding=require('economy.funding');
   const continuing=m?.home===home && m.target===target;
-  const capital=continuing ? 0 : (record?.investment?.remaining || 0)+(record?.replacementReserve || 0);
-  const allocated=record ? Math.max(record.growth?.extra || 0,funding.project(record))+capital : 0;
-  const required=floor+allocated+(record?.forwardReserve || 0)+prior+operatingGap;
+  const required=floor+(record ? collateral(record,room,continuing) : 0)+prior+operatingGap;
   let shortfall=Math.max(0,required+(record?.campaignReserve||0)+remaining-(storage?.store.getUsedCapacity(RESOURCE_ENERGY)||0));
   const result=(/** @type {string} */ reason)=>({reason,shortfall,bridges});
   if(!room?.controller?.my || !storage?.my || !storage.isActive())return result('NEED_STORAGE');
@@ -71,8 +78,7 @@ function assess(memory,home,target){
     if(!amount)continue;
     if(origin.incomeBridge && origin.incomeBridge.mission!==m?.id)return result('REMOTE_INCOME_BRIDGE');
     const protection=name===home ? required+(record.campaignReserve || 0)+remaining :
-      funding.floor(origin)+Math.max(origin.growth.extra,funding.project(origin))+(origin.forwardReserve || 0)+
-      (continuing ? 0 : (origin.investment?.remaining || 0)+(origin.replacementReserve || 0));
+      funding.floor(origin)+collateral(origin,Game.rooms[name],continuing);
     shortfall=Math.max(0,protection+amount-(bank?.store.energy || 0));
     if(shortfall)return result('REMOTE_INCOME_BRIDGE');
     bridges[name]=amount;

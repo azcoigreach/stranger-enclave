@@ -21,11 +21,13 @@ function run(creep,colony,block,reservations) {
     s.my && s.store.getUsedCapacity(RESOURCE_ENERGY)>=500);
   const urgent=towerCover && recovery.some(s=>s!==critical) ? undefined : critical;
   const funding=require('economy.funding');
-  const available=stored-(reservations.get('pickup:'+storage.id)||0);
+  const reserved=reservations.get('pickup:'+storage.id)||0;
+  const available=stored-reserved;
+  const backlog=budget.industryBacklog || 0;
+  const ordinaryCash=backlog ? available-funding.protectedCash(record,undefined,stored,colony.room) : available;
   const energy=creep.store.getUsedCapacity(RESOURCE_ENERGY);
   if(!energy)delete creep.memory.industryConstruction;
-  const projectOnly=(budget.industryBacklog || 0)>0 && (creep.memory.industryConstruction ||
-    available<=funding.protectedCash(record,undefined,stored,colony.room) &&
+  const projectOnly=backlog>0 && (creep.memory.industryConstruction || ordinaryCash<=0 &&
     available>funding.protectedCash(record,'construction',stored,colony.room));
   const site=colony.sites.filter(s=>!projectOnly || funding.industryTypes.some(t=>t===s.structureType)).sort((a,b)=>{
     const priority=(/** @type {BuildableStructureConstant} */ t)=>t===STRUCTURE_RAMPART ? 0 : t===STRUCTURE_WALL ? 2 : 1;
@@ -38,16 +40,16 @@ function run(creep,colony,block,reservations) {
     const workAhead=assigned.slice(0,Math.max(0,index)).reduce((sum,c)=>sum+c.getActiveBodyparts(WORK),0);
     if(!urgent && guard?.creep!==creep.name && workAhead>=budget.engineerWork){creep.memory.task='ENGINEER_FUNDING_PAUSE';return;}
 
-    const reserved=reservations.get(`pickup:${storage.id}`)||0;
     const project=site && funding.industryTypes.some(type=>type===site.structureType) && guard?.creep!==creep.name;
     const floor=urgent ? 0 : recovery.length ? policy.operatingReserve(colony,record) :
       funding.protectedCash(record,project ? 'construction' : undefined,stored,colony.room);
-    const available=stored-reserved-floor;
-    const amount=Math.min(available,creep.store.getFreeCapacity(RESOURCE_ENERGY));
+    const amount=Math.min(available-floor,creep.store.getFreeCapacity(RESOURCE_ENERGY));
     if (amount<=0) {creep.memory.task='ENGINEER_RESERVE_PAUSE';return;}
-    reservations.set(`pickup:${storage.id}`,reserved+amount);
     creep.memory.task='ENGINEER_WITHDRAW';creep.memory.lastAction=creep.withdraw(storage,RESOURCE_ENERGY,amount);
-    if(creep.memory.lastAction===OK && projectOnly && project && !urgent && !recovery.length)creep.memory.industryConstruction=true;
+    if(creep.memory.lastAction===OK){
+      reservations.set(`pickup:${storage.id}`,reserved+amount);
+      if(project && backlog>0 && amount>ordinaryCash && !urgent && !recovery.length)creep.memory.industryConstruction=true;
+    }
     if (creep.memory.lastAction===ERR_NOT_IN_RANGE) movement.move(creep,storage.pos,1,block);
     return;
   }

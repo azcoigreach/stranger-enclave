@@ -10,6 +10,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 - Reconcile actual forwarding pickups, settled industry cargo and shipment fees across resets. A stalled courier can recover or fund a minimum replacement while preserving prior obligations (#111).
 
+- Keep mixed engineer loads on funded construction, release failed layout pledges, and cover outstanding spawn refills and storage pickups before funding claims (#111).
+
 [PR #122](https://github.com/azcoigreach/stranger-enclave/pull/122)
 
 ## [0.2.120]
