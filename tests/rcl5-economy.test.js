@@ -324,3 +324,26 @@ test('a recovery engineer without project funding keeps its perimeter repair',()
  w.objects[w.h.constants.FIND_MY_CONSTRUCTION_SITES]=[{id:'lab',structureType:'lab',pos:w.at(32,30),progress:0,progressTotal:5000}];
  w.h.load('economy.engineer').run(e,w.colony(),w.memory.block,new Map());assert.equal(e.calls[0]?.target,gate);
 });
+
+for(const [name,headroom,reserved,rc,dedicated] of [
+ ['mixed',60,0,0,true],['one pledged energy',99,0,0,true],
+ ['earlier pickup',110,30,0,true],['entirely ordinary',100,0,0,false],
+ ['rejected mixed pickup',60,0,-9,false]
+])test('engineer load ownership across reset: '+name,()=>{
+ const w=world(),engineer=w.engineer('builder'),gate=w.barrier('gate','rampart',100000);
+ const site={id:'lab',structureType:'lab',pos:w.at(32,30),progress:4950,progressTotal:5000};
+ w.record.perimeter={version:2,tiles:[{type:'rampart',x:gate.pos.x,y:gate.pos.y}]};
+ w.record.budget={reserveFloor:50000,industryBacklog:50,engineerWork:1};
+ w.objects[w.h.constants.FIND_MY_CONSTRUCTION_SITES]=[site];
+ w.bank.store.energy=50000+headroom;engineer.actionResults.withdraw=rc;
+ const run=jobs=>w.h.load('economy.engineer').run(engineer,w.colony(),w.h.Memory.enclave.block,jobs);
+ run(new Map([['pickup:bank',reserved]]));
+ assert.equal(engineer.calls.find(c=>c.action==='withdraw')?.amount,50);
+ assert.equal(!!engineer.memory.industryConstruction,dedicated);
+ if(rc!==0)return;
+ // Other pickups and the engineer's load have now settled.
+ w.bank.store.energy=50000;engineer.store.energy=50;w.h.reset();engineer.calls=[];
+ run(new Map());
+ assert.equal(engineer.calls[0].target,dedicated?site:gate);
+ gate.hits=1;engineer.calls=[];run(new Map());assert.equal(engineer.calls[0].target,gate);
+});

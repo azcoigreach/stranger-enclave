@@ -852,3 +852,28 @@ test('a donor below its operating floor can recover a completed outbound stage',
  h.load('industry.local').haul(colonies[0],src,memory,new Set());
  assert.equal(src.industry.haul?.from,a.room.terminal.id);
 });
+
+for(const status of ['NO_SPACE_terminal','FINAL_ACCESS_FAILED','NO_ROOM_FOR_TEN_LABS','FIXED_MINERAL_CLEARANCE_REQUIRED',
+ 'EXISTING_LABS_NEED_LAYOUT_REVIEW','RESERVING','RESERVING_LABS','RESERVED'])test('saved construction pledge after planner outcome '+status,()=>{
+ const h=harness(),{room}=h.addRoom('W5N1',{level:6});
+ room.storage={store:{energy:105000}};h.constants.CONTROLLER_STRUCTURES.extractor[6]=1;
+ const m=h.load('core.memory').initialize();
+ m.colonies[room.name]={budget:{reserveFloor:100000,industryBacklog:200},mature:{status},
+   industryProject:{type:'extractor',cost:5000}};
+ h.reset();const record=h.Memory.enclave.colonies[room.name],col=h.load('colony.snapshot').create(room);
+ col.sites=Array(3).fill({structureType:'road',pos:room.getPositionAt(20,20)});
+ h.load('planning.bootstrap').run(col,record,()=>false);
+ assert.equal(record.planning,'CONSTRUCTION_BACKLOG');
+ const waiting=['RESERVING','RESERVING_LABS','RESERVED'].includes(status);
+ assert.equal(record.industryProject?.cost,waiting?5000:undefined);
+ assert.equal(h.load('industry.stock').spendable(record,room),waiting?0:4800);
+});
+
+test('renewal of an adopted mature plan releases a failed construction pledge on the planning tick',()=>{
+ const h=harness(),{room}=h.addRoom('W5N1',{level:6}),col=h.load('colony.snapshot').create(room);
+ const record={perimeter:{version:2,tiles:[],inside:[]},mature:{status:'RESERVED',policyKey:'old'},
+   industryProject:{type:'extractor',cost:5000}};
+ const run=allow=>h.load('planning.envelope').run(col,record,()=>allow);
+ run(false);assert.equal(record.mature.status,'RESERVING');assert.equal(record.industryProject.cost,5000);
+ run(true);assert.equal(record.mature.status,'NO_ROOM_FOR_TEN_LABS');assert.equal(record.industryProject,undefined);
+});

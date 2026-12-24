@@ -127,3 +127,42 @@ test('saving for an unfunded mine cannot revoke an already funded claim',()=>{
   w.update();assert.equal(w.m.claimMission?.id,id);
   bank.store.energy--;w.update();assert.equal(w.m.claimMission,undefined);
 });
+
+for(const owner of ['sponsor','former mine sponsor'])test('claim admission protects unpaid storage legs of the '+owner,()=>{
+ const {h,a,b,m,setup,api}=world(),donor=owner==='sponsor'?a:h.addRoom('W3N2',{level:6});
+ if(donor!==a)setup(donor);
+ const room=donor.room,record=m.colonies[room.name];
+ room.controller.level=6;room.storage.id='bank';room.energyAvailable=200;
+ Object.assign(record,{budget:{reserveFloor:100000},growth:{balance:0,extra:2000},
+   investment:{remaining:2050},spawnRefill:{bank:'bank',amount:600,tick:h.Game.time,pool:200}});
+ const assess=()=>api().assess(h.Memory.enclave,a.room.name,b.room.name);
+ let allocation=api().provision();
+ if(donor!==a){
+   record.expansion={remotes:[{room:b.room.name,reason:'ACTIVE',travel:20,carry:5,reserve:false,deliverySample:{rate:6,tick:1}}]};
+   allocation=Math.ceil(h.load('economy.growth').displaced(record,b.room.name)*1500);
+   assert.ok(allocation>0);
+ }
+ room.storage.store.energy=100000+2000+2050+allocation;
+ const reason=donor===a?'RESERVE_SHORTFALL':'REMOTE_INCOME_BRIDGE';
+ assert.equal(assess().reason,reason);assert.equal(assess().shortfall,600);
+ h.reset();h.context.PathFinder.search=()=>({incomplete:false,path:[a.spawn.pos]});
+ const live=h.Memory.enclave.colonies[room.name];
+ const refill=amount=>{room.energyAvailable+=amount;h.Game.time++;h.load('economy.investment').reconcileRefill(live,room);};
+ refill(200);assert.equal(assess().shortfall,400);
+ refill(400);assert.equal(assess().reason,'FUNDED');
+ live.industry={haul:{from:'bank',to:'terminal',resource:'energy',amount:75}};
+ assert.equal(assess().reason,reason);assert.equal(assess().shortfall,75);
+ room.storage.store.energy+=75;assert.equal(assess().reason,'FUNDED');
+});
+
+test('a continuing claim keeps its priority over junior capital and still covers an unpaid refill',()=>{
+ const {h,a,b,m,api,update}=world();
+ update();assert.ok(m.claimMission);
+ const r=m.colonies[a.room.name];r.investment={remaining:2650};
+ a.room.storage.store.energy=50000;
+ const assess=()=>api().assess(m,a.room.name,b.room.name);
+ assert.equal(assess().reason,'FUNDED');
+ r.spawnRefill={bank:'bank',amount:600,tick:h.Game.time,pool:200};
+ assert.equal(assess().shortfall,600);
+ a.room.storage.store.energy+=600;assert.equal(assess().reason,'FUNDED');
+});
