@@ -239,3 +239,27 @@ test('during reserve recovery only funded workers consume the controller link un
   run(extra);assert.ok(!extra.calls.some(c=>c.action==='withdraw'));
   w.controller.ticksToDowngrade=10;extra.calls=[];run(extra);assert.equal(extra.calls[0].target,receiver);
 });
+
+test('engineer staffing distinguishes funded industry sites from ordinary work at the protected balance',()=>{
+ const w=world(),site={id:'site',structureType:'lab',pos:w.at(30,30),progress:0,progressTotal:5000};
+ w.room.controller.level=6;w.bank.store.energy=105000;w.record.investment={remaining:10000};
+ w.objects[w.h.constants.FIND_MY_CONSTRUCTION_SITES]=[site];
+ const budget=()=>w.h.load('economy.budget').update(w.colony(),w.record);
+ budget();assert.ok(w.record.budget.engineerWork>0,'funded lab builders');
+ const e=w.engineer('builder');w.h.load('economy.engineer').run(e,w.colony(),w.memory.block,new Map());
+ assert.equal(e.calls[0]?.action,'withdraw');
+ site.structureType='road';delete w.record.investment;
+ w.record.forwardReserve=5000;budget();assert.equal(w.record.budget.engineerWork,0);
+});
+
+test('two distributors share a one-energy priority refill and independently free storage',()=>{
+ for(const free of [0,20]){
+  const w=world();w.link('hub',24,23);w.link('receiver',11,10);
+  w.spawn.store.energy=299;w.room.energyAvailable=1799;
+  w.bank.store.energy=51300+free;w.record.budget={reserveFloor:50000};w.record.investment={remaining:1300};
+  const jobs=new Map(),carriers=['first','second'].map(n=>w.h.addWorker(w.room,n));
+  for(const c of carriers){c.memory.role='distributor';w.h.load('economy.hauler').run(c,w.colony(),w.memory.block,jobs);}
+  assert.equal(carriers[0].calls.find(c=>c.action==='withdraw')?.amount,free+1);
+  assert.equal(jobs.get('pickup:bank'),free+1);
+ }
+});

@@ -704,3 +704,40 @@ test('a direct purchase and an internal send respect the same partially reserved
   h.load('industry.terminal').run(colonies,memory);
   assert.deepEqual(sent,[['energy',800,a.room.name]]);
 });
+
+test('an assigned terminal energy pickup survives a junior pledge, reset and partial delivery',()=>{
+ const h=harness(),{room}=h.addRoom('W5N1',{level:6}),col=h.load('colony.snapshot').create(room);
+ room.storage={id:'bank',structureType:'storage',room,my:true,isActive:()=>true,store:typedStore({energy:101000},1000000)};
+ room.terminal={id:'terminal',structureType:'terminal',room,my:true,isActive:()=>true,store:typedStore({energy:0},300000)};
+ h.Game.getObjectById=id=>id==='bank'?room.storage:room.terminal;
+ const mem=h.load('core.memory').initialize(),rec=mem.colonies[room.name]={budget:{reserveFloor:100000},investment:{remaining:2650},
+  industry:{haul:{from:'bank',to:'terminal',resource:'energy',amount:900},stock:{},demand:{},transit:{}}};
+ const c=h.addWorker(room,'runner');c.memory.role='industryHauler';
+ h.reset();const live=h.Memory.enclave.colonies[room.name],sys=h.load('industry.local');
+ sys.run(col,live,h.Memory.enclave,new Set());
+ assert.equal(live.industry.haul?.amount,900);
+ const jobs=new Map([['pickup:bank',200]]);
+ sys.haul(col,live,h.Memory.enclave,new Set(),jobs);
+ assert.equal(c.calls.at(-1)?.action,'withdraw');assert.equal(c.calls.at(-1).amount,50);
+ assert.equal(h.load('economy.investment').progress(room,live,2650,jobs).available,0);
+ room.terminal.store.energy=50;room.storage.store.energy-=50;h.Game.time++;
+ sys.run(col,live,h.Memory.enclave,new Set());assert.equal(live.industry.haul.amount,850);
+ room.terminal.store.energy=900;h.Game.time++;sys.run(col,live,h.Memory.enclave,new Set());
+ assert.equal(live.industry.haul,undefined);
+});
+
+test('a funded extractor retains its pledge on CPU and placement deferrals across reset',()=>{
+ const h=harness(),{room}=h.addRoom('W5N1',{level:6}),C=h.constants;
+ C.CONTROLLER_STRUCTURES.link[6]=0;C.CONTROLLER_STRUCTURES.extractor[6]=1;C.CONSTRUCTION_COST.extractor=5000;
+ const b={type:'extractor',x:14,y:20};
+ room.storage={store:{energy:105000}};
+ const mem=h.load('core.memory').initialize();
+ mem.colonies[room.name]={budget:{reserveFloor:100000},perimeter:{version:2,tiles:[],inside:[1014]},
+  mature:{version:2,status:'RESERVED',policyKey:h.load('planning.mature').policyKey(),buildings:[b]},
+  industryProject:{type:'extractor',cost:5000,requiredStorage:105000},investment:{remaining:2650}};
+ const rec=()=>h.Memory.enclave.colonies[room.name];
+ const run=allowed=>h.load('planning.bootstrap').run(h.load('colony.snapshot').create(room),rec(),()=>allowed);
+ run(false);assert.equal(rec().industryProject?.cost,5000);h.reset();
+ room.createConstructionSite=()=>-8;run(true);assert.equal(rec().industryProject?.cost,5000);
+ room.createConstructionSite=()=>0;run(true);assert.equal(rec().industryProject,undefined);
+});

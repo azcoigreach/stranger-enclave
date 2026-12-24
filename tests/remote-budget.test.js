@@ -1074,3 +1074,18 @@ for(const saved of [0,500])test('a fully funded replacement provision remains us
  const req=w.request();assert.equal(req?.role,'reserver');assert.equal(req.sourceId,w.other.sourceId);
  assert.equal(rec.investment.remaining,1300);assert.equal(rec.investment.gap,1300-saved);
 });
+
+test('committed remote purchases protect a delayed spawn refill and release only observed replenishment',()=>{
+ const w=fundedStartup();w.h.addWorker(w.home.room,'local1');w.h.addWorker(w.home.room,'local2');
+ w.home.room.storage.store.energy=w.record.budget.reserveFloor+3250;
+ const run=()=>{w.h.load('economy.production').request=()=>null;
+  w.h.load('economy.spawn').run(w.colony(),w.h.Memory.enclave,w.recordNow());};
+ const spendable=()=>w.h.load('industry.stock').spendable(w.recordNow(),w.home.room);
+ w.home.spawn.result=-6;run();assert.equal(spendable(),0);
+ w.home.spawn.result=0;run();assert.equal(w.record.investment.remaining,2050);assert.equal(spendable(),0);
+ w.h.reset();w.home.room.energyAvailable=600;w.home.spawn.spawning={name:'remote'};
+ const tick=t=>{w.h.Game.time=t;w.h.load('main').loop();};
+ tick(21);assert.equal(spendable(),0);
+ w.home.room.energyAvailable=1100;tick(22);assert.equal(spendable(),500);
+ w.home.room.energyAvailable=1800;tick(23);assert.equal(spendable(),1200);
+});
