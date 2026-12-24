@@ -91,4 +91,14 @@ function plan(colony, record) {
   return { specialized: true, sources, workerWork: reserveMode ? Math.min(workerWork, 4) : workerWork, income };
 }
 
-module.exports = { savingForIndustry, recovering, specialized, parts, plan, canCarry, sourceHaulers };
+/** Mirror the spawn coordinator's rescue and replacement accounting without issuing intents.
+ * @param {ColonySnapshot} colony */
+function localWorkforce(colony) {
+  const generalists = [...colony.workers.filter(c => c.memory.role === 'bootstrap'),
+    ...Object.values(Game.creeps).filter(c=>c.memory.role==='bootstrap'&&c.memory.home===colony.room.name&&c.memory.evacuation&&c.room.name!==colony.room.name)];
+  const leadTime = require('core.config').maxWorkerUnits * 3 * CREEP_SPAWN_TIME + 50;
+  const viable = generalists.filter(c => c.spawning || (c.ticksToLive || 0) > leadTime).length;
+  const pending = colony.spawns.filter(s => s.spawning && !Game.creeps[s.spawning.name] && !['defender','spawnGuard'].includes(Memory.creeps[s.spawning.name]?.role||'')).length;
+  return {generalists,viable,pending};
+}
+module.exports = { localWorkforce, savingForIndustry, recovering, specialized, parts, plan, canCarry, sourceHaulers };

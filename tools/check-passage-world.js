@@ -2,13 +2,14 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const rows=fs.readFileSync(process.argv[2],'utf8').trim().split('\n').map(line=>JSON.parse(line));
 if(process.argv[3]==='scout-wall'){
-  const survey=rows.find(r=>r.scout?.roomName==='W8N6' && r.surveyed===r.t);
+  const scoutIn=(r,room)=>(r.scoutRooms||[r.scout?.roomName]).includes(room);
+  const survey=rows.find(r=>scoutIn(r,'W8N6') && r.surveyed===r.t);
   const opened=rows.find(r=>r.wallCount===47 && r.wall===undefined && r.opened===1);
   assert.ok(survey && opened && survey.t<opened.t,'scout surveys another room before the opening');
   assert.ok(rows.some(r=>r.goals?.includes('exit/W6N6/W5N6')),'blocked exit recorded');
   assert.ok(rows.every(r=>r.otherWallsIntact!==false && !Object.keys(r.alerts).length));
   assert.ok(opened.totalSpent>750,'the opening required replacement workers');
-  const reuse=rows.find(r=>r.t>=opened.t && r.scout?.roomName==='W5N6' && r.beyond===r.t);
+  const reuse=rows.find(r=>r.t>=opened.t && scoutIn(r,'W5N6') && r.beyond===r.t);
   assert.ok(reuse,'scout reaches the survey beyond the completed opening');
   console.log({survey:survey.t,opened:opened.t,spent:opened.totalSpent,reuse:reuse.t});
   process.exit(0);

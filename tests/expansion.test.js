@@ -435,7 +435,8 @@ test('a failed optional remote survey cannot suppress emergency home spawning',(
 
 
 test('ordinary storage construction does not suppress a missing scout',()=> {
-  const {h,colony,memory,record}=setup();
+  const {h,home,colony,memory,record}=setup();
+  for(const id of [1,2])h.addWorker(home.room,'local'+id);
   record.layout={version:1,buildings:[{type:'storage',x:40,y:17}]};
   const request=h.load('operations.remote').request(colony(),memory,record);
   assert.equal(request && request.role,'scout');
@@ -443,7 +444,8 @@ test('ordinary storage construction does not suppress a missing scout',()=> {
 });
 
 test('storage construction allows aging scout replacement but counts pending scouts',()=> {
-  const {h,colony,memory,record,role}=setup();
+  const {h,home,colony,memory,record,role}=setup();
+  for(const id of [1,2])h.addWorker(home.room,'local'+id);
   record.layout={version:1,buildings:[{type:'storage',x:40,y:17}]};
   const scout=role('scout','scout');scout.body=[{type:'move',hits:100}];scout.ticksToLive=70;
   const request=()=>h.load('operations.remote').request(colony(),h.Memory.enclave,h.Memory.enclave.colonies.E23S47);

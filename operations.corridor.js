@@ -14,7 +14,7 @@ function search(origin,goal,range,memory,home,objective,occupancy=true,avoidEnem
     // A creep can leave its current room after the route has become unsafe.
     if(name===origin.roomName&&origin.roomName!==goal.roomName)return true;
     if(name===objective)return !Game.rooms[name]?.find(FIND_STRUCTURES).some(s=>s.structureType===STRUCTURE_INVADER_CORE);
-    return intel.safe(record,memory.intel[home]?.owner||'');
+    return intel.safe(record,intel.username());
   };
   if(!permit(origin.roomName)||!permit(goal.roomName))return null;
   const route=PathFinder.search(origin,{pos:goal,range},{plainCost:1,swampCost:5,maxOps:12000,

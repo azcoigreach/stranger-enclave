@@ -23,14 +23,10 @@ function bodyFor(energy, active) {
  */
 function run(colony, memory, record) {
   const plan = colony.demand = demand.plan(colony, record);
-  const generalists = [...colony.workers.filter(c => c.memory.role === 'bootstrap'),
-    ...Object.values(Game.creeps).filter(c=>c.memory.role==='bootstrap'&&c.memory.home===colony.room.name&&c.memory.evacuation&&c.room.name!==colony.room.name)];
+  const {generalists,viable,pending}=demand.localWorkforce(colony);
   const active = generalists.filter(c => !c.spawning);
   const desired = Math.max(2, Math.min(6, colony.sources.length * 2));
   let body = bodyFor(colony.room.energyAvailable, active.length);
-  const leadTime = config.maxWorkerUnits * 3 * CREEP_SPAWN_TIME + 50;
-  const viable = generalists.filter(c => c.spawning || (c.ticksToLive || 0) > leadTime).length;
-  const pending = colony.spawns.filter(s => s.spawning && !Game.creeps[s.spawning.name] && !['defender','spawnGuard'].includes(Memory.creeps[s.spawning.name]?.role||'')).length;
   record.workers = colony.workers.filter(c => !c.spawning).length;
   record.desired = plan.specialized ? undefined : desired;
   record.staffing = plan.specialized ? {
@@ -48,6 +44,7 @@ function run(colony, memory, record) {
   const combat=defense.request(colony,memory);
   const evacuated=Object.values(Game.creeps).some(c=>c.memory.home===colony.room.name&&c.memory.evacuation?.room===colony.room.name);
   if(viable+pending>=2&&evacuated&&memory.defense?.rooms[colony.room.name]?.mode!=='clear'&&memory.defense?.rooms[colony.room.name]){
+    record.scoutSuppressedSince??=Game.time;
     if(!combat){record.reason='DEFENSE_EVACUATION';return;}
     request=combat;body=request.body;
   } else if (plan.specialized && viable + pending >= 2) {
@@ -58,7 +55,12 @@ function run(colony, memory, record) {
     const support=require('expansion.bootstrap').request(colony,memory);
     if(support && (!request || request.priority>3))request=support;
     request=request||require('operations.pressure').request(colony,memory);
-    request=request || require('expansion.mission').request(colony,memory) || require('operations.keeper').request(colony,memory) || operations.request(colony,memory,record);
+    request=request || require('expansion.mission').request(colony,memory) || require('operations.keeper').request(colony,memory);
+    if(request)record.scoutSuppressedSince??=Game.time;
+    else{
+      delete record.scoutSuppressedSince;
+      request=operations.request(colony,memory,record);
+    }
     request=request||require('operations.salvage').request(colony,memory);
     request=request||require('operations.passage').request(colony,memory);
     request=request||require('industry.local').request(colony,record);
@@ -78,6 +80,7 @@ function run(colony, memory, record) {
     memory: { role, ...(['pioneer','supply'].includes(role)?{missionId:mission?.id}:{}), home: colony.room.name, working: false, ...(request?.defenseRoom ? {defenseRoom:request.defenseRoom} : {}), ...(request && request.targetRoom ? {targetRoom:request.targetRoom,...(role==='scout' ? {scoutSince:Game.time} : {})} : {}), ...(request && request.sourceId ? { sourceId: request.sourceId } : {}) },
   });
   if(result===OK){
+    if(role==='scout')require('operations.survey').accepted(memory,name,colony.room.name,request?.targetRoom);
     const job=record.industry?.haul,draw=request?.industryDraw || 0;
     if(job && draw){
       job.amount=Math.max(0,job.amount-draw);
