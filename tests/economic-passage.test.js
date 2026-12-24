@@ -71,7 +71,13 @@ test('serialized shared job opens only the two blocking layers and stops before 
   }
   m().passage.worker='crew';act();assert.deepEqual(hits,['3,3']);
   h.reset();w.install();h.Game.time++;act();assert.deepEqual(hits,['3,3','4,3']);
+  const edge=goal.home+'/'+goal.room, unrelated='W8N4/W8N5';
+  m().survey={edges:{[edge]:999,[unrelated]:999},leases:{},loops:0,campaignAfter:0};
+  const survey=h.load('operations.survey'), cached=survey.schedule(m());
+  worker.memory.surveyRetries=[{from:goal.home,to:goal.room,until:999},{from:'W8N4',to:'W8N5',until:999}];
   h.Game.time++;act();assert.equal(m().passage,undefined);
+  assert.equal(m().survey.edges[edge],undefined);assert.equal(m().survey.edges[unrelated],999);
+  assert.equal(worker.memory.surveyRetries.length,1);assert.notEqual(survey.schedule(m()),cached);
   assert.equal(m().lastPassage.opened,2);assert.equal(m().lastPassage.objectives.length,2);
   assert.equal(objects.length,12);assert(objects.every(s=>s.hits===10000));
 });
