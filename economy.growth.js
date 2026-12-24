@@ -21,7 +21,7 @@ const bridgeReserve=require('economy.funding').bridge;
 /** @param {ColonyRecord} record @param {number} [stored] */
 function target(record,stored) {
   const funding=require('economy.funding');
-  return funding.protectedCash(record,'forward',stored)+(record.claimReserve ? 0 : Math.max(0,(record.growth?.extra || 0)-funding.project(record)));
+  return funding.protectedCash(record,'forward',stored);
 }
 
 /** @param {ColonyRecord} record */

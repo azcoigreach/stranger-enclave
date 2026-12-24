@@ -26,19 +26,36 @@ function claimSupport(rec){
   return Math.max(0,(rec.growth.extra || 0)-project(rec))+
     Math.ceil(Math.max(0,-require('economy.growth').uncommittedIncome(rec))*CREEP_LIFE_TIME);
 }
+/** Only the outstanding storage leg still needs cash. Cargo in flight has already been paid.
+ * @param {ColonyRecord} rec @param {Room} [room] */
+function queuedEnergy(rec,room){
+  const job=rec.industry?.haul;
+  if(!job || job.resource!==RESOURCE_ENERGY)return 0;
+  const source=room?.storage || Game.getObjectById?.(job.from);
+  if(!source || source.id!==job.from || source.structureType && source.structureType!==STRUCTURE_STORAGE)return 0;
+  const home=room || source.room;
+  if(!home)return 0;
+  const carried=require('industry.stock').crew(home).reduce((n,c)=>{
+    const trip=c.memory.industryJob;
+    return n+(trip?.from===job.from && trip.to===job.to && trip.resource===job.resource ? c.store.energy : 0);
+  },0);
+  return Math.max(0,job.amount-carried);
+}
 /** Ordinary expenses save the whole outstanding quote. Existing contracts can draw
  * their own funds when the colony has only partially financed the next mine.
- * @param {ColonyRecord} rec @param {'startup'|'industry'|'forward'|'replacement'|'campaign'|'construction'} [owner]
- * @param {number} [stored] */
-function protectedCash(rec,owner,stored){
+ * @param {ColonyRecord} rec @param {'startup'|'industry'|'forward'|'replacement'|'campaign'|'construction'|'haul'} [owner]
+ * @param {number} [stored] @param {Room} [room] */
+function protectedCash(rec,owner,stored,room){
   const industry=project(rec),forward=rec.forwardReserve || 0;
-  const senior=floor(rec)+bridge(rec)+industry+forward+claimSupport(rec);
+  const haul=queuedEnergy(rec,room);
+  const development=owner==='forward' && !rec.claimReserve ? Math.max(0,(rec.growth?.extra || 0)-industry) : 0;
+  const senior=floor(rec)+bridge(rec)+industry+forward+claimSupport(rec)+development+haul+(rec.spawnRefill?.amount || 0);
   let capital=(owner==='startup' ? 0 : rec.investment?.remaining || 0)+
     (owner==='replacement' ? 0 : rec.replacementReserve || 0);
-  if(stored!==undefined && (owner==='industry' || owner==='forward' || owner==='campaign' || owner==='construction'))
+  if(stored!==undefined && (owner==='industry' || owner==='forward' || owner==='campaign' || owner==='construction' || owner==='haul'))
     capital=Math.min(capital,Math.max(0,stored-senior));
   const projectDraw=owner==='industry' ? industry : owner==='construction' ? rec.budget?.industryBacklog || 0 : 0;
-  return senior+capital-projectDraw-(owner==='forward' ? forward : 0);
+  return senior+capital-projectDraw-(owner==='forward' ? forward : 0)-(owner==='haul' ? haul : 0);
 }
 /** A workforce lifetime amortizes individual births and deliveries. Only internal receipts
  * repeated in two independent windows can support a recurring commitment.
@@ -79,4 +96,4 @@ function forecast(rates,stored,target,obligations,promised){
     eta:!gap ? 0 : sustainable>0 ? Math.ceil(gap/sustainable) : null,
     reason:!gap ? 'TARGET_FUNDED' : surplus===null ? 'OBSERVING_SURPLUS' : surplus<=0 ? 'NO_OPERATING_SURPLUS' : 'RECOVERING'};
 }
-module.exports={industryTypes,floor,bridge,project,protectedCash,observe,forecast};
+module.exports={industryTypes,floor,bridge,project,queuedEnergy,protectedCash,observe,forecast};

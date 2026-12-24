@@ -157,17 +157,21 @@ function withdrawForDemand(creep, colony, block, reservations) {
   const plan = construction.assignment(colony);
   const targets=recipients(colony,creep,reservations,plan);
   const rec=Memory.enclave?.colonies[colony.room.name];
-  const protectedStock=rec && (rec.investment || rec.replacementReserve) && !colony.hostiles.length && !plan.urgent && !plan.focused &&
-    !targets.some(t=>'structureType' in t && [STRUCTURE_SPAWN,STRUCTURE_EXTENSION,STRUCTURE_TOWER].some(type=>t.structureType===type) &&
-      deliveryNeed(t,colony,plan.builders)>(reservations.get(t.id)||0)) ? require('economy.funding').protectedCash(rec) : 0;
+  const protect=rec && (rec.investment || rec.replacementReserve || rec.spawnRefill) && !colony.hostiles.length && !plan.urgent && !plan.focused;
+  const priority=targets.reduce((sum,t)=>sum+('structureType' in t &&
+    (t.structureType===STRUCTURE_SPAWN || t.structureType===STRUCTURE_EXTENSION || t.structureType===STRUCTURE_TOWER) ?
+    Math.max(0,deliveryNeed(t,colony,plan.builders)-(reservations.get(t.id)||0)) : 0),0);
   const neededEnergy = targets.reduce((sum, target) =>
     sum + Math.max(0, deliveryNeed(target, colony, plan.builders) - (reservations.get(target.id) || 0)), 0);
   const reserved = reservations.get(`pickup:${storage.id}`) || 0;
   if (neededEnergy <= reserved) return false;
-  const amount = Math.min(creep.store.getFreeCapacity(RESOURCE_ENERGY),
-    storage.store.getUsedCapacity(RESOURCE_ENERGY) - reserved - protectedStock,
+  const stock=storage.store.getUsedCapacity(RESOURCE_ENERGY)-reserved;
+  const bypass=protect ? Math.max(0,priority-(reservations.get('priority:'+storage.id)||0)) : 0;
+  const free=protect ? Math.max(0,stock-require('economy.funding').protectedCash(rec,undefined,undefined,colony.room)) : stock;
+  const amount = Math.min(creep.store.getFreeCapacity(RESOURCE_ENERGY), stock, free+bypass,
     creep.memory.role === 'distributor' ? Infinity : neededEnergy - reserved);
   if (amount <= 0) return false;
+  if(protect)reservations.set('priority:'+storage.id,(reservations.get('priority:'+storage.id)||0)+Math.min(bypass,amount));
   reservations.set(`pickup:${storage.id}`, reserved + amount);
   creep.memory.task = creep.memory.role === 'distributor' ? 'DISTRIBUTE_WITHDRAW' : 'HAUL_STORAGE_WITHDRAW';
   creep.memory.lastAction = creep.withdraw(storage, RESOURCE_ENERGY, amount);

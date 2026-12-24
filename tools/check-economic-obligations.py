@@ -1,0 +1,35 @@
+"""Verify settled stock-engine outcomes for the PR #119 economic audit."""
+import argparse
+import json
+from pathlib import Path
+
+
+def read_result(world):
+    errors = world / 'errors.log'
+    assert not errors.exists() or not errors.stat().st_size, world
+    rows = [json.loads(line) for line in (world / 'samples.jsonl').read_text().splitlines()]
+    assert [row['t'] for row in rows] == list(range(1, 26)), world
+    assert rows[-1]['generation'] > rows[0]['generation'], 'global reset missing'
+    result = rows[-1]['result']
+    assert result['site'] == result['transfer'] == result['destruction'] == 0
+    assert result['nativeBirth'].startswith('remoteHauler-')
+    assert result['purchase'] == 600 and result['remaining'] == 2050
+    assert result['refilled'] == 200 and result['lost'] and result['recovered'] == 3200
+    return result
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('control', type=Path)
+    parser.add_argument('candidate', type=Path)
+    args = parser.parse_args()
+    old, new = map(read_result, (args.control, args.candidate))
+    for key, pair in {'forward': (-800, 1200), 'reserved': (500, 1), 'withdrawn': (500, 1),
+                      'built': (0, 25), 'deferred': (0, 5000), 'courier': (0, 100)}.items():
+        assert (old[key], new[key]) == pair, key
+    assert old['engineer'] == 0 < new['engineer']
+    assert old['after'] - old['before'] == old['purchase']
+    assert new['after'] == new['before'] == new['delayFree']
+    assert old['afterRefill'] == old['delayFree']
+    assert new['afterRefill'] - new['delayFree'] == new['refilled']
+    print(json.dumps({'control': old, 'candidate': new}, indent=2))

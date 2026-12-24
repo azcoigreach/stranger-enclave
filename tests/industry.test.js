@@ -712,17 +712,20 @@ test('an assigned terminal energy pickup survives a junior pledge, reset and par
  h.Game.getObjectById=id=>id==='bank'?room.storage:room.terminal;
  const mem=h.load('core.memory').initialize(),rec=mem.colonies[room.name]={budget:{reserveFloor:100000},investment:{remaining:2650},
   industry:{haul:{from:'bank',to:'terminal',resource:'energy',amount:900},stock:{},demand:{},transit:{}}};
- const c=h.addWorker(room,'runner');c.memory.role='industryHauler';
+ room.terminal.store.energy=400;
  h.reset();const live=h.Memory.enclave.colonies[room.name],sys=h.load('industry.local');
  sys.run(col,live,h.Memory.enclave,new Set());
  assert.equal(live.industry.haul?.amount,900);
+ sys.haul(col,live,h.Memory.enclave,new Set());
+ assert.equal(live.industry.haul.from,'bank','a funded assignment survives an unstaffed pass');
+ const c=h.addWorker(room,'runner');c.memory.role='industryHauler';
  const jobs=new Map([['pickup:bank',200]]);
  sys.haul(col,live,h.Memory.enclave,new Set(),jobs);
  assert.equal(c.calls.at(-1)?.action,'withdraw');assert.equal(c.calls.at(-1).amount,50);
  assert.equal(h.load('economy.investment').progress(room,live,2650,jobs).available,0);
- room.terminal.store.energy=50;room.storage.store.energy-=50;h.Game.time++;
+ room.terminal.store.energy=450;room.storage.store.energy-=50;h.Game.time++;
  sys.run(col,live,h.Memory.enclave,new Set());assert.equal(live.industry.haul.amount,850);
- room.terminal.store.energy=900;h.Game.time++;sys.run(col,live,h.Memory.enclave,new Set());
+ room.terminal.store.energy=1300;h.Game.time++;sys.run(col,live,h.Memory.enclave,new Set());
  assert.equal(live.industry.haul,undefined);
 });
 

@@ -87,8 +87,13 @@ function deliveryBuffer(colony,record,allowed){
 /** @param {ColonySnapshot} colony @param {ColonyRecord} record @param {() => boolean} allowed */
 function run(colony, record, allowed) {
   layout.observe(colony, record);
-  const priorProject=record.industryProject;
-  delete record.industryProject;
+  const project=record.industryProject;
+  if(project){
+    const limit=CONTROLLER_STRUCTURES[project.type][colony.controller.level] || 0;
+    const count=colony.structures.filter(s=>s.structureType===project.type && (!('my' in s) || s.my)).length+
+      colony.sites.filter(s=>s.structureType===project.type).length;
+    if(colony.controller.level<6 || count>=limit)delete record.industryProject;
+  }
   if (colony.hostiles.length) { record.planning = 'HOSTILES_PRESENT'; return; }
 
   if (colony.sites.length >= 3 || Object.keys(Game.constructionSites).length >= MAX_CONSTRUCTION_SITES) {
@@ -112,7 +117,7 @@ function run(colony, record, allowed) {
     if(deliveryBuffer(colony,record,allowed))return;
     if(links.run(colony,record,preservesAccess,allowed)) return;
     if(perimeter.build(colony,record,allowed)) return;
-    if(require("planning.industry").build(colony,record,allowed,priorProject)) return;
+    if(require("planning.industry").build(colony,record,allowed)) return;
     record.planning = record.perimeter && record.perimeter.status !== 'ENCLOSED' ? `PERIMETER_${record.perimeter.status}` : 'BOOTSTRAP_PHASE_COMPLETE'; return;
   }
   if(record.perimeterProposal) {record.planning='WAIT_VALIDATED_PERIMETER';return;}

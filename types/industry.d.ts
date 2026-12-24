@@ -1,6 +1,6 @@
 type IndustryStock = Partial<Record<ResourceConstant,number>>;
 type IndustryStore = StructureStorage | StructureTerminal | StructureLab;
-interface IndustryJob { from: Id<IndustryStore>; to: Id<IndustryStore>; resource: ResourceConstant; amount: number }
+interface IndustryJob { targetEnergy?:number; from: Id<IndustryStore>; to: Id<IndustryStore>; resource: ResourceConstant; amount: number }
 interface IndustryBatch { product: MineralCompoundConstant; reagents: [MineralConstant|MineralCompoundConstant,MineralConstant|MineralCompoundConstant]; quantity: number; finishStock?: number }
 interface IndustryRoom {
   targets?: IndustryStock;

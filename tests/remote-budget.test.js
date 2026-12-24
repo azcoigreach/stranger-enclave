@@ -1077,6 +1077,7 @@ for(const saved of [0,500])test('a fully funded replacement provision remains us
 
 test('committed remote purchases protect a delayed spawn refill and release only observed replenishment',()=>{
  const w=fundedStartup();w.h.addWorker(w.home.room,'local1');w.h.addWorker(w.home.room,'local2');
+ w.record.budget.reserveFloor=50000; // Same RCL5 floor the real main loop computes.
  w.home.room.storage.store.energy=w.record.budget.reserveFloor+3250;
  const run=()=>{w.h.load('economy.production').request=()=>null;
   w.h.load('economy.spawn').run(w.colony(),w.h.Memory.enclave,w.recordNow());};

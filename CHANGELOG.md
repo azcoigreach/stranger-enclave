@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Protect committed construction, industry deliveries and regional forwarding while saving for remote crews. Distributors share priority refill demand, and accepted remote spawns retain funding until the energy pool refills (#108, #111, #119).
+
 ## [0.2.120]
 
 - Recheck an unfinished remote mine’s viability and funding before buying each body. Rejected startups leave other mines’ crew funds and spawn opportunities available (#119, #111, #108).

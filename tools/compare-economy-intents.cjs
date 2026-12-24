@@ -9,7 +9,8 @@ const {gunzipSync} = require('node:zlib');
 
 const args = process.argv.slice(2);
 const compareStartups = args[0] === '--startup-authorization';
-const compareReports = args[0] === '--policy-parity' || compareStartups;
+const auditFunding = args[0] === '--funding-audit';
+const compareReports = args[0] === '--policy-parity' || compareStartups || auditFunding;
 const isolateReports = args[0] === '--report-isolation';
 if (compareReports || isolateReports) args.shift();
 const [server, world, inputs, ...builds] = args;
@@ -74,9 +75,9 @@ async function run(input, build, cpu) {
     assert.equal(memory.enclave.samples.at(-1).cpu,cpu);
     assert.deepEqual(memory.enclave.alerts,{});
     if (!compareReports && !isolateReports) delete memory.enclave.observation;
-    const sources=compareReports && (compareStartups || build>0)
+    const sources=compareReports && (compareStartups || auditFunding || build>0)
       ? result.console.log.map(entry=>entry.message).filter(line=>line.startsWith('POLICY_SOURCES ')).sort() : [];
-    if (compareReports && (compareStartups || build>0)) assert.ok(sources.length,'Missing source-equivalent reports');
+    if (compareReports && (compareStartups || auditFunding || build>0)) assert.ok(sources.length,'Missing source-equivalent reports');
     return {intents:result.intentsList, memory, sources};
   } finally {
     data.release();
@@ -114,7 +115,7 @@ async function compare() {
           restoredIntents++;
         }
       }
-      let originalSources=compareStartups ? expected.sources : undefined;
+      let originalSources=compareStartups || auditFunding ? expected.sources : undefined;
       for (let i=1;i<builds.length;i++) {
         const actual = await run(input,i,cpu);
         const where = `tick ${input.time}, CPU ${cpu}, ${builds[i]}`;
@@ -123,8 +124,16 @@ async function compare() {
           sourceComparisons+=actual.sources.length;
         }
         originalSources=actual.sources;
-        assert.deepEqual(actual.intents, expectedIntents, 'Intent difference at '+where);
-        if(!compareStartups)assert.deepEqual(actual.memory, expected.memory, 'Operational Memory difference at '+where);
+        if(auditFunding){
+          for(const id of new Set([...Object.keys(expectedIntents),...Object.keys(actual.intents)])){
+            const before=expectedIntents[id] || {}, after=actual.intents[id] || {};
+            for(const action of new Set([...Object.keys(before),...Object.keys(after)])){
+              if(!require('node:util').isDeepStrictEqual(before[action],after[action]))
+                console.log(JSON.stringify({tick:input.time,cpu,id,action,before:before[action],after:after[action]}));
+            }
+          }
+        }else assert.deepEqual(actual.intents, expectedIntents, 'Intent difference at '+where);
+        if(!compareStartups && !auditFunding)assert.deepEqual(actual.memory, expected.memory, 'Operational Memory difference at '+where);
       }
       for (const entity of Object.values(expected.intents)) {
         if (!entity.createCreep) continue;

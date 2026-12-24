@@ -42,7 +42,11 @@ module.exports.loop = function loop() {
     runtime.guard(memory, `observe:${room.name}`, () => {
       const controller = room.controller;
       intel.observe(room, memory);
-      if (controller && controller.my) colonies.push(snapshot.create(room));
+      if (controller && controller.my) {
+        const rec=memory.colonies[room.name];
+        if(rec?.spawnRefill)require('economy.investment').reconcileRefill(rec,room);
+        colonies.push(snapshot.create(room));
+      }
     });
   }
   for(const colony of colonies)runtime.guard(memory, `defense:${colony.room.name}`,()=>defense.run(colony));

@@ -107,10 +107,6 @@ function update(colony,record){
   const recovery=stored<=reserveFloor && stored>policy.operatingReserve(colony,record) &&
     policy.recoveryTargets(colony,record,barriers).length>0;
   const saving=record.industryProject && !colony.sites.length && !colony.hostiles.length;
-  const fundedWork=stored>reserveFloor+(record.investment?.remaining || 0)+(record.replacementReserve || 0) ? Math.min(desiredEngineerWork,Math.max(emergency?1:0,affordable)) : (emergency || recovery) ? 1 : 0;
-  // Keep one engineer available for the adopted perimeter while banking discretionary energy.
-  const engineerWork=saving && !emergency ? Math.min(1,fundedWork) : fundedWork;
-  const spending=engineerWork*(consumption+engineerReplacement)+rampartUpkeep;
   const count=ops.filter(op=>!op.retiring).length;
   const weakest=Math.max(0,Math.min(...productive.map(op=>op.netIncome||0)));
   // Admit at most one recovery prospect while a measured surplus cannot rebuild the target on schedule.
@@ -125,10 +121,19 @@ function update(colony,record){
   // Target reports long-term demand. Admissions separately require sustained evidence.
   const remoteTarget=pressure==='grow' ? Math.min(config.maxRemoteRooms,count+Math.max(needsMine ? 1 : 0,Math.ceil(remoteShortfall/Math.max(2,remoteNetIncome)))) :
     pressure==='retire' ? Math.max(0,count-1) : count;
-  record.budget={baseFloor,industryBacklog,recovery:recoveryForecast,pressure,pressureSince,measuredSpawnLoad,expansionProvision,stored,reserveFloor,reserveTarget,constructionEnergy,fortificationEnergy,rampartUpkeep,spending,engineerWork,
+  record.budget={baseFloor,industryBacklog,recovery:recoveryForecast,pressure,pressureSince,measuredSpawnLoad,expansionProvision,stored,reserveFloor,reserveTarget,constructionEnergy,fortificationEnergy,rampartUpkeep,spending:rampartUpkeep,engineerWork:0,
     desiredEngineerWork,desiredSpending,activeRemoteIncome,remoteDemand,remoteShortfall,reserveDraw,
     remoteTarget,remoteNetIncome,localNetIncome,reserveRecovery,stockDeltaPerTick,sampleTick,sampleStore,fortificationHits,
     fortificationStage:policy.tier(colony,record,barriers),
-    reason:stored<=reserveFloor ? 'RESERVE_RECOVERY' : engineerWork<desiredEngineerWork ? 'DEFENSE_INCOME_LIMITED' : needed ? 'FUND_DEFENSES' : 'MAINTAIN_RESERVES'};
+    reason:'MAINTAIN_RESERVES'};
+  const ordinary=stored>funding.protectedCash(record,undefined,stored,colony.room);
+  const construction=industryBacklog>0 && stored>funding.protectedCash(record,'construction',stored,colony.room);
+  const commissioned=Math.ceil(industryBacklog/BUILD_POWER/config.fortificationHorizon);
+  const allowed=ordinary ? desiredEngineerWork : construction ? Math.min(commissioned,desiredEngineerWork) : 0;
+  const fundedWork=Math.max(emergency || recovery ? 1 : 0,Math.min(allowed,affordable));
+  const engineerWork=saving && !emergency ? Math.min(1,fundedWork) : fundedWork;
+  record.budget.engineerWork=engineerWork;
+  record.budget.spending+=engineerWork*(consumption+engineerReplacement);
+  record.budget.reason=stored<=reserveFloor ? 'RESERVE_RECOVERY' : engineerWork<desiredEngineerWork ? 'DEFENSE_INCOME_LIMITED' : needed ? 'FUND_DEFENSES' : 'MAINTAIN_RESERVES';
 }
 module.exports={update,costBreakdown,remoteNet,remoteCosts,remoteSpawnLoad};

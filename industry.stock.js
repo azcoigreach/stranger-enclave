@@ -9,9 +9,12 @@ function count(stock, store) {
 }
 /** @param {IndustryRoom} state @param {ResourceConstant} resource */
 function total(state, resource) { return (state.stock[resource] || 0) + (state.transit[resource] || 0); }
-/** @param {ColonyRecord} record @param {Room} room @param {ReadonlyMap<string,number>} [reservations] @param {'industry'} [owner] */
+/** @param {ColonyRecord} record @param {Room} room @param {ReadonlyMap<string,number>} [reservations] @param {'industry'|'haul'} [owner] */
 function spendable(record,room,reservations,owner) {
-  return (room.storage?.store.energy || 0) - (record.budget ? require('economy.funding').protectedCash(record,owner,room.storage?.store.energy) : Infinity) -
+  const funding=require('economy.funding');
+  const assigned=reservations?.get('industry-pickup:'+room.storage?.id) || 0;
+  const overlap=assigned && owner!=='haul' ? Math.min(assigned,funding.queuedEnergy(record,room)) : 0;
+  return overlap+(room.storage?.store.energy || 0) - (record.budget ? funding.protectedCash(record,owner,room.storage?.store.energy,room) : Infinity) -
     (reservations?.get(`pickup:${room.storage?.id}`) || 0);
 }
 /** @param {ColonyRecord} record @returns {IndustryRoom} */

@@ -65,16 +65,10 @@ function quote(room,rec,memory,op,shared=reservationOwner(rec,op,memory)!==op.so
  * deficit when evaluating a draw on a specific replacement provision.
  * @param {Room} room @param {ColonyRecord} rec @param {ReadonlyMap<string,number>} [reservations] */
 function startupCash(room,rec,reservations){
-  const bank=room.storage,haul=rec.industry?.haul;
-  const queued=bank && haul?.from===bank.id && haul.resource===RESOURCE_ENERGY ? haul.amount : 0;
-  const pickup=reservations?.get('pickup:'+bank?.id) || 0;
-  // Admission runs after local pickups and before industry haul intents. Only
-  // the part of a queued job still in storage competes with those pickups.
-  const inTransit=queued ? require('industry.stock').crew(room).reduce((sum,c)=>{
-    const job=c.memory.industryJob;
-    return sum+(job && job.from===bank?.id && job.to===haul?.to && job.resource===RESOURCE_ENERGY ? c.store.energy : 0);
-  },0) : 0;
-  return (room.storage?.store.energy || 0)-funding.protectedCash(rec,'startup')-pickup-Math.max(0,queued-inTransit);
+  const bank=room.storage, pickup=reservations?.get('pickup:'+bank?.id) || 0;
+  const assigned=reservations?.get('industry-pickup:'+bank?.id) || 0;
+  return (bank?.store.energy || 0)-funding.protectedCash(rec,'startup',undefined,room)-pickup+
+    (assigned ? Math.min(assigned,funding.queuedEnergy(rec,room)) : 0);
 }
 /** @param {ColonyRecord} rec @param {RemoteOperation} op @param {string} owner
  * @param {number} cost @param {number} available Balance after all senior obligations. */
@@ -120,6 +114,26 @@ function propose(room,rec,memory,op,reservations){
   rec.investment={room:op.room,sourceId:op.sourceId,cost:q.cost,reservation:q.reservation,remaining:q.cost,net:q.net,payback:q.payback,
     advanced:Game.time,checked:Game.time,decision:p.gap ? 'STARTUP_SHORTFALL' : 'FUNDED',...p};
   return rec.investment.decision;
+}
+// Carry only the unpaid cost. Other accepted spawns adjust the comparison pool
+// without claiming a new remote provision. Any source can replenish the pool.
+/** @param {ColonyRecord} rec @param {Room} room */
+function reconcileRefill(rec,room){
+  const hold=rec.spawnRefill;
+  if(!hold)return;
+  if(!room.storage?.my || room.storage.id!==hold.bank){delete rec.spawnRefill;return;}
+  if(hold.tick===Game.time)return;
+  hold.amount=Math.min(room.energyCapacityAvailable-room.energyAvailable,
+    hold.amount-Math.max(0,room.energyAvailable-hold.pool));
+  if(hold.amount<=0){delete rec.spawnRefill;return;}
+  hold.pool=room.energyAvailable;hold.tick=Game.time;
+}
+/** @param {ColonyRecord} rec @param {Room} room @param {number} cost @param {boolean} remote */
+function spendPool(rec,room,cost,remote){
+  if(!room.storage?.my || !rec.budget || !remote && !rec.spawnRefill)return;
+  const hold=rec.spawnRefill ||= {bank:room.storage.id,amount:0,pool:room.energyAvailable,tick:Game.time};
+  hold.pool=Math.max(0,room.energyAvailable-cost);hold.tick=Game.time;
+  if(remote)hold.amount+=cost;
 }
 /** Reconcile legacy operations, expiring crews, ownership and one optional startup.
  * @param {ColonySnapshot} colony @param {ColonyRecord} rec @param {BotMemory} memory */
@@ -203,4 +217,4 @@ function spawned(rec,op,req,name,cost){
     rec.replacementReserve=Math.max(0,(rec.replacementReserve || 0)-released);
   }
 }
-module.exports={eligibleRoute,startupCash,canFundReserver,progress,quote,surveyedPledge,reservationOwner,revalue,propose,reconcile,spawned};
+module.exports={eligibleRoute,startupCash,canFundReserver,reconcileRefill,spendPool,progress,quote,surveyedPledge,reservationOwner,revalue,propose,reconcile,spawned};

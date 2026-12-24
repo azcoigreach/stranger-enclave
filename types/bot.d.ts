@@ -7,6 +7,7 @@ interface MineInvestment {
   decision:string; available:number; gap:number; eta:number|null;
 }
 interface ColonyRecord {
+  spawnRefill?:{amount:number;pool:number;tick:number;bank:Id<StructureStorage>};
   pendingRemote?:{name:string;role:string;room:string;sourceId:Id<Source>;carry:number;until:number};
   investment?:MineInvestment; replacementReserve?:number; replacementProvisions?:Record<string,{remoteMiner:number;remoteHauler:number;reserver:number}>;
   recoverySample?:{tick:number; rates:ReserveRates|null};

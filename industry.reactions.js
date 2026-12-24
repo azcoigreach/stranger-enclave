@@ -67,7 +67,8 @@ function chooseBatch(state) {
 /** @param {IndustryStore} from @param {IndustryStore} to @param {ResourceConstant} resource @param {number} amount @returns {IndustryJob|undefined} */
 function job(from,to,resource,amount) {
   const n = Math.min(amount, from.store[resource] || 0, to.store.getFreeCapacity(resource) || 0);
-  if (n > 0) return {from:from.id,to:to.id,resource,amount:n};
+  if (n > 0) return {from:from.id,to:to.id,resource,amount:n,...(resource===RESOURCE_ENERGY &&
+    from.structureType===STRUCTURE_STORAGE && to.structureType===STRUCTURE_TERMINAL ? {targetEnergy:(to.store.energy || 0)+n} : {})};
 }
 /** @param {ColonySnapshot} colony @param {ColonyRecord} record @param {StructureLab[]} labs @param {IndustryRoom} state */
 function run(colony, record, labs, state) {

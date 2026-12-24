@@ -2,8 +2,8 @@
 const mature = require('planning.mature');
 const layout = require('planning.layout');
 
-/** @param {ColonySnapshot} colony @param {ColonyRecord} record @param {()=>boolean} allowed @param {ColonyRecord["industryProject"]} [priorProject] */
-function build(colony, record, allowed,priorProject=record.industryProject) {
+/** @param {ColonySnapshot} colony @param {ColonyRecord} record @param {()=>boolean} allowed */
+function build(colony, record, allowed) {
   const plan = record.mature;
   if (colony.controller.level < 6 || record.perimeterProposal || record.perimeter?.version !== 2 ||
       plan?.status !== 'RESERVED' || plan.policyKey !== mature.policyKey()) return false;
@@ -28,10 +28,11 @@ function build(colony, record, allowed,priorProject=record.industryProject) {
       continue;
     }
     const backlog = colony.sites.reduce((sum,s) => sum + s.progressTotal - s.progress, 0);
-    const ledger=priorProject?.type===type ? {...record,industryProject:priorProject} : record;
+    if(record.industryProject && record.industryProject.type!==type)delete record.industryProject;
     const required=backlog+CONSTRUCTION_COST[type];
-    if (require('industry.stock').spendable(ledger,colony.room,undefined,'industry') < required) {
-      if (record.budget) record.industryProject = {type,cost:required,requiredStorage:record.budget.reserveFloor+required};
+    const available=require('industry.stock').spendable(record,colony.room,undefined,'industry');
+    if(record.budget)record.industryProject={type,cost:required,requiredStorage:record.budget.reserveFloor+required};
+    if (available < required) {
       record.planning = 'INDUSTRY_WAIT_RESERVE_' + type;
       return true;
     }
@@ -42,6 +43,7 @@ function build(colony, record, allowed,priorProject=record.industryProject) {
     record.planning = result === OK ? 'PLACED_RESERVED_' + type : 'INDUSTRY_SITE_FAILED_' + type + '_' + result;
     return true;
   }
+  if(!blocked || record.industryProject?.type!==blocked.type)delete record.industryProject;
   if (blocked) record.planning = `INDUSTRY_BLOCKED_${blocked.type}_${blocked.x}_${blocked.y}`;
   return !!blocked;
 }
