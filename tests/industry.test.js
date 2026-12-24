@@ -877,3 +877,37 @@ test('renewal of an adopted mature plan releases a failed construction pledge on
  run(false);assert.equal(record.mature.status,'RESERVING');assert.equal(record.industryProject.cost,5000);
  run(true);assert.equal(record.mature.status,'NO_ROOM_FOR_TEN_LABS');assert.equal(record.industryProject,undefined);
 });
+
+test('a terminal stage covers its intended buyer while the market covers an unrelated shortage',()=>{
+ const {h,a,b,colonies,memory,calls,run}=marketWorld(['W5N1','W6N1','W7N1']);
+ const dest=colonies[2].room,donor=memory.colonies[b.room.name];
+ a.room.storage.store.energy=14500;b.room.storage.store.energy=15000;dest.storage.store.energy=14182;
+ b.room.terminal.store.energy=900;b.room.terminal.cooldown=5;
+ donor.industry.staging={destination:dest.name,resource:'energy',amount:818,energy:900};
+ h.reset();run(100);
+ assert.deepEqual(calls.map(([,bid])=>[bid.roomName,bid.totalAmount]),[[a.room.name,500]]);
+});
+
+test('a lost courier cannot strand an otherwise deliverable partial energy shipment',()=>{
+ const {h,a,b,colonies,memory}=marketWorld(),src=memory.colonies[a.room.name],dest=memory.colonies[b.room.name];
+ a.room.storage.structureType='storage';a.room.terminal.structureType='terminal';
+ src.growth.extra=0;src.budget.reserveFloor=100000;
+ a.room.storage.store.energy=100050;a.room.terminal.store.energy=850;
+ src.industry.stock.energy=100900;b.room.storage.store.energy=0;dest.industry.stock.energy=0;
+ src.industry.staging={destination:b.room.name,resource:'energy',amount:818,energy:900};
+ src.industry.haul={from:a.room.storage.id,to:a.room.terminal.id,resource:'energy',amount:50,targetEnergy:900};
+ const sent=[];a.room.terminal.send=(...args)=>{sent.push(args);return 0;};
+ h.reset();
+ assert.equal(h.load('industry.local').request(colonies[0],src),null);
+ h.load('industry.terminal').run(colonies,memory);
+ assert.deepEqual(sent[0]?.slice(0,3),['energy',772,b.room.name]);
+ assert.equal(src.industry.staging,undefined);assert.equal(src.industry.haul,undefined);
+});
+
+test('fees staged for a mineral cannot cover an energy shortage',()=>{
+ const {a,b,colonies,memory,calls,run}=marketWorld(['W5N1','W6N1','W7N1']),dest=colonies[2].room;
+ a.room.storage.store.energy=14500;b.room.storage.store.energy=15000;dest.storage.store.energy=15000;
+ b.room.terminal.store.energy=100;b.room.terminal.cooldown=5;
+ memory.colonies[b.room.name].industry.staging={destination:dest.name,resource:'H',amount:1000,energy:100};
+ run(100);assert.equal(calls[0]?.[1].totalAmount,500);
+});
