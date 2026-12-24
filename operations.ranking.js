@@ -56,7 +56,6 @@ function survey(colony, memory, ops) {
       continue;
     }
     if (info.kind !== 'controller' || !intel.safe(info,colony.controller.owner?.username || '')) continue;
-    const shared = ops.some(op=>op.room===room && !op.retiring && op.reason==='ACTIVE' && op.reserve!==false);
     for (const source of info.sources) {
       if (ops.some(op=>op.room===room && op.sourceId===source.id)) continue;
       /** @type {RemoteCandidate} */
@@ -82,14 +81,17 @@ function survey(colony, memory, ops) {
       const grossIncome = income(source,reserve);
       const carry = Math.ceil((2*travel+10)*grossIncome/CARRY_CAPACITY);
       /** @type {RemoteOperation} */
-      const op = {room,sourceId:source.id,travel,carry,grossIncome,reserve,reservationShare:shared ? 0 : 1,
+      const op = {room,sourceId:source.id,travel,carry,grossIncome,reserve,
         checked:Game.time,delivered:0,spawnEnergy:0,reason:'ACTIVE'};
+      const investment=require('economy.investment');
+      const shared=investment.reservationOwner(memory.colonies[home],op,memory)!==op.sourceId;
+      op.reservationShare=shared ? 0 : 1;
       result.costs = economics.costBreakdown(op);
       result.grossIncome = grossIncome;
       result.netIncome = op.netIncome = economics.remoteNet(op);
       let constraint;
-      if(colony.room.storage && memory.colonies[home]?.budget){
-        const quote=require('economy.investment').quote(colony.room,memory.colonies[home],memory,op,shared);
+      if(colony.room.storage?.my && memory.colonies[home]?.budget){
+        const quote=investment.quote(colony.room,memory.colonies[home],memory,op,shared);
         constraint=quote.constraint;result.netIncome=op.netIncome=quote.net;result.startupCost=quote.cost;result.payback=quote.net>0 ? quote.payback : null;
       }
       result.spawnLoad = existingLoad + economics.remoteSpawnLoad(op);

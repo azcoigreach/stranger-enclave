@@ -5,11 +5,50 @@ const bodies=require('economy.remotecrew');
 const ranking=require('operations.ranking');
 const economics=require('economy.budget');
 
-/** @param {Room} room @param {ColonyRecord} rec @param {BotMemory} memory @param {RemoteOperation} op @param {boolean} shared */
-function quote(room,rec,memory,op,shared){
-  const plan=bodies.crew(room,op,memory.intel[op.room],rec);
+/** A temporary interruption can protect the productive crew for one lifetime.
+ * A known disqualification removes its claim on replacement cash immediately.
+ * @param {RemoteOperation} op @param {BotMemory} memory */
+function eligibleRoute(op,memory){
+  const info=memory.intel[op.room];
+  return !op.retiring && op.routeValid!==false && !info?.owner && !Game.rooms[op.room]?.controller?.my &&
+    memory.claimMission?.target!==op.room && (!info?.sources || info.sources.some(s=>s.id===op.sourceId && s.slots.length)) &&
+    (op.reason==='ACTIVE' || (op.reason==='STALE_INTEL' || op.reason==='UNSAFE_REMOTE') && Game.time-op.checked<=CREEP_LIFE_TIME);
+}
+/** @param {ColonyRecord} rec @param {RemoteOperation} op @param {BotMemory} memory */
+function replacementEligible(rec,op,memory){
+  return op.delivered>0 && rec.investment?.sourceId!==op.sourceId && eligibleRoute(op,memory);
+}
+/** Reconstruct an unadmitted savings candidate from its recorded survey. Unknown
+ * geometry cannot authorize spending the unpriced balance on a competing source.
+ * @param {ColonyRecord} rec @param {BotMemory} memory @returns {RemoteOperation|undefined} */
+function surveyedPledge(rec,memory){
+  const f=rec.investment,survey=rec.expansion?.candidate;
+  if(!f || !survey || survey.sourceId!==f.sourceId || survey.travel===null ||
+      !memory.intel[f.room]?.sources?.some(s=>s.id===f.sourceId && s.slots.length))return;
+  return {sourceId:f.sourceId,room:f.room,travel:survey.travel,carry:0,reason:'ACTIVE',
+    delivered:0,spawnEnergy:0,checked:rec.expansion?.surveyedAt ?? f.checked};
+}
+/** One owner per room: explicitly pledged reservation, productive replacement,
+ * pledged starter, then a stable admitted source. A new prospect comes last.
+ * @param {ColonyRecord} rec @param {RemoteOperation} op @param {BotMemory} memory @param {RemoteOperation[]} [operations] */
+function reservationOwner(rec,op,memory,operations=ranking.operations(rec)){
+  const f=rec.investment;
+  const peers=operations.filter(p=>p.room===op.room);
+  if(f?.room===op.room && f.reservation>0 && !f.gap && !peers.some(p=>p.sourceId===f.sourceId)){
+    const pending=surveyedPledge(rec,memory);
+    if(pending)peers.push(pending);
+  }
+  const candidates=peers.map(p=>p.sourceId===op.sourceId ? op : p)
+    .filter(p=>(p.reserve!==false || !p.delivered && op.reserve===true) && eligibleRoute(p,memory) && (p.reason==='ACTIVE' || replacementEligible(rec,p,memory)));
+  /** @param {RemoteOperation} p */
+  const priority=p=>p.sourceId===f?.sourceId && f.reservation>0 ? 0 : replacementEligible(rec,p,memory) ? 1 :
+    p.sourceId===f?.sourceId ? 2 : 3;
+  return candidates.sort((a,b)=>priority(a)-priority(b) || a.sourceId.localeCompare(b.sourceId))[0]?.sourceId ?? op.sourceId;
+}
+/** @param {Room} room @param {ColonyRecord} rec @param {BotMemory} memory @param {RemoteOperation} op @param {boolean} [shared] @param {ReturnType<typeof bodies.crew>} [plan] */
+function quote(room,rec,memory,op,shared=reservationOwner(rec,op,memory)!==op.sourceId,plan=bodies.crew(room,op,memory.intel[op.room],rec)){
   const cost=plan.minerCost+plan.hauling+(shared ? 0 : plan.reserveCost);
-  const peers=ranking.operations(rec).filter(p=>p!==op && p.reason==='ACTIVE' && !p.retiring &&
+  const peers=ranking.operations(rec).filter(p=>p.sourceId!==op.sourceId && p.reason==='ACTIVE' && !p.retiring &&
     p.reserve===op.reserve && Math.abs(p.travel-op.travel)<=25 && p.deliverySample?.from!==undefined && (p.deliverySample?.rate ?? 0)>0);
   const comparable=peers.length ? peers.reduce((n,p)=>n+(p.deliverySample?.rate || 0),0)/peers.length : Infinity;
   const gross=Math.min(op.grossIncome ?? 10,comparable);
@@ -22,8 +61,10 @@ function quote(room,rec,memory,op,shared){
     payback>config.minePaybackLifetimes*CREEP_LIFE_TIME ? 'PAYBACK_TOO_LONG' : null;
   return {cost,reservation:shared ? 0 : plan.reserveCost,net,payback,constraint};
 }
-/** @param {Room} room @param {ColonyRecord} rec @param {number} required @param {ReadonlyMap<string,number>} [reservations] */
-function progress(room,rec,required,reservations){
+/** Balance after senior obligations, including productive replacements. Keep any
+ * deficit when evaluating a draw on a specific replacement provision.
+ * @param {Room} room @param {ColonyRecord} rec @param {ReadonlyMap<string,number>} [reservations] */
+function startupCash(room,rec,reservations){
   const bank=room.storage,haul=rec.industry?.haul;
   const queued=bank && haul?.from===bank.id && haul.resource===RESOURCE_ENERGY ? haul.amount : 0;
   const pickup=reservations?.get('pickup:'+bank?.id) || 0;
@@ -33,23 +74,51 @@ function progress(room,rec,required,reservations){
     const job=c.memory.industryJob;
     return sum+(job && job.from===bank?.id && job.to===haul?.to && job.resource===RESOURCE_ENERGY ? c.store.energy : 0);
   },0) : 0;
-  const available=Math.max(0,(room.storage?.store.energy || 0)-funding.protectedCash(rec,'startup')-pickup-Math.max(0,queued-inTransit));
+  return (room.storage?.store.energy || 0)-funding.protectedCash(rec,'startup')-pickup-Math.max(0,queued-inTransit);
+}
+/** @param {ColonyRecord} rec @param {RemoteOperation} op @param {string} owner
+ * @param {number} cost @param {number} available Balance after all senior obligations. */
+function canFundReserver(rec,op,owner,cost,available){
+  const pledge=rec.investment;
+  // Without a competing startup, the established owner keeps its ordinary replacement priority.
+  if(!pledge && op.delivered && op.sourceId===owner)return true;
+  const provision=op.delivered ? Math.min(cost,rec.replacementReserve || 0,rec.replacementProvisions?.[op.sourceId]?.reserver || 0) : 0;
+  let held=pledge && pledge.sourceId!==op.sourceId ? pledge.remaining : 0;
+  // A fully provisioned replacement can draw its own cash while a junior startup
+  // is still saving. Preserve every unit the startup has actually accumulated.
+  if(pledge && provision===cost)held=Math.max(0,held-pledge.gap);
+  return held+cost<=available+provision;
+}
+/** @param {Room} room @param {ColonyRecord} rec @param {number} required @param {ReadonlyMap<string,number>} [reservations] */
+function progress(room,rec,required,reservations){
+  const available=Math.max(0,startupCash(room,rec,reservations));
   const gap=Math.max(0,required-available);
   const surplus=rec.budget?.recovery?.surplus || 0;
   return {available,gap,eta:!gap ? 0 : surplus>0 ? Math.ceil(gap/surplus) : null};
 }
-/** @param {ColonyRecord} rec @param {RemoteOperation} op */
-function shared(rec,op){return ranking.operations(rec).some(p=>p.sourceId!==op.sourceId && p.room===op.room &&
-  !p.retiring && p.reason==='ACTIVE' && p.reserve!==false);}
+/** Update current obligations without treating a price reduction as new savings.
+ * Only reconciliation refreshes the checked date. Accepted bodies record progress separately.
+ * @param {Room} room @param {ColonyRecord} rec @param {MineInvestment} f @param {ReturnType<typeof quote>} q
+ * @param {ReadonlyMap<string,number>} [reservations] */
+function revalue(room,rec,f,q,reservations){
+  const p=progress(room,rec,q.cost,reservations);
+  if(f.gap>0 && p.gap<f.gap && Math.min(q.cost,p.available)>Math.min(f.remaining,f.available))f.advanced=Game.time;
+  Object.assign(f,p,{remaining:q.cost,reservation:q.reservation,net:q.net,payback:Number.isFinite(q.payback) ? q.payback : null});
+  if(!q.constraint && f.decision!=='ROUTE_INTERRUPTED')f.decision=p.gap ? 'STARTUP_SHORTFALL' : 'FUNDED';
+}
 /** @param {Room} room @param {ColonyRecord} rec @param {BotMemory} memory @param {RemoteOperation} op @param {ReadonlyMap<string,number>} [reservations] */
 function propose(room,rec,memory,op,reservations){
-  const q=quote(room,rec,memory,op,shared(rec,op));
+  const q=quote(room,rec,memory,op);
   if(q.constraint)return q.constraint;
+  const f=rec.investment;
+  if(f && f.sourceId===op.sourceId){
+    revalue(room,rec,f,q,reservations);
+    f.checked=Game.time;f.decision=f.gap ? 'STARTUP_SHORTFALL' : 'FUNDED';
+    return f.decision;
+  }
   const p=progress(room,rec,q.cost,reservations);
-  const old=rec.investment, same=old?.sourceId===op.sourceId;
-  const advanced=!same || p.gap<old.gap;
   rec.investment={room:op.room,sourceId:op.sourceId,cost:q.cost,reservation:q.reservation,remaining:q.cost,net:q.net,payback:q.payback,
-    advanced:advanced ? Game.time : old.advanced,checked:Game.time,decision:p.gap ? 'STARTUP_SHORTFALL' : 'FUNDED',...p};
+    advanced:Game.time,checked:Game.time,decision:p.gap ? 'STARTUP_SHORTFALL' : 'FUNDED',...p};
   return rec.investment.decision;
 }
 /** Reconcile legacy operations, expiring crews, ownership and one optional startup.
@@ -57,7 +126,7 @@ function propose(room,rec,memory,op,reservations){
 function reconcile(colony,rec,memory){
   const room=colony.room,ops=ranking.operations(rec),f=rec.investment;
   if(rec.pendingRemote && (Game.creeps[rec.pendingRemote.name] || rec.pendingRemote.until<Game.time))delete rec.pendingRemote;
-  if(!room.storage?.my || !rec.budget){delete rec.investment;delete rec.replacementReserve;return;}
+  if(!room.storage?.my || !rec.budget){delete rec.investment;delete rec.replacementReserve;delete rec.replacementProvisions;return;}
   if(f){
     const op=ops.find(o=>o.sourceId===f.sourceId),owner=ranking.sponsor(memory,f.room),info=memory.intel[f.room];
     const target=rec.budget.remoteTarget, claimed=Game.rooms[f.room]?.controller?.my || info?.owner || memory.claimMission?.target===f.room;
@@ -73,7 +142,7 @@ function reconcile(colony,rec,memory){
       f.decision='ROUTE_INTERRUPTED';
     }else if(!op && f.decision==='ROUTE_INTERRUPTED'){f.decision='RECHECK_ROUTE';}
     else if(op && op.reason==='ACTIVE' && (Game.time%25===0 || f.decision==='ROUTE_INTERRUPTED')){
-      const q=quote(room,rec,memory,op,shared(rec,op));
+      const q=quote(room,rec,memory,op);
       if(q.cost===0){op.startupPaid=true;delete rec.investment;}
       else if(q.constraint){
         if(!op.delivered)op.retiring=true;
@@ -81,25 +150,27 @@ function reconcile(colony,rec,memory){
         delete rec.investment;
       }
       else{
-        const p=progress(room,rec,q.cost);
-        if(q.cost<f.remaining || p.gap<f.gap)f.advanced=Game.time;
-        f.remaining=q.cost;f.reservation=q.reservation;Object.assign(f,p);f.checked=Game.time;
+        revalue(room,rec,f,q);f.checked=Game.time;
         f.decision=f.gap ? 'STARTUP_SHORTFALL' : 'FUNDED';
       }
     }
   }
   if(Game.time%25!==0 && rec.replacementReserve!==undefined)return;
-  const reserved=new Set();
+  /** @type {NonNullable<ColonyRecord['replacementProvisions']>} */
+  const provisions={};
   let total=0;
+  const roster=Object.values(Game.creeps).filter(c=>c.memory.home===room.name);
   for(const op of ops){
-    const interrupted=['STALE_INTEL','UNSAFE_REMOTE'].includes(op.reason) && Game.time-op.checked<=CREEP_LIFE_TIME;
-    if(op.retiring || op.delivered<=0 || op.routeValid===false || op.reason!=='ACTIVE' && !interrupted ||
-      rec.investment?.sourceId===op.sourceId || memory.claimMission?.target===op.room)continue;
-    const plan=bodies.crew(room,op,memory.intel[op.room],rec);
-    total+=plan.minerCost+plan.hauling+(reserved.has(op.room) ? 0 : plan.reserveCost);
-    if(plan.reserveCost)reserved.add(op.room);
+    if(!replacementEligible(rec,op,memory))continue;
+    const plan=bodies.crew(room,op,memory.intel[op.room],rec,roster);
+    const reserver=plan.reserveCost && reservationOwner(rec,op,memory)===op.sourceId ? plan.reserveCost : 0;
+    const cost=plan.minerCost+plan.hauling+reserver;
+    if(cost)provisions[op.sourceId]={remoteMiner:plan.minerCost,remoteHauler:plan.hauling,reserver};
+    total+=cost;
   }
   rec.replacementReserve=total;
+  if(total)rec.replacementProvisions=provisions;
+  else delete rec.replacementProvisions;
   if(!f && !colony.hostiles.length){
     const legacy=ops.find(op=>!op.startupPaid && !op.retiring && !op.delivered && op.reason==='ACTIVE' &&
       op.routeValid!==false && op.room!==memory.claimMission?.target && ranking.sponsor(memory,op.room)===room.name);
@@ -114,7 +185,7 @@ function spawned(rec,op,req,name,cost){
   rec.pendingRemote={name,role:req.role,room:op.room,sourceId:op.sourceId,carry:req.body.filter(p=>p===CARRY).length,
     until:Game.time+req.body.length*CREEP_SPAWN_TIME+1};
   const f=rec.investment;
-  const mine=f && (req.role==='reserver' ? f.room===op.room && f.reservation>0 : f.sourceId===op.sourceId);
+  const mine=f && f.sourceId===op.sourceId && (req.role!=='reserver' || f.reservation>0);
   if(mine){
     if(req.role==='reserver')f.reservation=0;
     f.advanced=Game.time;
@@ -124,6 +195,12 @@ function spawned(rec,op,req,name,cost){
       if(funded)funded.startupPaid=true;
       delete rec.investment;
     }
-  }else rec.replacementReserve=Math.max(0,(rec.replacementReserve || 0)-cost);
+  }else if(Memory.enclave && replacementEligible(rec,op,Memory.enclave)){
+    const provision=rec.replacementProvisions?.[op.sourceId],role=req.role;
+    if(!provision || role!=='remoteMiner' && role!=='remoteHauler' && role!=='reserver')return;
+    const released=Math.min(cost,provision[role]);
+    provision[role]-=released;
+    rec.replacementReserve=Math.max(0,(rec.replacementReserve || 0)-released);
+  }
 }
-module.exports={progress,quote,shared,propose,reconcile,spawned};
+module.exports={eligibleRoute,startupCash,canFundReserver,progress,quote,surveyedPledge,reservationOwner,revalue,propose,reconcile,spawned};

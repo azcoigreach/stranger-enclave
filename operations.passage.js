@@ -31,7 +31,7 @@ function key(p){return p.roomName+'/'+p.x+'/'+p.y;}
  * @param {number} strength @param {Set<string>} excluded @param {Set<string>} [opened] @param {boolean} [occupied] */
 function search(m,g,from,to,range,strength,excluded,opened,occupied=false){
   const walls=new Map();
-  if(!runtime.optionalWorkAllowed())return {result:{incomplete:true,ops:limit,cost:0,path:/** @type {RoomPosition[]} */([])},barriers:[]};
+  if(!runtime.optionalWorkAllowed())return {deferred:true,result:{incomplete:true,ops:limit,cost:0,path:/** @type {RoomPosition[]} */([])},barriers:[]};
   const result=PathFinder.search(from,{pos:to,range},{maxOps:limit,maxRooms:64,heuristicWeight:1,plainCost:1,swampCost:5,
     roomCallback:name=>{
       if(!permitted(m,name,g.home))return false;
@@ -265,11 +265,12 @@ function follow(creep,destination,m){
   const path=search(m,g,creep.pos,target,1,0,new Set(),undefined,true).result;
   if(!path.incomplete&&path.path.length)return creep.moveByPath(path.path);
 }
-/** @param {RoomPosition} origin @param {RoomPosition} target */
-function detourDistance(origin,target){
+/** @param {RoomPosition} origin @param {RoomPosition} target @param {()=>void} [onDeferred] */
+function detourDistance(origin,target,onDeferred){
   const m=Memory.enclave,g=m?.lastPassage?.goal;
   if(!m||!g||g.home!==origin.roomName||g.room!==target.roomName)return null;
-  const result=search(m,g,origin,target,1,0,new Set()).result;
-  return result.incomplete?null:Math.max(result.path.length,result.cost);
+  const trial=search(m,g,origin,target,1,0,new Set());
+  if(trial.deferred)onDeferred?.();
+  return trial.result.incomplete?null:Math.max(trial.result.path.length,trial.result.cost);
 }
 module.exports={removable,propose,update,request,plan,follow,detourDistance};

@@ -4,6 +4,14 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.120]
+
+- Recheck an unfinished remote mine’s viability and funding before buying each body. Rejected startups leave other mines’ crew funds and spawn opportunities available (#119, #111, #108).
+- Assign a shared reserver to one source, protect the live cost of missing crews, and resume eligible mining after storage loss. Capacity changes reuse known routes and CPU-limited path checks resume from completed work (#111).
+- Keep a failed mine’s commitment until reconciliation cancels it. A higher outstanding crew cost still takes effect immediately. A productive peer taking over the room’s reserver must cover it independently (#111).
+
+[PR #120](https://github.com/azcoigreach/stranger-enclave/pull/120)
+
 ## [0.2.119]
 
 - Colonies protect the next profitable remote crew, report its funding gap and payback, and forecast reserve recovery from settled operating surplus (#108, #111).
