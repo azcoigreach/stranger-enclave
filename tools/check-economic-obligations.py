@@ -22,7 +22,20 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('control', type=Path)
     parser.add_argument('candidate', type=Path)
+    parser.add_argument('--intent-log', type=Path, help='Funding audit of the 26 saved PR #120 inputs')
     args = parser.parse_args()
+    if args.intent_log:
+        rows = [json.loads(line) for line in args.intent_log.read_text().splitlines()]
+        for cpu, previous in ((10, 133), (220, None)):
+            changes = [r for r in rows if r['cpu'] == cpu and 'action' in r]
+            assert len(changes) == 1
+            action = changes[0]
+            assert (action['tick'], action['action']) == (588, 'withdraw')
+            assert (action['after']['resourceType'], action['after']['amount']) == ('energy', 300)
+            assert action.get('before', {}).get('amount') == previous
+            stats, = [r for r in rows if r['cpu'] == cpu and 'inputs' in r]
+            assert (stats['inputs'], stats['spawnIntents'], stats['sourceComparisons']) == (26, 17, 286)
+
     old, new = map(read_result, (args.control, args.candidate))
     for key, pair in {'forward': (-800, 1200), 'reserved': (500, 1), 'withdrawn': (500, 1),
                       'built': (0, 25), 'deferred': (0, 5000), 'courier': (0, 100)}.items():
