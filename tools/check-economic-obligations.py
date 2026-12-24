@@ -23,7 +23,23 @@ if __name__ == '__main__':
     parser.add_argument('control', type=Path)
     parser.add_argument('candidate', type=Path)
     parser.add_argument('--intent-log', type=Path, help='Funding audit of the 26 saved PR #120 inputs')
+    parser.add_argument('--shipments', nargs=2, type=Path, metavar=('CONTROL','CANDIDATE'),
+                        help='45-tick funded-terminal worlds')
     args = parser.parse_args()
+    if args.shipments:
+        for index, world in enumerate(args.shipments):
+            rows = [json.loads(line) for line in (world / 'samples.jsonl').read_text().splitlines()]
+            assert [row['t'] for row in rows] == list(range(1, 46))
+            assert rows[-1]['generation'] > rows[0]['generation']
+            errors = world / 'errors.log'
+            assert not errors.exists() or not errors.stat().st_size, world
+            result = rows[-1]['result']
+            assert result['funded'] == 900 and result['crewCash'] == 2650
+            if index == 0:
+                assert result['arrived'] == 0 and result['storage'] == 100900
+            else:
+                assert result['sends'] == 1 and result['arrived'] == result['payload'] == 871
+                assert result['fee'] == 29 and result['storage'] == 100000 and result['terminal'] == 0
     if args.intent_log:
         rows = [json.loads(line) for line in args.intent_log.read_text().splitlines()]
         for cpu in (10, 220):

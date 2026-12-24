@@ -350,4 +350,6 @@ The configured recovery horizon expresses desired saving. The operational recove
 
 A storage-backed sponsor keeps the cost of an accepted remote crew in a refill provision until the spawn and extensions receive energy. An increase in the observed pool from any source pays down that provision. Loss or replacement of the funding storage clears it. An assigned storage-to-terminal job reserves its outstanding storage leg. Its courier can draw that energy, and cargo already in transit is excluded. Industry builders and funded ground forwarding can draw their assigned funds while a mine saves for its remaining crew. The shadow report credits a pending source with the cash actually available to it.
 
+A funded ground load is debited on accepted withdrawal. Loaded cargo reduces the next forwarding allocation. An internal shipment retains its assigned terminal energy until dispatch or cancellation. When a funded delivery lacks a courier and ordinary cash cannot pay for one, it can convert part of its own delivery budget to the minimum carrier and reserve the corresponding spawn refill on acceptance.
+
 [Funding review matrix and private-engine comparisons](validation/2026-12-23-economic-obligations.md)

@@ -8,6 +8,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 - Protect committed construction, industry deliveries and regional forwarding while saving for remote crews. Distributors share priority refill demand, and accepted remote spawns retain funding until the energy pool refills (#108, #111, #119).
 
+- Reconcile actual forwarding pickups, settled industry cargo and shipment fees across resets. A stalled courier can recover or fund a minimum replacement while preserving prior obligations (#111).
+
 [PR #122](https://github.com/azcoigreach/stranger-enclave/pull/122)
 
 ## [0.2.120]
