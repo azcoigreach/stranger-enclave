@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Archive official economic windows outside the bot and summarize covered tick ranges (#108).
+
 ## [0.2.120]
 
 - Recheck an unfinished remote mine’s viability and funding before buying each body. Rejected startups leave other mines’ crew funds and spawn opportunities available (#119, #111, #108).
