@@ -1,6 +1,42 @@
 # PR #124 scouting review validation
 
-The tested runtime is `5fd3e601518b60d3a2df6db04b43e55771ea7a74`. The control is `dev` at `bb66c594ae753c1fdf22687f6c9f8ded08c200f1`. The middle column below is the previously reviewed PR runtime `02bb628`, rerun with the same terrain and local staffing. The [initial report](2026-12-24-regional-scouting.md) contains the read-only production diagnosis and the original benchmark.
+## Campaign capacity and corner exit follow-up
+
+Runtime `2b0f82e028215013872b7903484a5c1c105cb340` was tested against the reviewed PR head `bbed0898` and dev `bb66c59`. Only `operations.survey.js` changed in the game runtime.
+
+**Campaign capacity.** The roster credits a viable leased probe to its campaign sponsor and preserves four independent routine positions. Accepted and spawning names use the existing roster deduplication. Replacement uses the existing 75-tick retirement and 50-tick stranded thresholds. Fresh vision, cancellation and expiry reconcile the extra slot. Tests exercise shared and separate sponsors, partially and fully staffed rosters, serialization, a closed spawn approach and a changed return sponsor.
+
+The 80-tick stock-engine world started with three routine scouts and a probe leased to the foreign objective. On the reviewed code W7N4 made zero purchases. On the corrected code its native spawn accepted `survey-W7N4-5` at tick 5 while the original probe still held the lease. The new scout appeared and the population peaked at 5. This was the only purchase.
+
+**Corner recovery.** The changed coordinate identifies the oscillation axis. For diagonal reversals, the saved outbound step or a recent resolved arrival identifies the directed edge. Sixteen cases cover inbound and outbound movement on both axes at each corner. Every case resets globals mid-sequence, checks the exact shared and personal cooldown, then issues a successful move toward alternative work. Additional cases cover diagonal intent, arrival, ambiguous movement, retreat and transit.
+
+The 120-tick stock-engine case restores a southbound scout at (1,48) with its prior reversal history. The reviewed code blocked the westbound approach. The corrected code blocked only `W7N6/W7N5` and the scout physically entered `W8N6` at tick 21. The fixture seeds the saved history. The engine executes the recovery and subsequent travel.
+
+**Regional comparison.** Each build produced 4,500 consecutive native samples with eleven staffed sponsors and a global reset at tick 2,100. All three used the same seed (SHA-256 `e0c14646dd65963cfc63810456238afe9c9a3f2e2fc42b7a6da49b4675998289`) and observation wrapper (`a981d3a441528f7f4f3b7bdecd2fb4522a8f604ea8d9ae98d62308b0999c10c6`). The game modules in each world matched its checkout byte for byte. The reviewed and corrected general-case traces had identical non-CPU samples across all 4,500 ticks (SHA-256 `eb0f863e0e5100b970fae4335dd16a391345ee578656d626b1464e4db9807923`).
+
+| Measurement | dev | Reviewed PR | Corrected PR |
+| --- | ---: | ---: | ---: |
+| Safe rooms observed out of 78 | 11 | 78 | 78 |
+| Independent complete sweeps (ticks) | None | 1,157, 3,749 | 1,157, 3,749 |
+| Duplicate assignment ticks | 0 | 0 | 0 |
+| Short alternating room crossings | 1,266 | 0 | 0 |
+| Premature scout losses | 0 | 0 | 0 |
+| Accepted scout purchases | 3 | 19 | 19 |
+| Energy spent on scouts | 150 | 950 | 950 |
+| Median scout population | 1 | 5 | 5 |
+| Median observed age at tick 4,500 | 0 | 561.5 | 561.5 |
+| Worst age after full discovery | Unknown | 3,441 | 3,441 |
+| Eligible remote sources discovered | 0 | 15 | 15 |
+| Mean CPU in measured pipeline | 0.82 | 2.29 | 2.33 |
+| End serialized Memory (bytes) | 8,307 | 43,245 | 43,245 |
+
+During the final 1,500 ticks, corrected non-owned rooms met the adjacent, ordinary and distant age objectives for 59.8%, 96.8% and 87.7% of room-ticks respectively. CPU is a host-dependent mean for the fixture. The 1,800-tick interrupted-mine run obtained vision at tick 57 and its longest revisit was 418 ticks.
+
+**Validation.** The test-first commit `8f16295` recorded 16 failing regressions before the runtime edit. With the additional direction and lease-attribution cases, the reviewed runtime failed 20 of the 77 regional tests. The corrected runtime passed all 77, all 687 repository tests, both isolated deterministic replay fixtures and three economic archive tests. [Reproduction instructions](../TESTING.md#regional-scouting-and-intelligence-coverage-123)
+
+## Earlier validation
+
+For the first nine review corrections, the tested runtime was `5fd3e601518b60d3a2df6db04b43e55771ea7a74`. The control is `dev` at `bb66c594ae753c1fdf22687f6c9f8ded08c200f1`. The middle column below is the previously reviewed PR runtime `02bb628`, rerun with the same terrain and local staffing. The [initial report](2026-12-24-regional-scouting.md) contains the read-only production diagnosis and the original benchmark.
 
 ## Nine review corrections
 

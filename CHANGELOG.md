@@ -6,7 +6,7 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [0.2.124]
 
-- Coordinate regional scouts across healthy sponsors, recover from repeating border crossings and expose survey coverage, assignments and blockers through `scoutReport()` (#123). Disconnected regions share capacity, stranded scouts can be replaced, and campaign probes use bounded threat retries.
+- Coordinate regional scouts across healthy sponsors, recover from repeating border crossings and expose survey coverage, assignments and blockers through `scoutReport()` (#123). Disconnected regions share capacity, stranded scouts can be replaced, and campaign probes use bounded threat retries. An active probe preserves routine staffing, and a reversal near a corner cools the exit the scout was using.
 
 [PR #124](https://github.com/azcoigreach/stranger-enclave/pull/124)
 

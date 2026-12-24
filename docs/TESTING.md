@@ -304,6 +304,8 @@ Run the following additional variants on the corrected checkout, each with its o
 | `split` | 3,300 | Repeated complete sweeps across three disconnected components of different sizes |
 | `stranded` | 1,800 | Original sponsor captured, one replacement after the grace period, surviving scout reaches the healthy sponsor through a reopened route |
 | `campaign-only` | 800 | Independent reconnaissance, one purchase and repeated visits separated by cooldowns |
+| `campaign-capacity` | 80 | Three routine scouts and a leased probe at startup. The missing sponsor makes one accepted purchase while the probe is still assigned. |
+| `corner-recovery` | 120 | Restore a southbound reversal at (1,48). Only the southbound edge cools and the native scout travels west. |
 | `campaign-danger` | 1,450 | Native armed encounter, progressive retries, survival and fresh observation after the hostile leaves |
 | `interrupted` | 1,800 | First observation, subsequent 500-tick compliance and longest return interval for the productive mine |
 
