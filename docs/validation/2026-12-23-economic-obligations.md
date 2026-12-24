@@ -37,6 +37,18 @@ Sixteen cases in the initial follow-up suite failed against `af1445a`. The test-
 
 The terminal settlement fixture seeds the same two owned rooms in both builds. It inserts a junior 2,650-energy quote after the donor assigns 900 and before the first withdrawal. The fixture forces a global reset. At tick 45 the control had delivered zero and retained 100,900 in storage. The candidate had delivered exactly one shipment, retained the 100,000 storage floor and preserved the full outstanding crew quote. The recovery and migration cases use actual persisted Memory shapes. Raw remote extraction and local replacement-only body costs remain unavailable as distinct totals in the production ledger.
 
+## Additional review of mixed loads, claims and mature planning
+
+The 17 new scenarios in `54055a7` produced 12 failures against `4b87864`. The five controls passed. A further assertion in `8bf841d` reproduced a rejected engineer withdrawal reserving 50 energy. Runtime correction `90294ff` passed all 602 tests, the 75-module and TypeScript checks and both deterministic fixtures.
+
+| Discussion | Reproduction and verified result |
+| --- | --- |
+| [Mixed engineer load](https://github.com/azcoigreach/stranger-enclave/pull/122#discussion_r5042270214) | A 50-energy load draws 40 from a lab pledge when ordinary cash is 10. The engineer builds the lab after settlement and reset. The tests also cover drawing one pledged energy, an earlier pickup, an entirely ordinary load, an urgent rampart and a rejected withdrawal followed by a successful peer pickup. |
+| [Claim and displaced-income collateral](https://github.com/azcoigreach/stranger-enclave/pull/122#discussion_r5042349861) | At 123,850 stored, the 19,800 claim is 600 short. A separate mining colony also refuses the income bridge when it owes the refill. In each case a 200-energy refill leaves 400 due, the final 400 clears it, and an unpaid 75-energy pickup requires its own cash. Continuing claims preserve their seniority over junior crew capital. |
+| [Failed mature layout](https://github.com/azcoigreach/stranger-enclave/pull/122#discussion_r5042349909) | A renewed footprint with no room for the labs releases the pledge on the planning tick. After reset, all five definitive failure cases release the 5,000 placement pledge even with a full site queue. Visible industry still reserves its own 200. Both resumable states and a valid waiting plan retain their pledge. |
+
+On this runtime the 25-tick and 45-tick native scenarios passed the settled withdrawal, construction, shipment and refill checks against v0.2.120. The 850-tick mine repricing replay canceled the revised startup at tick 825 with zero spent. The same-input comparison matched all 34 spawn intents and 572 desired-source comparisons and reproduced the single 133-energy courier withdrawal at high CPU described below. All 52 report-isolation pairs preserved intents and Memory.
+
 ## Same-input comparison
 
 Each of 26 saved eleven-room stock-engine inputs ran at injected CPU readings of 10 and 220. They include purchases, a global reset and window transitions. All 572 room-level desired-source comparisons and all 34 native spawn intents matched the v0.2.120 control. At the low CPU reading every intent matched. At the high reading the sole difference was a 133-energy withdrawal by the W7N6 industry courier at tick 588. Its 433-energy legacy job already had a resolved transfer of 300 to that terminal. The previous candidate attempted 300 more. The corrected runtime uses the 133 still due. A separate replay of the candidate main loop with and without console reports produced identical intents and Memory on all 52 input pairs.
@@ -45,7 +57,7 @@ The median serialized Memory delta on identical inputs was +56 bytes at low CPU 
 
 ## Long stock-engine runs
 
-The eleven-room footprint ran for 4,500 ticks per world, with two independent runs per build. The tight sponsor ran for 6,000 ticks per build. Every recorded window was contiguous, internal energy transfers balanced at both ends, the scheduled global reset occurred and all bot alert and engine error checks passed.
+For the earlier reviewed runtime `22d0946`, the eleven-room footprint ran for 4,500 ticks per world, with two independent runs per build. The tight sponsor ran for 6,000 ticks per build. Every recorded window was contiguous, internal energy transfers balanced at both ends, the scheduled global reset occurred and all bot alert and engine error checks passed.
 
 | Build / run | Local harvest | Remote delivered | Remote crew | Remote net | Region surplus | Upgrade | Construction | Mean CPU | End Memory B | Spawn busy |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
