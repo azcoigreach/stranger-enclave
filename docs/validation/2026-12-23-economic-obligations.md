@@ -63,6 +63,19 @@ A staffed or independently fundable courier still finishes its job. A rejected p
 
 To reproduce the courier loss, run the current `tests/fixtures/funded-terminal.py` with variant `partial` for 45 ticks in both `43c6ed0` and the corrected checkout. Pass the two disposable world directories to `tools/check-economic-obligations.py --partial-shipments` alongside the existing control and candidate accounting worlds.
 
+## Last-tick delivery during an upgrade
+
+The [review of 9f9b81d](https://github.com/azcoigreach/stranger-enclave/pull/122#pullrequestreview-6492292427) identified a receipt that the original legacy migration could miss. The native courier transferred 350 energy with one tick of life remaining and expired in the same engine tick. Following a global reset, its saved assignment was pruned before the legacy job was reconciled. With 17 originally in the terminal, both worlds observed 367 there after the transfer.
+
+| Runtime | Cash available to a startup | Still owed on the 900-energy pickup | Terminal target |
+| --- | ---: | ---: | ---: |
+| Prior head `9f9b81d` | 1,750 | 900 | 1,267 |
+| Correction `0a600ee` | 2,100 | 550 | 917 |
+
+Three regressions in `9659610` failed before the correction. The tests cover partial and complete transfers, two expired couriers alongside a surviving courier, unrelated jobs and events, and a job with an existing absolute target. Repeated initialization and serialized resets produce the same balance. The migration matches the owned tombstone to the saved courier name and assignment, then checks the transfer actor, destination and resource. When matching evidence is unavailable it leaves the legacy amount intact.
+
+To reproduce the native comparison, use the current `tests/fixtures/legacy-courier.py` with variant `expiry` and 20 ticks in each checkout. The tick-12 sample records the post-transfer terminal balance, cash, remaining pickup and target. The full suite passed 610 tests with deterministic replays.
+
 ## Same-input comparison
 
 Each of 26 saved eleven-room stock-engine inputs ran at injected CPU readings of 10 and 220. They include purchases, a global reset and window transitions. All 572 room-level desired-source comparisons and all 34 native spawn intents matched the v0.2.120 control. At the low CPU reading every intent matched. At the high reading the sole difference was a 133-energy withdrawal by the W7N6 industry courier at tick 588. Its 433-energy legacy job already had a resolved transfer of 300 to that terminal. The previous candidate attempted 300 more. The corrected runtime uses the 133 still due. A separate replay of the candidate main loop with and without console reports produced identical intents and Memory on all 52 input pairs.
