@@ -20,6 +20,11 @@ def measure(path):
     max_scouts=0
     populations=[]
     coverage_by_deadline=defaultdict(Counter)
+    coverage_by_sector=defaultdict(Counter)
+    worst_after_discovery=None
+    assigned_distance=[]; urgent_distance=[]
+    last_target={}
+
     # Nearest sponsor by traversable native rooms. The fixture has cardinal doors except at W1N1.
     def xy(name):
         x,y=name[1:].split('N')
@@ -40,18 +45,30 @@ def measure(path):
         if SAFE<=this_sweep:
             sweeps.append(tick)
             this_sweep.clear()
+        if sweeps:
+            age=max(tick-last_seen[n] for n in SAFE)
+            worst_after_discovery=max(worst_after_discovery or 0,age)
         if tick>3000:
             for n in SAFE-homes:
                 limit=250 if hops[n]==1 else 3000 if hops[n]>=5 else 1500
-                c=coverage_by_deadline[limit]
-                c['observations']+=1
-                if n in last_seen and tick-last_seen[n]<=limit:c['fresh']+=1
+                x,y=xy(n)
+                zone=('N' if y>=5 else 'S')+('W' if x>=5 else 'E')
+                for c in [coverage_by_deadline[limit],coverage_by_sector[zone]]:
+                    c['observations']+=1
+                    if n in last_seen and tick-last_seen[n]<=limit:c['fresh']+=1
         names=set()
         targets=Counter()
         for name,room,x,y,target,task,ttl in row['scouts']:
             names.add(name)
             if ttl is not None:visits.add(room)
-            if target: targets[target]+=1
+            if target:
+                targets[target]+=1
+                if last_target.get(name)!=target and ttl is not None:
+                    x,y=xy(room);a,b=xy(target)
+                    distance=abs(x-a)+abs(y-b)
+                    assigned_distance.append(distance)
+                    if target=='W8N7':urgent_distance.append(distance)
+            last_target[name]=target
             if name in positions:
                 old,_,old_task=positions[name]
                 if old!=room:
@@ -84,6 +101,10 @@ def measure(path):
                 purchases=born,energy=50*born,spawnBusyTicks=busy,spawnCapacity=11*len(rows),maxScouts=max_scouts,
                 eligibleSources=len(opportunities),meanCPU=mean(s['cpu'] for s in rows),endMemoryBytes=rows[-1]['bytes'],
                 peakMemoryBytes=max(s['bytes'] for s in rows),medianScouts=median(populations),
+                worstAgeAfterDiscovery=worst_after_discovery,
+                medianAssignmentHops=median(assigned_distance) if assigned_distance else None,
+                longPriorityAssignments=sum(d>=4 for d in urgent_distance),priorityAssignments=len(urgent_distance),
+                sectorFreshPct={k:100*c['fresh']/c['observations'] for k,c in sorted(coverage_by_sector.items())},
                 final1500FreshRoomTickPct={k:100*c['fresh']/c['observations'] for k,c in sorted(coverage_by_deadline.items())})
 
 if __name__=='__main__':

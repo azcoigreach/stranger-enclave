@@ -1,5 +1,7 @@
 # Regional scouting and intelligence coverage
 
+The [PR review validation](2026-12-24-regional-scout-review.md) records the corrected runtime, matched repeat measurements and remaining refresh misses. The measurements below describe the initial implementation.
+
 ## Production diagnosis
 
 On the official v0.2.122 shard, 35 of 81 block rooms had retained intelligence at tick 79,937,894. The preserved v120 anchor also had 35. Eleven were owned. There were 78 rooms connected to an owned room through in-block exits. Only 27 could be reached using the recorded safe-transit and destination rules. All 27 had prior observations. The other 46 rooms without intel cannot be treated as safe mining territory.

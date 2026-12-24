@@ -294,3 +294,17 @@ python3 tools/check-regional-survey.py "$control_world/samples.jsonl" "$candidat
 ```
 
 The first command runs from the control checkout and the others from the candidate. The `interrupted` variant adds a neutral campaign objective and a productive mine awaiting vision in W7N5. Run for 1,800 ticks on each build and compare actual room visibility. Run the 9,600-tick abandoned-wall scenario above to verify independent surveys, paid opening work and reuse by a scout. The multi-scout check compares actual scout positions with the room's current survey tick.
+
+For the #124 review rerun, the regional fixture gives every sponsor five 50-energy extensions and two viable bootstrap workers. Their lifetime is held constant across the comparison. The fixture isolates scouting and ranking from local economic demand. The spawn arbitration regression exercises the real coordinator with a higher-priority local request. Use the same fixture files on both branches.
+
+Run the following additional variants on the corrected checkout, each with its own new world directory and unused port. Check each result with `python3 tools/check-scout-recovery.py <variant> <world>/samples.jsonl`.
+
+| Variant | Ticks | Outcome checked |
+| --- | ---: | --- |
+| `split` | 3,300 | Repeated complete sweeps across three disconnected components of different sizes |
+| `stranded` | 1,800 | Original sponsor captured, one replacement after the grace period, surviving scout reaches the healthy sponsor through a reopened route |
+| `campaign-only` | 800 | Independent reconnaissance, one purchase and repeated visits separated by cooldowns |
+| `campaign-danger` | 1,450 | Native armed encounter, progressive retries, survival and fresh observation after the hostile leaves |
+| `interrupted` | 1,800 | First observation, subsequent 500-tick compliance and longest return interval for the productive mine |
+
+Retain the full-bot 9,600-tick abandoned-wall test as well. The paired 4,500-tick checker reports worst age after discovery, independent complete sweeps, per-sector freshness over the last 1,500 ticks and the number of long-distance priority assignments. Owned rooms are excluded from freshness compliance. A room with no observation fails its age objective.
