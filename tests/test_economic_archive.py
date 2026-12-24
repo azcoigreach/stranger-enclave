@@ -2,6 +2,9 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+import subprocess
+import json
+import sys
 from unittest.mock import patch
 from types import SimpleNamespace
 
@@ -43,6 +46,20 @@ class ArchiveTest(unittest.TestCase):
                 self.assertEqual(result['missingOrUnresolvable'],gaps)
             self.assertIsNone(summary.report(db,7,9)['totals'])
             db.close()
+
+    def test_default_range_after_interrupted_final_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db=collector.database(Path(tmp))
+            for stop in (399,405):
+                collector.archive(db,dict(observation={'current':window(1,stop,stop)},colonies={},samples=[],alerts={}))
+            db.execute("INSERT INTO run VALUES (1,'A','default',100,400)")
+            db.commit()
+            db.close()
+            output=subprocess.check_output([sys.executable,summary.__file__,tmp])
+            result=json.loads(output)
+            self.assertEqual(result['requested'],[1,400])
+            self.assertEqual(result['missingOrUnresolvable'],[[400,400]])
+            self.assertEqual(result['totals']['localHarvest'],399)
 
     def test_stalled_ledger_stops_at_the_official_deadline(self):
         with tempfile.TemporaryDirectory() as tmp:
