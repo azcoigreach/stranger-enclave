@@ -136,7 +136,9 @@ function capacity(room,rec,supply,memory) {
     const quote=require('economy.investment').quote(room,rec,memory,c,sharing.has(c.room));
     if (quote.constraint) {constraint=quote.constraint==='PAYBACK_TOO_LONG' ? quote.constraint : 'ROUTE_YIELD';continue;}
     const cost=quote.cost;
-    const held=rec.investment?.sourceId===c.sourceId ? rec.investment.remaining : 0;
+    const held=rec.investment?.sourceId===c.sourceId ? Math.min(rec.investment.remaining,
+      Math.max(0,(room.storage?.store.energy || 0)-floor+rec.investment.remaining),
+      require('economy.investment').progress(room,rec,rec.investment.remaining).available) : 0;
     const bootstrap=!room.storage && current+added===0;
     if (!bootstrap && cash+held<cost) {constraint='STARTUP_FUNDS';continue;}
     const increment=budget.remoteSpawnLoad(c);

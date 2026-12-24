@@ -378,6 +378,7 @@ test('a carrier can spend the last available fee and dispatch from the floor bef
     local.haul(cols[0],donor,memory,new Set(),jobs);
   };
   run();assert.equal(courier.calls.at(-1).action,'withdraw');assert.equal(courier.calls.at(-1).amount,7);
+  donor.investment={remaining:2650};
   origin.storage.store.energy=100000;courier.store.energy=7;h.Game.time++;h.reset();
   run();assert.equal(courier.calls.at(-1).target,origin.terminal);
   courier.store.energy=0;courier.calls.length=0;origin.terminal.store.energy=7;h.Game.time++;
@@ -703,4 +704,251 @@ test('a direct purchase and an internal send respect the same partially reserved
   b.room.terminal.send=(r,n,to)=>{sent.push([r,n,to]);return 0;};
   h.load('industry.terminal').run(colonies,memory);
   assert.deepEqual(sent,[['energy',800,a.room.name]]);
+});
+
+test('an assigned terminal energy pickup survives a junior pledge, reset and partial delivery',()=>{
+ const h=harness(),{room}=h.addRoom('W5N1',{level:6}),col=h.load('colony.snapshot').create(room);
+ room.storage={id:'bank',structureType:'storage',room,my:true,isActive:()=>true,store:typedStore({energy:101000},1000000)};
+ room.terminal={id:'terminal',structureType:'terminal',room,my:true,isActive:()=>true,store:typedStore({energy:0},300000)};
+ h.Game.getObjectById=id=>id==='bank'?room.storage:room.terminal;
+ const mem=h.load('core.memory').initialize(),rec=mem.colonies[room.name]={budget:{reserveFloor:100000},investment:{remaining:2650},
+  industry:{haul:{from:'bank',to:'terminal',resource:'energy',amount:900},stock:{},demand:{},transit:{}}};
+ room.terminal.store.energy=400;
+ h.reset();const live=h.Memory.enclave.colonies[room.name],sys=h.load('industry.local');
+ sys.run(col,live,h.Memory.enclave,new Set());
+ assert.equal(live.industry.haul?.amount,900);
+ sys.haul(col,live,h.Memory.enclave,new Set());
+ assert.equal(live.industry.haul.from,'bank','a funded assignment survives an unstaffed pass');
+ const c=h.addWorker(room,'runner');c.memory.role='industryHauler';
+ const jobs=new Map([['pickup:bank',200]]);
+ sys.haul(col,live,h.Memory.enclave,new Set(),jobs);
+ assert.equal(c.calls.at(-1)?.action,'withdraw');assert.equal(c.calls.at(-1).amount,50);
+ assert.equal(h.load('economy.investment').progress(room,live,2650,jobs).available,0);
+ room.terminal.store.energy=450;room.storage.store.energy-=50;h.Game.time++;
+ sys.run(col,live,h.Memory.enclave,new Set());assert.equal(live.industry.haul.amount,850);
+ room.terminal.store.energy=1300;h.Game.time++;sys.run(col,live,h.Memory.enclave,new Set());
+ assert.equal(live.industry.haul,undefined);
+});
+
+test('a funded extractor retains its pledge on CPU and placement deferrals across reset',()=>{
+ const h=harness(),{room}=h.addRoom('W5N1',{level:6}),C=h.constants;
+ C.CONTROLLER_STRUCTURES.link[6]=0;C.CONTROLLER_STRUCTURES.extractor[6]=1;C.CONSTRUCTION_COST.extractor=5000;
+ const b={type:'extractor',x:14,y:20};
+ room.storage={store:{energy:105000}};
+ const mem=h.load('core.memory').initialize();
+ mem.colonies[room.name]={budget:{reserveFloor:100000},perimeter:{version:2,tiles:[],inside:[1014]},
+  mature:{version:2,status:'RESERVED',policyKey:h.load('planning.mature').policyKey(),buildings:[b]},
+  industryProject:{type:'extractor',cost:5000,requiredStorage:105000},investment:{remaining:2650}};
+ const rec=()=>h.Memory.enclave.colonies[room.name];
+ const run=allowed=>h.load('planning.bootstrap').run(h.load('colony.snapshot').create(room),rec(),()=>allowed);
+ run(false);assert.equal(rec().industryProject?.cost,5000);h.reset();
+ room.createConstructionSite=()=>-8;run(true);assert.equal(rec().industryProject?.cost,5000);
+ rec().perimeter.inside=[];run(true);
+ assert.equal(rec().planning,'INDUSTRY_INVALID_RESERVATION_extractor');
+ assert.equal(rec().industryProject,undefined);
+ room.storage.store.energy+=2650; // Finance the new proposal after cancellation.
+ rec().perimeter.inside=[1014];room.createConstructionSite=()=>0;run(true);assert.equal(rec().industryProject,undefined);
+});
+
+function assignedEnergyWorld(stored=101000, available=0){
+ const h=harness(),{room}=h.addRoom('W5N1',{level:6}),col=h.load('colony.snapshot').create(room);
+ room.energyCapacityAvailable=800;room.energyAvailable=800;
+ room.storage={id:'bank',structureType:'storage',my:true,room,isActive:()=>true,store:typedStore({energy:stored},1000000)};
+ room.terminal={id:'terminal',structureType:'terminal',my:true,room,isActive:()=>true,store:typedStore({energy:available},300000)};
+ h.Game.getObjectById=id=>[room.storage,room.terminal,...Object.values(h.Game.creeps)].find(o=>o.id===id);
+ const m=h.load('core.memory').initialize();
+ m.colonies[room.name]={budget:{reserveFloor:100000},investment:{remaining:2650},industry:{stock:{},demand:{},transit:{},
+  haul:{from:'bank',to:'terminal',resource:'energy',amount:900,targetEnergy:available+900}}};
+ const rec=()=>h.Memory.enclave.colonies[room.name],local=()=>h.load('industry.local');
+ const snapshot=()=>local().run(col,rec(),h.Memory.enclave,new Set());
+ const haul=()=>local().haul(col,rec(),h.Memory.enclave,new Set());
+ const cash=()=>h.load('economy.investment').startupCash(room,rec());
+ return {h,room,col,rec,local,snapshot,haul,cash};
+}
+test('temporary terminal occupancy preserves the assigned cash but caps each pickup',()=>{
+ const w=assignedEnergyWorld(),c=w.h.addWorker(w.room,'haul');c.memory.role='industryHauler';
+ for(const free of [10,0,900]){
+  w.room.terminal.store=typedStore({energy:0},free);w.snapshot();assert.equal(w.rec().industry.haul?.amount,900);
+  assert.equal(w.cash(),100);
+  c.calls=[];w.haul();assert.equal(c.calls.find(a=>a.action==='withdraw')?.amount || 0,Math.min(50,free));
+  w.h.reset();w.h.Game.time++;
+ }
+});
+test('early financial arbitration sees a settled terminal delivery before the industry pass',()=>{
+ const w=assignedEnergyWorld(102650);w.room.terminal.store.energy=900;w.h.reset();
+ assert.equal(w.cash(),2650);assert.equal(w.rec().industry.haul.amount,900);
+});
+for(const settled of [350,900])test('legacy pickup reconciles matched delivery of '+settled+' exactly once',()=>{
+ const w=assignedEnergyWorld(102650),job=w.rec().industry.haul;delete job.targetEnergy;
+ const c=w.h.addWorker(w.room,'courier');Object.assign(c.memory,{role:'industryHauler',industryJob:{...job}});
+ w.room.terminal.store.energy=settled;
+ w.room.getEventLog=()=>[{event:12,objectId:c.id,data:{targetId:'terminal',resourceType:'energy',amount:settled}},
+  {event:12,objectId:'someoneElse',data:{targetId:'terminal',resourceType:'energy',amount:77}}];
+ w.h.reset();assert.equal(w.cash(),1750+settled);
+ w.snapshot();w.snapshot();assert.equal(w.rec().industry.haul?.amount || 0,900-settled);
+ assert.equal(w.cash(),1750+settled);
+});
+test('market staging expiry releases only the uncollected leg',()=>{
+ const w=assignedEnergyWorld(101000);delete w.rec().industry.haul;delete w.rec().investment;
+ w.rec().industry.marketStage={resource:'energy',amount:900,until:w.h.Game.time};
+ w.haul();assert.equal(w.rec().industry.haul.amount,900);
+ const c=w.h.addWorker(w.room,'inbound',50);
+ Object.assign(c.memory,{role:'industryHauler',industryJob:{...w.rec().industry.haul}});
+ w.h.Game.time++;w.h.reset();w.rec().investment={remaining:2650};w.snapshot();w.haul();
+ assert.equal(w.rec().industry.haul,undefined);assert.equal(w.cash(),1000);
+ assert.equal(c.calls.at(-1)?.target,w.room.terminal);
+});
+test('an empty staffed courier can recover terminal cash when outbound storage funds disappear',()=>{
+ const w=assignedEnergyWorld(99500,800),c=w.h.addWorker(w.room,'runner');c.memory.role='industryHauler';
+ w.h.reset();w.snapshot();w.haul();
+ assert.equal(c.calls.find(a=>a.action==='withdraw')?.target,w.room.terminal);
+ assert.equal(w.rec().industry.haul.from,'terminal');
+});
+test('an unstaffed funded delivery can finance its minimum courier without spending the funds twice',()=>{
+ const w=assignedEnergyWorld(100900);w.h.reset();w.snapshot();w.haul();
+ const req=w.local().request(w.col,w.rec());
+ assert.equal(req?.role,'industryHauler');assert.deepEqual(Array.from(req.body),['carry','move']);
+ w.h.addWorker(w.room,'local-a');w.h.addWorker(w.room,'local-b');
+ w.h.load('economy.production').request=()=>req;
+ Object.defineProperty(w.room.storage.store,'getUsedCapacity',{value:()=>w.room.storage.store.energy});
+ const run=()=>w.h.load('economy.spawn').run(w.h.load('colony.snapshot').create(w.room),w.h.Memory.enclave,w.rec());
+ w.col.spawns[0].result=-6;run();assert.equal(w.rec().industry.haul.amount,900);
+ w.col.spawns[0].result=0;run();assert.equal(w.rec().industry.haul.amount,800);
+ assert.equal(w.rec().spawnRefill.amount,100);assert.equal(w.cash(),0);
+ w.h.reset();assert.equal(w.rec().industry.haul.amount,800);
+});
+
+test('staged energy and its fee belong to their intended shipment through reset',()=>{
+ const w=marketWorld(),{h,a,b,memory,colonies}=w;
+ const src=memory.colonies[a.room.name],dst=memory.colonies[b.room.name];
+ a.room.storage.structureType='storage';a.room.terminal.structureType='terminal';
+ src.growth.extra=0;src.budget.reserveFloor=100000;
+ a.room.storage.store.energy=100900;src.industry.stock.energy=100900;
+ b.room.storage.store.energy=0;dst.industry.stock.energy=0;
+ h.load('industry.terminal').run(colonies,memory);
+ assert.equal(src.industry.haul?.amount,900);
+ a.room.storage.store.energy=100000;a.room.terminal.store.energy=900;
+ src.investment={remaining:2650};
+ const restored=JSON.parse(JSON.stringify(memory)),col=h.load('colony.snapshot').create(a.room);
+ const send=[];a.room.terminal.send=(...args)=>{send.push(args);return 0;};
+ h.reset();h.Game.time++;
+ h.load('industry.local').run(col,restored.colonies[a.room.name],restored,new Set());
+ h.load('industry.terminal').run(colonies,restored);
+ assert.deepEqual(send[0]?.slice(0,3),['energy',818,b.room.name]);
+ assert.equal(restored.colonies[a.room.name].industry.staging,undefined);
+});
+
+test('a changed market stage releases the old storage energy before arbitration',()=>{
+ const w=assignedEnergyWorld();Object.assign(w.rec().industry.haul,{market:true});
+ w.rec().industry.marketStage={resource:'H',amount:900,until:w.h.Game.time+100};
+ assert.equal(w.cash(),1000);w.snapshot();assert.equal(w.rec().industry.haul,undefined);
+});
+test('a donor below its operating floor can recover a completed outbound stage',()=>{
+ const w=marketWorld(),{a,b,memory,colonies,h}=w,src=memory.colonies[a.room.name];
+ a.room.storage.store.energy=9900;a.room.terminal.store.energy=900;b.room.storage.store.energy=0;
+ src.industry.staging={destination:b.room.name,resource:'energy',amount:818,energy:900};
+ h.load('industry.terminal').run(colonies,memory);
+ assert.equal(src.industry.staging,undefined);
+ h.load('industry.local').haul(colonies[0],src,memory,new Set());
+ assert.equal(src.industry.haul?.from,a.room.terminal.id);
+});
+
+for(const status of ['NO_SPACE_terminal','FINAL_ACCESS_FAILED','NO_ROOM_FOR_TEN_LABS','FIXED_MINERAL_CLEARANCE_REQUIRED',
+ 'EXISTING_LABS_NEED_LAYOUT_REVIEW','RESERVING','RESERVING_LABS','RESERVED'])test('saved construction pledge after planner outcome '+status,()=>{
+ const h=harness(),{room}=h.addRoom('W5N1',{level:6});
+ room.storage={store:{energy:105000}};h.constants.CONTROLLER_STRUCTURES.extractor[6]=1;
+ const m=h.load('core.memory').initialize();
+ m.colonies[room.name]={budget:{reserveFloor:100000,industryBacklog:200},mature:{status},
+   industryProject:{type:'extractor',cost:5000}};
+ h.reset();const record=h.Memory.enclave.colonies[room.name],col=h.load('colony.snapshot').create(room);
+ col.sites=Array(3).fill({structureType:'road',pos:room.getPositionAt(20,20)});
+ h.load('planning.bootstrap').run(col,record,()=>false);
+ assert.equal(record.planning,'CONSTRUCTION_BACKLOG');
+ const waiting=['RESERVING','RESERVING_LABS','RESERVED'].includes(status);
+ assert.equal(record.industryProject?.cost,waiting?5000:undefined);
+ assert.equal(h.load('industry.stock').spendable(record,room),waiting?0:4800);
+});
+
+test('renewal of an adopted mature plan releases a failed construction pledge on the planning tick',()=>{
+ const h=harness(),{room}=h.addRoom('W5N1',{level:6}),col=h.load('colony.snapshot').create(room);
+ const record={perimeter:{version:2,tiles:[],inside:[]},mature:{status:'RESERVED',policyKey:'old'},
+   industryProject:{type:'extractor',cost:5000}};
+ const run=allow=>h.load('planning.envelope').run(col,record,()=>allow);
+ run(false);assert.equal(record.mature.status,'RESERVING');assert.equal(record.industryProject.cost,5000);
+ run(true);assert.equal(record.mature.status,'NO_ROOM_FOR_TEN_LABS');assert.equal(record.industryProject,undefined);
+});
+
+test('a terminal stage covers its intended buyer while the market covers an unrelated shortage',()=>{
+ const {h,a,b,colonies,memory,calls,run}=marketWorld(['W5N1','W6N1','W7N1']);
+ const dest=colonies[2].room,donor=memory.colonies[b.room.name];
+ a.room.storage.store.energy=14500;b.room.storage.store.energy=15000;dest.storage.store.energy=14182;
+ b.room.terminal.store.energy=900;b.room.terminal.cooldown=5;
+ donor.industry.staging={destination:dest.name,resource:'energy',amount:818,energy:900};
+ h.reset();run(100);
+ assert.deepEqual(calls.map(([,bid])=>[bid.roomName,bid.totalAmount]),[[a.room.name,500]]);
+});
+
+test('a lost courier cannot strand an otherwise deliverable partial energy shipment',()=>{
+ const {h,a,b,colonies,memory}=marketWorld(),src=memory.colonies[a.room.name],dest=memory.colonies[b.room.name];
+ a.room.storage.structureType='storage';a.room.terminal.structureType='terminal';
+ src.growth.extra=0;src.budget.reserveFloor=100000;
+ a.room.storage.store.energy=100050;a.room.terminal.store.energy=850;
+ src.industry.stock.energy=100900;b.room.storage.store.energy=0;dest.industry.stock.energy=0;
+ src.industry.staging={destination:b.room.name,resource:'energy',amount:818,energy:900};
+ src.industry.haul={from:a.room.storage.id,to:a.room.terminal.id,resource:'energy',amount:50,targetEnergy:900};
+ let result=-11;const sent=[];a.room.terminal.send=(...args)=>{sent.push(args);return result;};
+ h.reset();
+ const dispatch=()=>h.load('industry.terminal').run(colonies,memory);
+ const courier=h.addWorker(a.room,'courier');courier.memory.role='industryHauler';
+ dispatch();assert.equal(sent.length,0);
+ delete h.Game.creeps[courier.name];a.room.storage.store.energy+=50;h.Game.time++;
+ assert.equal(h.load('industry.local').request(colonies[0],src)?.role,'industryHauler');
+ dispatch();assert.equal(sent.length,0);
+ a.room.storage.store.energy-=50;h.Game.time++;
+ assert.equal(h.load('industry.local').request(colonies[0],src),null);
+ dispatch();assert.deepEqual(sent[0]?.slice(0,3),['energy',772,b.room.name]);
+ assert.equal(src.industry.staging.energy,900);assert.equal(src.industry.haul.amount,50);
+ result=0;h.Game.time++;dispatch();dispatch();
+ assert.equal(sent.length,2);assert.deepEqual(sent[1]?.slice(0,3),['energy',772,b.room.name]);
+ assert.equal(src.industry.shipment.fee,78);
+ assert.equal(src.industry.staging,undefined);assert.equal(src.industry.haul,undefined);
+});
+
+test('fees staged for a mineral cannot cover an energy shortage',()=>{
+ const {a,b,colonies,memory,calls,run}=marketWorld(['W5N1','W6N1','W7N1']),dest=colonies[2].room;
+ a.room.storage.store.energy=14500;b.room.storage.store.energy=15000;dest.storage.store.energy=15000;
+ b.room.terminal.store.energy=100;b.room.terminal.cooldown=5;
+ memory.colonies[b.room.name].industry.staging={destination:dest.name,resource:'H',amount:1000,energy:100};
+ run(100);assert.equal(calls[0]?.[1].totalAmount,500);
+});
+
+for(const [label,dead,live,legacy] of [
+ ['partial',350,0,true],['complete',900,0,true],['two expired and one live',450,300,true],
+ ['already migrated',350,0,false],['no matching receipt',0,0,true]
+])test('a last-tick courier transfer reconciles the '+label+' terminal job before Memory cleanup',()=>{
+ const w=assignedEnergyWorld(102650,17),job=w.rec().industry.haul;
+ if(legacy)delete job.targetEnergy;
+ const tombstones=[],events=[];
+ function transfer(name,amount,expired,trip=job){
+  const c=w.h.addWorker(w.room,name);
+  Object.assign(c.memory,{role:'industryHauler',home:w.room.name,industryJob:{...trip,amount}});
+  events.push({event:12,objectId:c.id,data:{targetId:'terminal',resourceType:'energy',amount}});
+  if(expired){
+   delete w.h.Game.creeps[name];tombstones.push({deathTime:w.h.Game.time,creep:{id:c.id,name,my:true}});
+  }
+ }
+ transfer('last',Math.min(350,dead),true);
+ if(dead>350)transfer('second',dead-350,true);
+ if(live)transfer('survivor',live,false);
+ transfer('other-job',23,true,{...job,from:'other-storage'});
+ events.push({event:12,objectId:'stranger',data:{targetId:'terminal',resourceType:'energy',amount:29}});
+ w.room.terminal.store.energy+=dead+live+(legacy?52:0);
+ w.room.getEventLog=()=>events;
+ const find=w.room.find.bind(w.room);w.room.find=t=>t===w.h.constants.FIND_TOMBSTONES?tombstones:find(t);
+ w.h.Game.time++;w.h.reset();
+ const init=()=>w.h.load('core.memory').initialize();
+ init();init();assert.equal(w.h.Memory.creeps.last,undefined);
+ assert.equal(w.cash(),1750+dead+live);
+ w.snapshot();w.snapshot();assert.equal(w.rec().industry.haul?.amount || 0,900-dead-live);
+ w.h.reset();init();assert.equal(w.cash(),1750+dead+live);
 });

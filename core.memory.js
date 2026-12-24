@@ -67,7 +67,10 @@ function initialize() {
   if (!Memory.creeps) Memory.creeps = {};
   const spawning = new Set(Object.values(Game.spawns).filter(s => s.spawning).map(s => s.spawning && s.spawning.name));
   for (const name of Object.keys(Memory.creeps)) {
-    if (managedRoles.has(Memory.creeps[name].role || '') && !Game.creeps[name] && !spawning.has(name)) {
+    const creep=Memory.creeps[name];
+    if (managedRoles.has(creep.role || '') && !Game.creeps[name] && !spawning.has(name)) {
+      if(creep.role==='industryHauler' && creep.home && creep.industryJob)
+        require('industry.stock').settleExpired(name,creep.industryJob,Game.rooms[creep.home],memory.colonies[creep.home]?.industry);
       delete Memory.creeps[name];
     }
   }

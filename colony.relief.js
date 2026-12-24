@@ -26,9 +26,10 @@ function groundCapacity(home,room,memory,reservations) {
   if (!bank?.my || !dest || !bank.isActive() ||
       home.terminal?.isActive() && room.terminal?.isActive() || !donor?.budget || !child) return;
   if (!room.storage && child.groundHub && child.groundHub!==home.name) return;
-  const spare=room.storage ? growth.importTarget(donor) : growth.target(donor,bank.store.energy);
+  const cash=bank.store.energy-(reservations.get('pickup:'+bank.id) || 0);
+  const spare=room.storage ? growth.importTarget(donor) : growth.target(donor,cash)+Math.max(0,(donor.forwardReserve || 0)-(child.forwardCash ?? donor.forwardReserve ?? 0));
   const space=dest.store.getFreeCapacity(RESOURCE_ENERGY) - (reservations.get(dest.id) || 0);
-  const energy=bank.store.energy - spare - (reservations.get('pickup:'+bank.id) || 0);
+  const energy=cash-spare;
   if (space<=0 || energy<=0) return;
   const shortfall=room.storage ? growth.importTarget(child)-dest.store.energy-(room.terminal?.store.energy || 0) : child.growth?.importNeed || 0;
   const minimum=room.storage ? Math.max(1,Math.min(1000,room.energyCapacityAvailable)) : 1;
@@ -178,6 +179,12 @@ function haul(creep,memory,reservations){
   const amount=Math.min(load.amount,creep.store.getFreeCapacity());
   creep.memory.lastAction=creep.withdraw(bank,load.resource,amount);
   if(creep.memory.lastAction===OK){
+    if(!dest.storage && load.resource===RESOURCE_ENERGY){
+      const donor=memory.colonies[home.name], child=memory.colonies[dest.name];
+      const used=Math.min(amount,child.forwardCash ?? donor.forwardReserve ?? 0);
+      donor.forwardReserve=Math.max(0,(donor.forwardReserve || 0)-used);
+      if(child.forwardCash!==undefined)child.forwardCash-=used;
+    }
     const key='pickup:'+bank.id+(load.resource===RESOURCE_ENERGY?'':':'+load.resource);
     reservations.set(key,(reservations.get(key)||0)+amount);
   }

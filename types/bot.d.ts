@@ -7,6 +7,7 @@ interface MineInvestment {
   decision:string; available:number; gap:number; eta:number|null;
 }
 interface ColonyRecord {
+  spawnRefill?:{amount:number;pool:number;tick:number;bank:Id<StructureStorage>};
   pendingRemote?:{name:string;role:string;room:string;sourceId:Id<Source>;carry:number;until:number};
   investment?:MineInvestment; replacementReserve?:number; replacementProvisions?:Record<string,{remoteMiner:number;remoteHauler:number;reserver:number}>;
   recoverySample?:{tick:number; rates:ReserveRates|null};
@@ -47,7 +48,7 @@ interface ColonyRecord {
 interface MiningAssignment { source: Source; pos: {x:number; y:number} }
 interface SourceDemand { slots: number; id: Id<Source>; work: number; carry: number; travel: number; reachable: boolean; income: number }
 interface EconomyDemand { specialized: boolean; sources: SourceDemand[]; workerWork: number; income: number }
-interface SpawnRequest { defenseRoom?:string; sponsor?:string; role: string; targetRoom?: string; sourceId?: Id<Source>; body: BodyPartConstant[]; priority: number; reason: string }
+interface SpawnRequest { industryDraw?:number; defenseRoom?:string; sponsor?:string; role: string; targetRoom?: string; sourceId?: Id<Source>; body: BodyPartConstant[]; priority: number; reason: string }
 interface EconomyWindow { ticks: number; harvested: number; upgradeEnergy: number; workSpent?:number; towerRefill?:number; busyTicks?:number; spawnTicks?:number; bySource: Record<string, number> }
 interface EconomyMetrics extends EconomyWindow {
   lastTick: number;

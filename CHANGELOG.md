@@ -4,6 +4,20 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.122]
+
+- Protect committed construction, industry deliveries and regional forwarding while saving for remote crews. Distributors share priority refill demand, and accepted remote spawns retain funding until the energy pool refills (#108, #111, #119).
+
+- Reconcile actual forwarding pickups, settled industry cargo and shipment fees across resets. A stalled courier can recover or fund a minimum replacement while preserving prior obligations (#111).
+
+- Keep mixed engineer loads on funded construction, release failed layout pledges, and cover outstanding spawn refills and storage pickups before funding claims (#111).
+
+- Allocate energy staged at a terminal to its intended receiver. A sender can dispatch its paid cargo after losing a courier when it cannot fund a replacement (#111).
+
+- Reconcile a legacy courier’s last-tick terminal delivery before removing its saved assignment (#111).
+
+[PR #122](https://github.com/azcoigreach/stranger-enclave/pull/122)
+
 ## [0.2.121]
 
 - Archive official economic windows outside the bot and summarize covered tick ranges (#108).

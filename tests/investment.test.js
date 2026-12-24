@@ -94,3 +94,10 @@ test('confirmed recurring imports survive rotation until the next independent sa
   current.rooms.A={...row,ticks:300,flows:{...flows,terminalIn:0}};
   assert.equal(model.observe({previous,current},'A',old).imports,0);
 });
+
+test('a routed 1200 forwarding commitment can draw its own energy above the development buffer',()=>{
+ const h=harness(),target=h.load('economy.growth').target;
+ const rec={budget:{reserveFloor:100000},growth:{extra:2000},forwardReserve:1200,investment:{remaining:2650}};
+ assert.equal(target(rec,103200),102000);
+ assert.equal(target(rec,105850),104650);
+});

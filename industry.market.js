@@ -22,6 +22,7 @@ function average(resource){
 function residualNeeds(hubs,colonies,memory,reservations){
   /** @type {Map<string,{cargo:number,energy:number}>} */
   const inbound=new Map();
+  /** @type {Map<string,number>} */ const stagedEnergy=new Map();
   const rooms=colonies.map(colony=>{
     const room=colony.room, record=memory.colonies[room.name], shipment=record.industry?.shipment;
     let liquid=(room.storage?.store.energy || 0)+(room.terminal?.isActive() ? room.terminal.store.energy || 0 : 0);
@@ -32,6 +33,16 @@ function residualNeeds(hubs,colonies,memory,reservations){
       incoming.energy+=energy;
       inbound.set(shipment.destination,incoming);
       liquid-=energy+(shipment.fee ?? Game.market.calcTransactionCost(shipment.amount,room.name,shipment.destination));
+    }
+    const stage=record.industry?.staging;
+    if(!shipment && stage && room.terminal?.isActive()){
+      // The unpaid storage leg is already in importTarget. The terminal stock
+      // belongs to this receiver until dispatch or cancellation.
+      liquid-=Math.min(stage.energy,room.terminal.store.energy || 0);
+      if(stage.resource===RESOURCE_ENERGY && terminalOps.connected(room.name,stage.destination)){
+        const payload=terminalOps.stagedPayload(room,stage);
+        stagedEnergy.set(stage.destination,(stagedEnergy.get(stage.destination)||0)+payload);
+      }
     }
     const headroom=liquid-growth.importTarget(record);
     const spare=record.budget && !colony.hostiles.length && room.storage?.isActive()
@@ -55,7 +66,7 @@ function residualNeeds(hubs,colonies,memory,reservations){
     const carried=carrier?.memory.role==='reliefCarrier' && !carrier.memory.reliefReturning ? carrier.store.energy : 0;
     const shortage=-dest.headroom-(incoming?.energy || 0)-(record.industry?.transit.energy || 0)-
       carried-Math.max(0,record.growth.balance)*ENERGY_REGEN_TIME;
-    let need=Math.max(0,Math.min(Math.floor(shortage),free));
+    let need=Math.max(0,Math.min(Math.floor(shortage),free)-(stagedEnergy.get(room.name) || 0));
     for(const donor of rooms){
       if(!need)break;
       if(donor===dest || !donor.spare)continue;
@@ -128,12 +139,13 @@ function reconcileBid(state,memory,colonies,allocation){
 function buy(room,need,ceiling,credits,state,record,reservations){
   const terminal=room.terminal;
   if(!terminal || credits<=0)return;
+  const availableFee=Math.max(0,terminal.store.energy-(record.industry?.staging?.energy || 0));
   if(terminal.cooldown){state.reason='TERMINAL_COOLDOWN';return;}
   const offers=orders(room,RESOURCE_ENERGY,ORDER_SELL).filter(o=>o.price<=ceiling).map(o=>{
     const from=/** @type {string} */(o.roomName);
     const limit=Math.min(o.amount,need,config.marketBatch,Math.floor(credits/o.price));
     const fee=Game.market.calcTransactionCost(limit,room.name,from);
-    const amount=terminalOps.affordableAmount(limit,false,terminal.store.energy,room.name,from);
+    const amount=terminalOps.affordableAmount(limit,false,availableFee,room.name,from);
     const net=amount-Game.market.calcTransactionCost(amount,room.name,from);
     return {o,amount,fee,limit,price:net>0 ? o.price*amount/net : Infinity,
       stagedPrice:limit>fee ? o.price*limit/(limit-fee) : Infinity};
@@ -153,7 +165,7 @@ function buy(room,need,ceiling,credits,state,record,reservations){
   const stage=offers.filter(q=>q.limit>=config.marketMinimumBatch && q.stagedPrice<=ceiling &&
     q.fee>terminal.store.energy && q.fee-terminal.store.energy<=spendable)
     .sort((a,b)=>a.stagedPrice-b.stagedPrice || a.o.id.localeCompare(b.o.id))[0];
-  if(stage && record.industry && (!state.feeWait || state.feeWait.room!==room.name || Game.time-state.feeWait.tick<=200)){
+  if(stage && record.industry && !record.industry.staging && (!state.feeWait || state.feeWait.room!==room.name || Game.time-state.feeWait.tick<=200)){
     if(state.feeWait?.room!==room.name)state.feeWait={room:room.name,tick:Game.time};
     record.industry.marketStage={resource:RESOURCE_ENERGY,amount:stage.fee,until:Game.time+100};
     state.reason='STAGE_DEAL_FEE';return;
@@ -171,7 +183,7 @@ function buy(room,need,ceiling,credits,state,record,reservations){
  * @param {ColonySnapshot} colony @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {number} energyValue @param {Map<string,number>} reservations */
 function sell(colony,colonies,memory,energyValue,reservations){
   const room=colony.room,record=memory.colonies[room.name],industry=record.industry,terminal=room.terminal,bank=room.storage;
-  if(!industry || !terminal || !bank || terminal.cooldown || industry.haul || industry.shipment)return false;
+  if(!industry || !terminal || !bank || terminal.cooldown || industry.haul || industry.staging || industry.shipment)return false;
   const mineral=room.find(FIND_MINERALS)[0]?.mineralType;
   if(!mineral)return false;
   const keep=Math.max(industry.targets?.[mineral] ?? 3000,industry.demand[mineral] || 0);

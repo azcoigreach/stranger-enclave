@@ -4,17 +4,19 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const {isDeepStrictEqual} = require('node:util');
 const v8 = require('node:v8');
 const {gunzipSync} = require('node:zlib');
 
 const args = process.argv.slice(2);
 const compareStartups = args[0] === '--startup-authorization';
-const compareReports = args[0] === '--policy-parity' || compareStartups;
+const auditFunding = args[0] === '--funding-audit';
+const compareReports = args[0] === '--policy-parity' || compareStartups || auditFunding;
 const isolateReports = args[0] === '--report-isolation';
 if (compareReports || isolateReports) args.shift();
 const [server, world, inputs, ...builds] = args;
 if (builds.length < 2) throw Error('Expected server, fixture world, inputs, baseline checkout and comparison checkout(s)');
-if (compareStartups) assert.equal(builds.length,2,'Expected the reviewed and corrected PR checkouts');
+if (compareStartups || auditFunding) assert.equal(builds.length,2,'Expected the reviewed and corrected PR checkouts');
 const packages = path.resolve(server, 'package/node_modules');
 const root = path.join(packages, '@screeps/driver');
 const driver = require(root);
@@ -74,10 +76,10 @@ async function run(input, build, cpu) {
     assert.equal(memory.enclave.samples.at(-1).cpu,cpu);
     assert.deepEqual(memory.enclave.alerts,{});
     if (!compareReports && !isolateReports) delete memory.enclave.observation;
-    const sources=compareReports && (compareStartups || build>0)
+    const sources=compareReports && (compareStartups || auditFunding || build>0)
       ? result.console.log.map(entry=>entry.message).filter(line=>line.startsWith('POLICY_SOURCES ')).sort() : [];
-    if (compareReports && (compareStartups || build>0)) assert.ok(sources.length,'Missing source-equivalent reports');
-    return {intents:result.intentsList, memory, sources};
+    if (compareReports && (compareStartups || auditFunding || build>0)) assert.ok(sources.length,'Missing source-equivalent reports');
+    return {intents:result.intentsList, memory, sources, bytes:Buffer.byteLength(result.memory.data), cpuUsed:result.usedTime};
   } finally {
     data.release();
     vms.clear(userId);
@@ -98,7 +100,8 @@ async function compare() {
   const lowCpuCrews=new Map();
   for (const cpu of [10,220]) {
     let spawnIntents = 0, sourceComparisons = 0, restoredIntents=0;
-    const mineSpawns = [];
+    const mineSpawns = [], byteDeltas=[];
+    let baseCPU=0, candidateCPU=0;
     for (const file of files) {
       const input = v8.deserialize(gunzipSync(fs.readFileSync(path.join(inputs,file))));
       const expected = await run(input,0,cpu);
@@ -114,7 +117,7 @@ async function compare() {
           restoredIntents++;
         }
       }
-      let originalSources=compareStartups ? expected.sources : undefined;
+      let originalSources=compareStartups || auditFunding ? expected.sources : undefined;
       for (let i=1;i<builds.length;i++) {
         const actual = await run(input,i,cpu);
         const where = `tick ${input.time}, CPU ${cpu}, ${builds[i]}`;
@@ -123,8 +126,18 @@ async function compare() {
           sourceComparisons+=actual.sources.length;
         }
         originalSources=actual.sources;
-        assert.deepEqual(actual.intents, expectedIntents, 'Intent difference at '+where);
-        if(!compareStartups)assert.deepEqual(actual.memory, expected.memory, 'Operational Memory difference at '+where);
+        if(auditFunding){
+          byteDeltas.push(actual.bytes-expected.bytes);
+          baseCPU+=expected.cpuUsed;candidateCPU+=actual.cpuUsed;
+          for(const id of new Set([...Object.keys(expectedIntents),...Object.keys(actual.intents)])){
+            const before=expectedIntents[id] || {}, after=actual.intents[id] || {};
+            for(const action of new Set([...Object.keys(before),...Object.keys(after)])){
+              if(!isDeepStrictEqual(before[action],after[action]))
+                console.log(JSON.stringify({tick:input.time,cpu,id,action,before:before[action],after:after[action]}));
+            }
+          }
+        }else assert.deepEqual(actual.intents, expectedIntents, 'Intent difference at '+where);
+        if(!compareStartups && !auditFunding)assert.deepEqual(actual.memory, expected.memory, 'Operational Memory difference at '+where);
       }
       for (const entity of Object.values(expected.intents)) {
         if (!entity.createCreep) continue;
@@ -134,6 +147,12 @@ async function compare() {
       }
     }
     if(compareStartups && cpu===220)assert.ok(restoredIntents>0,'Missing recovered remote spawn intents');
+    if(auditFunding){
+      byteDeltas.sort((a,b)=>a-b);
+      console.log(JSON.stringify({cpu, memoryDeltaBytes:{min:byteDeltas[0],
+        median:byteDeltas[Math.floor(byteDeltas.length/2)],max:byteDeltas.at(-1)},
+        meanNativeCPU:{base:baseCPU/files.length,candidate:candidateCPU/files.length}}));
+    }
     console.log(JSON.stringify({...(compareStartups ? {restoredIntents} : {}),cpu, inputs:files.length, builds:builds.length, sourceComparisons, spawnIntents, mineSpawns}));
   }
 }

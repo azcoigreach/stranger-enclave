@@ -426,3 +426,13 @@ test('high theoretical source demand remains independent of the affordable and o
   assert.equal(p.affordableRemoteSources,1);
   assert.equal(p.operationalTarget,2);
 });
+
+test('a 2150 startup shortfall cannot count as an affordable prospective source',()=>{
+ const {record,room,policy}=fixture(6);record.expansion.ranking[0].travel=10;
+ room.storage.id="bank";
+ room.storage.store.energy=100500;
+ record.investment={sourceId:'mine',room:'W6N3',remaining:2650,cost:2650,decision:'STARTUP_SHORTFALL'};
+ const p=policy();assert.equal(p.reserves.held,500);assert.equal(p.investment.gap,2150);
+ assert.equal(p.affordableRemoteSources,0);
+ room.storage.store.energy=102650;assert.equal(policy().affordableRemoteSources,1);
+});

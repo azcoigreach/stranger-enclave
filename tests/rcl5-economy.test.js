@@ -239,3 +239,117 @@ test('during reserve recovery only funded workers consume the controller link un
   run(extra);assert.ok(!extra.calls.some(c=>c.action==='withdraw'));
   w.controller.ticksToDowngrade=10;extra.calls=[];run(extra);assert.equal(extra.calls[0].target,receiver);
 });
+
+test('engineer staffing distinguishes funded industry sites from ordinary work at the protected balance',()=>{
+ const w=world(),site={id:'site',structureType:'lab',pos:w.at(30,30),progress:0,progressTotal:5000};
+ w.record.staffing.requiredWorkerWork=2;w.room.controller.level=6;w.bank.store.energy=105000;w.record.investment={remaining:10000};
+ w.objects[w.h.constants.FIND_MY_CONSTRUCTION_SITES]=[site];
+ const budget=()=>w.h.load('economy.budget').update(w.colony(),w.record);
+ budget();assert.ok(w.record.budget.engineerWork>0,'funded lab builders');
+ const e=w.engineer('builder');w.h.load('economy.engineer').run(e,w.colony(),w.memory.block,new Map());
+ assert.equal(e.calls[0]?.action,'withdraw');
+ // The last paid load still belongs to the lab after the withdrawal reaches the floor.
+ w.bank.store.energy=100000;e.store.energy=50;e.calls=[];
+ const rampart={...site,id:'gate',structureType:'rampart'};
+ const gate=w.barrier('unfinished','rampart',100000);
+ w.record.perimeter={version:2,tiles:[{x:gate.pos.x,y:gate.pos.y,type:'rampart'}]};
+ w.objects[w.h.constants.FIND_MY_CONSTRUCTION_SITES].push(rampart);
+ w.h.load('economy.engineer').run(e,w.colony(),w.memory.block,new Map());
+ assert.equal(e.calls[0]?.target,site);
+ w.objects[w.h.constants.FIND_MY_CONSTRUCTION_SITES].pop();w.bank.store.energy=105000;
+ delete w.record.perimeter;site.structureType='road';delete w.record.investment;
+ w.record.forwardReserve=5000;budget();assert.equal(w.record.budget.engineerWork,0);
+});
+
+test('two distributors share a one-energy priority refill and independently free storage',()=>{
+ for(const free of [0,20]){
+  const w=world();w.link('hub',24,23);w.link('receiver',11,10);
+  w.spawn.store.energy=299;w.room.energyAvailable=1799;
+  w.bank.store.energy=51300+free;w.record.budget={reserveFloor:50000};w.record.investment={remaining:1300};
+  const jobs=new Map(),carriers=['first','second'].map(n=>w.h.addWorker(w.room,n));
+  for(const c of carriers){c.memory.role='distributor';w.h.load('economy.hauler').run(c,w.colony(),w.memory.block,jobs);}
+  assert.equal(carriers[0].calls.find(c=>c.action==='withdraw')?.amount,free+1);
+  assert.equal(jobs.get('pickup:bank'),free+1);
+ }
+});
+
+test('emergency and focused construction can still refill beyond the ordinary pledge limit',()=>{
+ for(const mode of ['hostiles','downgrade','focused']){
+  const w=world();w.room.energyAvailable=1799;w.spawn.store.energy=299;
+  w.bank.store.energy=50000;w.record.budget={reserveFloor:50000};w.record.investment={remaining:2650};
+  const carrier=w.h.addWorker(w.room,'runner');carrier.memory.role='distributor';
+  const colony=w.colony();
+  if(mode==='hostiles')colony.hostiles=[{id:'hostile'}];
+  if(mode==='downgrade')colony.controller.ticksToDowngrade=5;
+  if(mode==='focused'){
+   const assignment=w.h.load('economy.construction').assignment;
+   w.h.load('economy.construction').assignment=c=>({...assignment(c),focused:true});
+  }
+  w.h.load('economy.hauler').run(carrier,colony,w.memory.block,new Map());
+  assert.equal(carrier.calls.find(c=>c.action==='withdraw')?.amount,50,mode);
+ }
+});
+
+test('moving crew cost to the unpaid refill preserves the strategic recovery gap',()=>{
+ const w=world();w.room.controller.level=6;w.bank.store.energy=252500;
+ w.record.investment={remaining:2650};
+ const budget=()=>w.h.load('economy.budget').update(w.colony(),w.record);
+ budget();assert.equal(w.record.budget.reserveTarget,250000);
+ const before=w.record.budget.recovery.reason;assert.notEqual(before,'TARGET_FUNDED');
+ w.record.investment.remaining-=600;w.record.spawnRefill={bank:'bank',amount:600,pool:1200,tick:1};
+ budget();assert.equal(w.record.budget.recovery.reason,before);
+ delete w.record.spawnRefill;budget();assert.equal(w.record.budget.recovery.reason,'TARGET_FUNDED');
+});
+
+for(const claim of ['haul','forward','project','failed pickup'])test('priority withdrawal protects '+claim,()=>{
+ const w=world();w.link('hub',24,23);w.link('receiver',11,10);w.spawn.store.energy=299;
+ w.bank.store.energy=50900;w.record.budget={reserveFloor:50000};
+ if(claim==='haul')w.record.industry={haul:{from:'bank',to:'term',resource:'energy',amount:900}};
+ if(claim==='forward')w.record.forwardReserve=900;
+ if(claim==='project')w.record.industryProject={type:'lab',cost:900};
+ if(claim==='failed pickup')w.record.investment={remaining:900};
+ const jobs=new Map(), tryPickup=(name,rc)=>{
+  const c=w.h.addWorker(w.room,name);c.memory.role='distributor';c.actionResults.withdraw=rc;
+  w.h.load('economy.hauler').run(c,w.colony(),w.memory.block,jobs);
+  return c.calls.find(a=>a.action==='withdraw')?.amount;
+ };
+ if(claim==='failed pickup'){tryPickup('far',-9);assert.equal(jobs.get('pickup:bank')||0,0);}
+ assert.equal(tryPickup('near',0),1);
+});
+
+test('a recovery engineer without project funding keeps its perimeter repair',()=>{
+ const w=world(),gate=w.barrier('gate','rampart',100000),e=w.engineer('repairer',50);
+ w.record.perimeter={version:2,tiles:[{type:'rampart',x:gate.pos.x,y:gate.pos.y}]};
+ w.bank.store.energy=50000;w.record.budget={reserveFloor:50000,industryBacklog:5000,engineerWork:1};
+ w.objects[w.h.constants.FIND_MY_CONSTRUCTION_SITES]=[{id:'lab',structureType:'lab',pos:w.at(32,30),progress:0,progressTotal:5000}];
+ w.h.load('economy.engineer').run(e,w.colony(),w.memory.block,new Map());assert.equal(e.calls[0]?.target,gate);
+});
+
+for(const [name,headroom,reserved,rc,dedicated] of [
+ ['mixed',60,0,0,true],['one pledged energy',99,0,0,true],
+ ['earlier pickup',110,30,0,true],['entirely ordinary',100,0,0,false],
+ ['rejected mixed pickup',60,0,-9,false]
+])test('engineer load ownership across reset: '+name,()=>{
+ const w=world(),engineer=w.engineer('builder'),gate=w.barrier('gate','rampart',100000);
+ const site={id:'lab',structureType:'lab',pos:w.at(32,30),progress:4950,progressTotal:5000};
+ w.record.perimeter={version:2,tiles:[{type:'rampart',x:gate.pos.x,y:gate.pos.y}]};
+ w.record.budget={reserveFloor:50000,industryBacklog:50,engineerWork:1};
+ w.objects[w.h.constants.FIND_MY_CONSTRUCTION_SITES]=[site];
+ w.bank.store.energy=50000+headroom;engineer.actionResults.withdraw=rc;
+ const run=jobs=>w.h.load('economy.engineer').run(engineer,w.colony(),w.h.Memory.enclave.block,jobs);
+ const jobs=new Map([['pickup:bank',reserved]]);run(jobs);
+ assert.equal(engineer.calls.find(c=>c.action==='withdraw')?.amount,50);
+ assert.equal(!!engineer.memory.industryConstruction,dedicated);
+ if(rc!==0){
+  assert.equal(jobs.get('pickup:bank'),reserved);
+  const peer=w.engineer('near');w.record.budget.engineerWork=2;
+  w.h.load('economy.engineer').run(peer,w.colony(),w.memory.block,jobs);
+  assert.equal(peer.calls[0].amount,50);assert.equal(peer.memory.industryConstruction,true);
+  return;
+ }
+ // Other pickups and the engineer's load have now settled.
+ w.bank.store.energy=50000;engineer.store.energy=50;w.h.reset();engineer.calls=[];
+ run(new Map());
+ assert.equal(engineer.calls[0].target,dedicated?site:gate);
+ gate.hits=1;engineer.calls=[];run(new Map());assert.equal(engineer.calls[0].target,gate);
+});
