@@ -921,3 +921,34 @@ test('fees staged for a mineral cannot cover an energy shortage',()=>{
  memory.colonies[b.room.name].industry.staging={destination:dest.name,resource:'H',amount:1000,energy:100};
  run(100);assert.equal(calls[0]?.[1].totalAmount,500);
 });
+
+for(const [label,dead,live,legacy] of [
+ ['partial',350,0,true],['complete',900,0,true],['two expired and one live',450,300,true],
+ ['already migrated',350,0,false],['no matching receipt',0,0,true]
+])test('a last-tick courier transfer reconciles the '+label+' terminal job before Memory cleanup',()=>{
+ const w=assignedEnergyWorld(102650,17),job=w.rec().industry.haul;
+ if(legacy)delete job.targetEnergy;
+ const tombstones=[],events=[];
+ function transfer(name,amount,expired,trip=job){
+  const c=w.h.addWorker(w.room,name);
+  Object.assign(c.memory,{role:'industryHauler',home:w.room.name,industryJob:{...trip,amount}});
+  events.push({event:12,objectId:c.id,data:{targetId:'terminal',resourceType:'energy',amount}});
+  if(expired){
+   delete w.h.Game.creeps[name];tombstones.push({deathTime:w.h.Game.time,creep:{id:c.id,name,my:true}});
+  }
+ }
+ transfer('last',Math.min(350,dead),true);
+ if(dead>350)transfer('second',dead-350,true);
+ if(live)transfer('survivor',live,false);
+ transfer('other-job',23,true,{...job,from:'other-storage'});
+ events.push({event:12,objectId:'stranger',data:{targetId:'terminal',resourceType:'energy',amount:29}});
+ w.room.terminal.store.energy+=dead+live+(legacy?52:0);
+ w.room.getEventLog=()=>events;
+ const find=w.room.find.bind(w.room);w.room.find=t=>t===w.h.constants.FIND_TOMBSTONES?tombstones:find(t);
+ w.h.Game.time++;w.h.reset();
+ const init=()=>w.h.load('core.memory').initialize();
+ init();init();assert.equal(w.h.Memory.creeps.last,undefined);
+ assert.equal(w.cash(),1750+dead+live);
+ w.snapshot();w.snapshot();assert.equal(w.rec().industry.haul?.amount || 0,900-dead-live);
+ w.h.reset();init();assert.equal(w.cash(),1750+dead+live);
+});
