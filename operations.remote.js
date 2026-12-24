@@ -228,15 +228,19 @@ function request(colony,memory,record) {
   if (Game.cpu.bucket<config.minimumBucket || colony.hostiles.some(threat.armed) || colony.controller.level < 2) return null;
   // Restore vision on an established income route even if the original survey sponsor is underdeveloped.
   const home=colony.room.name, state=record.expansion;
-  const scouts=Object.values(Game.creeps).filter(c=>c.memory.role==='scout');
-  const stale=ranking.operations(record).find(op=>!op.retiring && op.delivered>0 && op.reason==='STALE_INTEL' &&
-    intel.scoutDestination(memory.intel[op.room],colony.controller.owner?.username || '') &&
-    !memory.survey?.leases[op.room] && !scouts.some(c=>c.memory.home===home || c.memory.targetRoom===op.room));
-  if(stale && runtime.optionalWorkAllowed() && colony.spawns.length && colony.controller.ticksToDowngrade>=5000 &&
-    require('operations.survey').roster(memory).size<require('operations.survey').schedule(memory).slots.length+1)
-    return {role:'scout',targetRoom:stale.room,body:[MOVE],priority:10,reason:'RESTORE_MINE_VISION'};
-  if (colony.controller.ticksToDowngrade < 5000) return null;
   const survey=require('operations.survey');
+  const interrupted=ranking.operations(record).filter(op=>!op.retiring && op.delivered>0 && op.reason==='STALE_INTEL');
+  if(interrupted.length&&memory.survey)survey.clean(memory);
+  const stale=interrupted.find(op=>
+    intel.scoutDestination(memory.intel[op.room],colony.controller.owner?.username || '') &&
+    !memory.survey?.leases[op.room] && !Object.values(Game.creeps).some(c=>c.memory.role==='scout'&&c.memory.targetRoom===op.room));
+  if(stale && runtime.optionalWorkAllowed() && colony.spawns.length && colony.controller.ticksToDowngrade>=5000){
+    const serving=survey.roster(memory);
+    if(![...serving.values()].includes(home)&&survey.capacity(serving,survey.schedule(memory).slots.length+1)&&
+      require('movement.remote').route(home,stale.room,memory,home,true,memory.survey?.edges))
+      return {role:'scout',targetRoom:stale.room,body:[MOVE],priority:10,reason:'RESTORE_MINE_VISION'};
+  }
+  if (colony.controller.ticksToDowngrade < 5000) return null;
   if (survey.infrastructureBusy(colony.room,record,colony.structures)) return null;
   // Allocate routine scouts after home recovery and strategic construction.
   const surveyAllowed=runtime.optionalWorkAllowed();

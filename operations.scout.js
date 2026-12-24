@@ -7,17 +7,30 @@ const survey=require('operations.survey');
 function run(creep,memory){
   if(creep.spawning)return;
   const cm=creep.memory,home=cm.home||'',here=creep.room.name;
-  const username=memory.intel[home]?.owner||'',info=memory.intel[here];
+  const username=intel.username(),info=memory.intel[here];
   const state=survey.clean(memory);
   for(const map of [cm.scoutBlocked,cm.scoutBlockedExits])if(map)
     for(const [key,end] of Object.entries(map))if(end<=Game.time)delete map[key];
   survey.progress(creep,memory);
-  if(here!==home&&info&&!intel.safe(info,username,false)){
+  if((here!==home||!creep.room.controller?.my)&&info&&!intel.safe(info,username,false)){
     const entry=cm.surveyTrack?.crossings.slice(-1)[0];
-    if(entry?.tick===Game.time)survey.blockEdge(creep,memory,entry.from,here,'UNSAFE_ENTRY');
-    if(state.leases[here]?.kind==='campaign'||memory.campaign?.recon===here)state.campaignAfter=Game.time+250;
+    const campaign=state.leases[here]?.scout===creep.name&&state.leases[here].kind==='campaign'&&memory.campaign?.recon===here;
+    const armed=!!(info.npc||info.hostiles?.some(require('defense.threat').armedProfile)||info.campaignSurvey?.towers.some(t=>t.energy>=10));
+    let delay=500;
+    if(campaign){
+      if(armed){
+        delay=survey.dangerRetry(state,here);
+      }else{delete state.campaignDanger;delay=250;}
+      state.campaignAfter=Game.time+delay;
+    }
+    if(entry?.tick===Game.time&&(!campaign||armed))survey.blockEdge(creep,memory,entry.from,here,'UNSAFE_ENTRY',delay);
     survey.release(creep,memory);
-    cm.task='SCOUT_RETREAT';movement.travel(creep,home,memory,true);return;
+    let refuge=home;
+    if(!Game.rooms[home]?.controller?.my){
+      const routes=survey.distances(memory,[here],state.edges);
+      refuge=Object.keys(routes).filter(n=>Game.rooms[n]?.controller?.my).sort((a,b)=>routes[a]-routes[b])[0];
+    }
+    cm.task='SCOUT_RETREAT';if(refuge)movement.travel(creep,refuge,memory,true);return;
   }
   let target=cm.targetRoom;
   const lease=target&&state.leases[target];
@@ -58,7 +71,7 @@ function run(creep,memory){
   if(!target){cm.task='SCOUT_WAIT_ROUTE';return;}
   if(state.leases[target]?.kind==='campaign'){
     if(memory.campaign?.recon===target&&memory.campaign.phase!=='recovery'){
-      const path=require('operations.corridor').search(creep.pos,new RoomPosition(25,25,target),20,memory,home,target,true,true);
+      const path=survey.reconPath(creep.pos,memory,home,target);
       if(path?.path.length){
         const step=path.path.find(p=>p.roomName!==here);
         if(!step||!(state.edges[here+'/'+step.roomName]>Game.time)){

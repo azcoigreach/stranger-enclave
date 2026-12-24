@@ -23,14 +23,10 @@ function bodyFor(energy, active) {
  */
 function run(colony, memory, record) {
   const plan = colony.demand = demand.plan(colony, record);
-  const generalists = [...colony.workers.filter(c => c.memory.role === 'bootstrap'),
-    ...Object.values(Game.creeps).filter(c=>c.memory.role==='bootstrap'&&c.memory.home===colony.room.name&&c.memory.evacuation&&c.room.name!==colony.room.name)];
+  const {generalists,viable,pending}=demand.localWorkforce(colony);
   const active = generalists.filter(c => !c.spawning);
   const desired = Math.max(2, Math.min(6, colony.sources.length * 2));
   let body = bodyFor(colony.room.energyAvailable, active.length);
-  const leadTime = config.maxWorkerUnits * 3 * CREEP_SPAWN_TIME + 50;
-  const viable = generalists.filter(c => c.spawning || (c.ticksToLive || 0) > leadTime).length;
-  const pending = colony.spawns.filter(s => s.spawning && !Game.creeps[s.spawning.name] && !['defender','spawnGuard'].includes(Memory.creeps[s.spawning.name]?.role||'')).length;
   record.workers = colony.workers.filter(c => !c.spawning).length;
   record.desired = plan.specialized ? undefined : desired;
   record.staffing = plan.specialized ? {

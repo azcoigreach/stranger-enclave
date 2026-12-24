@@ -280,7 +280,8 @@ for(const [direction,dx,dy] of [['east',1,0],['west',-1,0],['north',0,-1],['sout
   for(const inbound of [false,true])test(direction+' '+(inbound?'inbound':'outbound')+' exit loop uses actual crossing and goal after reset',()=>{
     const {h,m,rooms,scout}=region(),room=rooms[5].room,c=scout(room,'edge'),policy=h.load('territory.policy');
     const {x,y}=policy.coordinates(room.name),n=policy.roomName(x+dx,y+dy);
-    corridors(h,[[room.name,n],[room.name,'E24S42']]);let state=m;
+    const other=policy.roomName(x+dy,y+dx);
+    corridors(h,[[room.name,n],[room.name,other]]);let state=m;
     const tick=(name,p)=>{c.room={name};c.pos=position(dx?p:25,dy?p:25,name);h.Game.time++;h.load('operations.survey').progress(c,state);};
     if(inbound)tick(n,25);
     c.memory.targetRoom=inbound?room.name:n;
@@ -296,7 +297,11 @@ for(const [direction,dx,dy] of [['east',1,0],['west',-1,0],['north',0,-1],['sout
     assert.ok(state.survey.edges[edge]>h.Game.time);
     assert.equal(state.survey.edges[inbound?room.name+'/'+n:n+'/'+room.name],undefined);
     const survey=h.load('operations.survey');survey.choose(c,state);
-    if(!inbound)assert.notEqual(c.memory.targetRoom,n);
+    if(!inbound)assert.equal(c.memory.targetRoom,other);
+    const next=c.memory.targetRoom;assert.ok(next&&survey.distances(state,[room.name],state.survey.edges)[next]);
+    c.room=room;h.context.PathFinder.search=(origin,goal)=>({incomplete:false,path:[position(25,24,goal.pos.roomName)]});
+    assert.equal(h.load('movement.remote').travel(c,next,state,true),h.constants.OK);
+    assert.equal(c.calls.at(-1).path.at(-1).roomName,next);
   });
 }
 
@@ -315,4 +320,104 @@ test('adjacent scout with short travel can service a due local refresh before cr
   h.Game.time=5000;for(const n of h.load('territory.policy').rooms(m.block))m.intel[n]={...m.intel[n],kind:'controller',lastSeen:5000};
   m.intel.E23S41.lastSeen=4760;m.intel.E29S45.lastSeen=3300;
   h.load('operations.survey').choose(c,m);assert.equal(c.memory.targetRoom,'E23S41');
+});
+
+test('productive interrupted route gets a preventive revisit while the restored mine still reports ACTIVE',()=>{
+  const {h,m,rooms,scout}=region(),a=rooms[0].room,c=scout(a,'restore'),n='E23S43';
+  h.Game.time=5000;
+  for(const room of h.load('territory.policy').rooms(m.block))m.intel[room]={...m.intel[room],kind:'controller',lastSeen:5000};
+  m.intel[n].lastSeen=4650;
+  m.colonies[a.name].expansion.remotes=[{room:n,delivered:1000,reason:'ACTIVE'}];
+  h.load('operations.survey').choose(c,m);assert.equal(c.memory.targetRoom,n);
+});
+
+test('a dead campaign probe backs off across reset and existing outside vision cancels a cached spawn request',()=>{
+  const {h,m,rooms,scout,request}=region(),a=rooms[0].room,n='E23S41';
+  corridors(h,[[a.name,n]]);m.intel[n]={kind:'controller',lastSeen:-2000,owner:'enemy'};
+  m.campaign={home:a.name,recon:n,phase:'survey'};
+  assert.equal(request(a)?.role,'scout');
+  h.Game.rooms[n]={name:n};h.Game.time++;assert.equal(request(a),null);delete h.Game.rooms[n];
+  const c=scout(a,'lost');h.load('operations.survey').claim(c,m,n,'campaign');
+  delete h.Game.creeps.lost;h.reset();h.Game.time++;
+  const state=h.Memory.enclave;h.load('operations.survey').clean(state);
+  assert.ok(state.survey.campaignAfter>=h.Game.time+100);
+});
+
+test('five disconnected sponsored regions receive repeated service with four routine slots',()=>{
+  const {h,m,rooms}=region(),s=h.load('operations.survey');
+  const links=[[rooms[0].room.name,'E21S43'],[rooms[5].room.name,'E24S43'],[rooms[6].room.name,'E29S42'],
+    [rooms[7].room.name,'E22S49'],[rooms[8].room.name,'E29S48']];
+  corridors(h,links);
+  const visits=new Map();
+  for(let pass=0;pass<8;pass++){
+    h.Game.time+=1500;
+    const slots=s.plan(m).slots;assert.equal(slots.length,4);
+    for(const slot of slots){const n=links.find(([a])=>a===slot.home)[1];visits.set(n,(visits.get(n)||0)+1);m.intel[n]={kind:'controller',lastSeen:h.Game.time};}
+  }
+  assert.ok(links.every(([,n])=>visits.get(n)>=2));
+});
+
+test('a genuine through crossing and an intentional retreat do not cool an approach',()=>{
+  const {h,m,rooms,scout}=region(),c=scout(rooms[0].room,'transit'),s=h.load('operations.survey');
+  for(const [i,room] of [rooms[0].room,rooms[1].room,rooms[4].room,rooms[1].room,rooms[4].room].entries()){
+    c.room=room;c.pos=position(0,24,room.name);h.Game.time++;c.memory.task=i>=3?'SCOUT_RETREAT':'SCOUT_GO';s.progress(c,m);
+  }
+  assert.equal(m.survey?.loops||0,0);
+});
+
+test('a scout at a living isolated sponsor without serviceable work cannot hold another component hostage',()=>{
+  const {h,m,rooms,scout,request}=region(),a=rooms[0].room,b=rooms[5].room;
+  corridors(h,[[b.name,'E24S43']]);scout(a,'island');
+  h.Game.time=10;assert.equal(request(b),null);
+  h.Game.time=80;assert.equal(request(b)?.role,'scout');
+});
+
+test('a scout retreats from armed danger in another owned room',()=>{
+  const {h,m,rooms,scout}=region(),c=scout(rooms[0].room,'transit'),other=rooms[1].room;
+  c.room=other;c.pos=position(25,25,other.name);
+  m.intel[other.name].unsafeUntil=h.Game.time+1500;
+  h.load('operations.scout').run(c,m);assert.equal(c.memory.task,'SCOUT_RETREAT');
+});
+
+test('a private one-way blockage cannot make an isolated scout count as a usable replacement',()=>{
+  const {h,m,rooms,scout,request}=region(),a=rooms[0].room,b='E23S41',c=scout(a,'trapped');
+  corridors(h,[[a.name,b],[a.name,'E21S43']]);
+  c.room={name:b};c.pos=position(24,24,b);
+  c.memory.scoutBlockedExits={[b+'/'+a.name]:999};
+  h.Game.time=10;assert.equal(request(a),null);
+  h.Game.time=80;assert.equal(request(a)?.role,'scout');
+});
+
+test('an orphan that can reach the only campaign can fill its sponsor slot after home loss',()=>{
+  const {h,m,rooms,scout,request}=region(),a=rooms[1].room,n='E23S41',c=scout(a,'orphan');
+  corridors(h,[[a.name,n]]);m.intel[n]={kind:'controller',lastSeen:-1000,owner:'opponent'};
+  m.campaign={home:a.name,recon:n,phase:'survey'};
+  c.memory.home='E29S49';
+  assert.equal(request(a),null);
+  h.load('operations.scout').run(c,m);assert.equal(c.memory.targetRoom,n);
+  assert.equal(request(a),null);
+});
+
+test('identity falls back to current owned spawn and creep after loss of every visible owned controller',()=>{
+  const {h,rooms,m}=region();
+  for(const {room,spawn} of rooms){room.controller.my=false;spawn.owner={username:'test'};}
+  const intel=h.load('territory.intel');m.intel[m.home].owner='captor';assert.equal(intel.username(),'test');
+  for(const k of Object.keys(h.Game.spawns))delete h.Game.spawns[k];
+  const owned=Object.values(h.Game.creeps)[0];owned.my=true;owned.owner={username:'test'};assert.equal(intel.username(),'test');
+});
+
+test('a stranded scout with the original sponsor cannot suppress a funded stale-mine scout',()=>{
+  const {h,m,rooms,scout,request}=region(),a=rooms[0].room,c=scout(a,'absent'),n='E23S41';
+  corridors(h,[[a.name,n]]);c.room={name:'E29S49'};c.pos=position(20,20,c.room.name);
+  m.colonies[a.name].expansion.remotes=[{room:n,reason:'STALE_INTEL',delivered:100}];
+  h.Game.time=10;request(a);h.Game.time=80;const wanted=request(a);
+  assert.equal(wanted?.reason,'RESTORE_MINE_VISION');assert.equal(wanted.targetRoom,n);
+  h.load('operations.survey').accepted(m,'replacement',a.name,n);assert.equal(request(a),null);
+});
+
+test('campaign reconnaissance abandons an unseen objective newly recorded as a core while en route',()=>{
+  const {h,m,rooms,scout}=region(),a=rooms[0].room,c=scout(a,'enroute'),n='E23S41';
+  m.campaign={home:a.name,recon:n,phase:'survey'};
+  h.Game.time=25;m.intel[n]={kind:'controller',npc:true,lastSeen:24};h.load('operations.survey').claim(c,m,n,'campaign');
+  h.load('operations.scout').run(c,m);assert.notEqual(c.memory.task,'CAMPAIGN_RECON');assert.equal(c.calls.length,0);
 });

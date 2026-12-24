@@ -2,10 +2,13 @@
 // Use the native scout movement, spawn request and admission ranking. Other spawn demand is held constant.
 module.exports.loop=function(){
   const m=require('core.memory').initialize();
+  const variant='SCENARIO_VARIANT';
   if(!Memory.scenario){
     m.home='W7N6';
     m.campaign={home:m.home,room:'W7N7',recon:'W7N7',phase:'survey'};
     m.intel.W7N7={owner:'SCENARIO_VARIANT'==='interrupted'?undefined:'Opponent',kind:'controller',lastSeen:-3000};
+    if(['split','stranded'].includes(variant))delete m.campaign;
+    for(const c of Object.values(Game.creeps))if(c.name.startsWith('local-'))c.memory.home=c.room.name;
     Memory.scenario=true;
   }
   const started=Game.cpu.getUsed(),born=[],opportunities=[],seen=[];
@@ -27,7 +30,7 @@ module.exports.loop=function(){
       for(const row of require('operations.ranking').survey(c,m,[])?.ranking||[])if(row.reason==='ELIGIBLE')opportunities.push(row.sourceId);
     }
     const req=require('operations.remote').request(c,m,rec);
-    const spawn=c.spawns[0];if(req?.role!=='scout'||spawn.spawning)continue;
+    const spawn=c.spawns[0];if(req?.role!=='scout'||!spawn||spawn.spawning)continue;
     const name='survey-'+room.name+'-'+Game.time,opts={memory:{home:room.name,role:'scout',targetRoom:req.targetRoom,scoutSince:Game.time}};
     if(spawn.spawnCreep(req.body,name,opts)===OK){
       born.push(name);
@@ -38,5 +41,7 @@ module.exports.loop=function(){
   for(const c of scouts)require('operations.scout').run(c,m);
   const cpu=Game.cpu.getUsed()-started;
   console.log('OBS '+JSON.stringify({t:Game.time,seen,born,opportunities,cpu,bytes:JSON.stringify(Memory).length,
+    ...(variant==='campaign-danger'?{strikes:m.survey?.campaignDanger?.strikes||0,unsafeUntil:m.intel.W7N7?.unsafeUntil}:{}),
+    ...(variant==='stranded'?{stranded:Game.creeps.survey?.memory.surveyStrandedSince,owned:rooms.map(r=>r.name)}:{}),
     busy:Object.values(Game.spawns).filter(s=>s.spawning).length,scouts:scouts.map(c=>[c.name,c.room.name,c.pos.x,c.pos.y,c.memory.targetRoom,c.memory.task,c.ticksToLive])}));
 };

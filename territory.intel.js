@@ -73,4 +73,11 @@ function scoutDestination(intel, username) {
   return intel.kind === 'controller' && !intel.owner && Game.time - intel.lastSeen > 500 &&
     intel.outpost?.kind === 'stronghold' && intel.outpost.lairs.length === 0;
 }
-module.exports = { observe, safe, scoutDestination };
+/** Game-owned objects reflect the current player even after the original colony is lost. */
+function username() {
+  for (const room of Object.values(Game.rooms))
+    if (room.controller?.my && room.controller.owner) return room.controller.owner.username;
+  return Object.values(Game.spawns).find(s=>s.my && s.owner)?.owner.username ||
+    Object.values(Game.creeps).find(c=>c.my && c.owner)?.owner.username || '';
+}
+module.exports = { username, observe, safe, scoutDestination };

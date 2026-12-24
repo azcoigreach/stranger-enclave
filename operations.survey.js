@@ -15,6 +15,7 @@ function clean(m){
     const owner=Game.creeps[lease.scout];
     if(owner?.memory.role==='scout'&&owner.memory.targetRoom===room)continue;
     if(!owner&&lease.pending&&Game.time-lease.since<=4&&(Game.time===lease.since||Object.values(Game.spawns).some(s=>s.spawning?.name===lease.scout)))continue;
+    if(!owner&&lease.kind==='campaign'&&m.campaign?.recon===room&&!Game.rooms[room])dangerRetry(state,room);
     delete state.leases[room];
   }
   if(state.pending)for(const [name,entry] of Object.entries(state.pending))
@@ -31,7 +32,7 @@ function release(c,m){
 /** Cardinal graph for the saved block. The exception for a former core permits only a destination.
  * @param {BotMemory} m @param {string[]} origins @param {Record<string,number>} [edges] */
 function distances(m,origins,edges){
-  const username=m.intel[m.home||'']?.owner||'';
+  const username=intel.username();
   /** @type {Record<string,number>} */const steps={};
   const queue=[...origins];
   for(const name of queue)steps[name]=0;
@@ -56,20 +57,23 @@ function sector(n,block){
 /** @param {BotMemory} m */
 function objectives(m){
   const homes=Object.keys(m.colonies).filter(n=>Game.rooms[n]?.controller?.my);
-  if(!homes.length&&m.home)homes.push(m.home);
   const adjacent=new Set(homes.flatMap(n=>Object.values(Game.map.describeExits(n)||{})));
-  const priority=new Set(),interrupted=new Set(),strategic=new Set(m.claimRanking?.resurvey||[]);
+  const priority=new Set(),interrupted=new Set(),productive=new Set(),strategic=new Set(m.claimRanking?.resurvey||[]);
   for(const c of Object.values(m.colonies)){
     for(const n of c.expansion?.resurvey||[])priority.add(n);
-    for(const op of ranking.operations(c))if(!op.retiring&&op.reason==='STALE_INTEL'){priority.add(op.room);interrupted.add(op.room);}
+    for(const op of ranking.operations(c)){
+      if(op.retiring)continue;
+      if(op.reason==='STALE_INTEL'){priority.add(op.room);interrupted.add(op.room);}
+      if(op.delivered>0&&['ACTIVE','STALE_INTEL'].includes(op.reason))productive.add(op.room);
+    }
   }
   if(m.passage?.goal?.kind==='access')priority.add(m.passage.goal.room);
-  return {homes,adjacent,priority,interrupted,strategic};
+  return {homes,adjacent,priority,interrupted,productive,strategic};
 }
 /** @param {string} n @param {number} hops @param {ReturnType<typeof objectives>} o */
 function horizon(n,hops,o){
   if(o.interrupted.has(n))return 500;
-  return o.adjacent.has(n)?250:hops>=5?3000:1500;
+  return o.adjacent.has(n)?250:o.productive.has(n)?500:hops>=5?3000:1500;
 }
 /** Routine scouting yields to the same tower and essential-building priorities as remote staffing.
  * @param {Room} room @param {ColonyRecord|undefined} record @param {AnyStructure[]} structures */
@@ -80,34 +84,85 @@ function infrastructureBusy(room,record,structures){
     !structures.some(s=>s.structureType===b.type&&s.pos.x===b.x&&s.pos.y===b.y)&&
     structures.filter(s=>s.structureType===b.type&&(!('my' in s)||s.my)).length<(CONTROLLER_STRUCTURES[b.type][level]||0));
 }
+/** @param {Room} room @param {BotMemory} m */
+function sponsorReady(room,m){
+  if(!room.controller?.my||room.controller.level<2||room.controller.ticksToDowngrade<5000||room.energyAvailable<50)return false;
+  const colony=require('colony.snapshot').create(room),demand=require('economy.demand');
+  const {viable,pending}=demand.localWorkforce(colony);
+  return demand.specialized(colony)&&viable+pending>=2&&!colony.hostiles.some(threat.armed)&&
+    !infrastructureBusy(room,m.colonies[room.name],colony.structures);
+}
+/** @param {RegionalSurvey} state @param {string} room */
+function dangerRetry(state,room){
+  const prior=state.campaignDanger;
+  const strikes=prior?.room===room&&Game.time-prior.tick<=2000?Math.min(4,prior.strikes+1):1;
+  state.campaignDanger={room,tick:Game.time,strikes};
+  const duration=125*2**(strikes-1);
+  state.campaignAfter=Game.time+duration;
+  return duration;
+}
+/** @param {RoomPosition} origin @param {BotMemory} m @param {string} home @param {string} target */
+function reconPath(origin,m,home,target){
+  if(m.intel[target]?.npc)return null;
+  const result=require('operations.corridor').search(origin,new RoomPosition(25,25,target),20,m,home,target,true,true);
+  if(!result?.path.length)return null;
+  let from=origin.roomName;
+  for(const step of result.path){
+    if(step.roomName===from)continue;
+    if((m.survey?.edges[from+'/'+step.roomName]||0)>Game.time)return null;
+    from=step.roomName;
+  }
+  return result;
+}
+/** The civilian exclusion remains authoritative for every transit room. Only a named
+ * campaign destination can be probed sooner, after a separate threat backoff.
+ * @param {BotMemory} m */
+function campaignDue(m){
+  const c=m.campaign,n=c?.recon;
+  if(!c||!n||c.phase==='recovery'||Game.rooms[n]||!territory.contains(n,m.block))return false;
+  const i=m.intel[n],s=m.survey;
+  if(!i||i.npc||Game.time-i.lastSeen<=3||(s?.campaignAfter||0)>Game.time)return false;
+  return !((i.unsafeUntil||0)>Game.time&&Game.time-i.lastSeen<125);
+}
 /** @param {BotMemory} m */
 function plan(m){
-  const objective=objectives(m),reach=distances(m,objective.homes,m.survey?.edges);
-  const work=Object.keys(reach).filter(n=>!objective.homes.includes(n));
+  const objective=objectives(m),edges=m.survey?.edges,reach=distances(m,objective.homes,edges);
+  const homes=[...new Set(Object.values(Game.spawns).filter(s=>s.my).map(s=>s.room.name))]
+    .filter(n=>sponsorReady(Game.rooms[n],m)).sort();
+  const paths=homes.map(home=>distances(m,[home],edges));
+  const work=Object.keys(reach).filter(n=>!objective.homes.includes(n)&&paths.some(path=>path[n]!==undefined));
+  // Each serviceable component competes for one slot before a large region takes a second.
+  // At saturation, missed visits accrue until the next replacement can move to the oldest component.
+  const components=homes.map((home,i)=>({home,i,names:work.filter(n=>paths[i][n]!==undefined)}))
+    .filter((group,i)=>group.names.length&&!homes.slice(0,i).some((home,j)=>paths[i][home]!==undefined&&paths[j][group.home]!==undefined));
+  const age=(/** @type {string} */ n)=>Game.time-(m.intel[n]?.lastSeen??-1000000);
+  components.sort((a,b)=>Math.max(...b.names.map(age))-Math.max(...a.names.map(age))||a.home.localeCompare(b.home));
   const load=work.reduce((a,n)=>a+Math.min(1,125/horizon(n,reach[n],objective)),0);
-  const demand=Math.min(4,Math.ceil(load));
-  const spawns=Object.values(Game.spawns).filter(s=>s.my&&s.room.controller?.my&&s.room.controller.level>=2&&
-    s.room.controller.ticksToDowngrade>=5000&&s.room.energyAvailable>=50&&!s.room.find(FIND_HOSTILE_CREEPS).some(threat.armed)&&
-    !infrastructureBusy(s.room,m.colonies[s.room.name],s.room.find(FIND_STRUCTURES)));
-  const homes=[...new Set(spawns.map(s=>s.room.name))].sort();
-  const paths=homes.map(home=>distances(m,[home],m.survey?.edges));
-  /** @type {{home:string;sector:number}[]} */const slots=[];
-  const zones=[0,1,2,3].map(id=>({id,names:work.filter(n=>sector(n,m.block)===id)})).filter(z=>z.names.length).sort((a,b)=>b.names.length-a.names.length||a.id-b.id);
-  for(let i=0;i<demand&&homes.length;i++){
-    const zone=zones[i%zones.length];
+  const demand=Math.min(4,Math.max(components.length,Math.ceil(load)));
+  /** @type {{home:string;sector:number;campaign?:boolean}[]} */const slots=[];
+  const zones=components.flatMap(group=>[0,1,2,3].map(id=>({group,id,names:group.names.filter(n=>sector(n,m.block)===id),count:0})).filter(z=>z.names.length));
+  for(let i=0;i<demand&&zones.length;i++){
+    const component=components[i];
+    const pool=component?zones.filter(z=>z.group===component):zones;
+    pool.sort((a,b)=>a.count-b.count||b.names.length-a.names.length||a.id-b.id);
+    const zone=pool[0];zone.count++;
     const candidates=homes.map((home,j)=>{
-      const distances=zone.names.map(n=>paths[j][n]).filter(Number.isFinite);
+      const steps=zone.names.map(n=>paths[j][n]).filter(Number.isFinite);
       const assigned=slots.filter(s=>s.home===home).length;
-      return {home,cost:distances.length?distances.reduce((a,b)=>a+b,0)/distances.length+assigned*4+(zone.names.length-distances.length)*10:Infinity};
+      return {home,cost:steps.length?steps.reduce((a,b)=>a+b,0)/steps.length+assigned*4+(zone.names.length-steps.length)*10:Infinity};
     }).sort((a,b)=>a.cost-b.cost||a.home.localeCompare(b.home));
-    if(Number.isFinite(candidates[0].cost))slots.push({home:candidates[0].home,sector:zone.id});
+    slots.push({home:candidates[0].home,sector:zone.id});
   }
-  // A single small frontier retains the original sponsor while it can actually reach the work.
   if(slots.length===1&&m.home&&homes.includes(m.home)&&work.every(n=>paths[homes.indexOf(m.home||'')][n]!==undefined))slots[0].home=m.home;
-  const campaign=m.campaign;
-  if(campaign?.recon&&campaign.phase!=='recovery'&&homes.includes(campaign.home)&&slots.length)
-    slots.push({home:campaign.home,sector:sector(campaign.recon,m.block)});
-  return {reach,objective,slots};
+  const c=m.campaign;
+  if(c?.recon&&homes.includes(c.home)&&campaignDue(m)){
+    const spawn=Object.values(Game.spawns).find(s=>s.my&&s.room.name===c.home);
+    if(spawn&&reconPath(spawn.pos,m,c.home,c.recon))
+      slots.push({home:c.home,sector:sector(c.recon,m.block),campaign:true});
+  }
+  const serviceHomes=homes.filter((n,i)=>work.some(room=>paths[i][room]!==undefined)||slots.some(slot=>slot.home===n&&slot.campaign));
+  /** @type {Map<string,string|undefined>} */ const returnHomes=new Map();
+  return {reach,objective,slots,homes,serviceHomes,work,paths,returnHomes};
 }
 /** Cache only the scheduling calculation. Leases and accepted spawns stay authoritative each tick.
  * @type {{tick:number;key:string;value:ReturnType<typeof plan>}|undefined} */
@@ -126,26 +181,84 @@ function accepted(m,name,home,target){
   (state.pending||={})[name]={home,tick:Game.time};
   if(target)state.leases[target]={scout:name,since:Game.time,kind:'priority',pending:true};
 }
+/** @param {Creep} c @param {BotMemory} m @param {ReturnType<typeof plan>} allocation */
+function servingHome(c,m,allocation){
+  const here=c.room.name,home=c.memory.home||'';
+  // Directed private or shared failures can make the return route different from the outbound route.
+  const privateBlocks=c.memory.scoutBlockedExits;
+  const key=here+'|'+home+'|'+Object.entries(privateBlocks||{}).filter(([,end])=>end>Game.time).map(([edge])=>edge).sort().join(',');
+  let sponsor=allocation.returnHomes.get(key);
+  if(!allocation.returnHomes.has(key)){
+    const symmetric=!Object.keys(m.survey?.edges||{}).length&&!Object.keys(privateBlocks||{}).length;
+    const canServe=(/** @type {string} */ n)=>n===here||symmetric&&allocation.paths[allocation.homes.indexOf(n)]?.[here]!==undefined;
+    sponsor=allocation.serviceHomes.find(n=>n===home&&canServe(n))||allocation.serviceHomes.find(canServe);
+    if(!sponsor&&allocation.serviceHomes.length){
+      const paths=distances(m,[here],{...m.survey?.edges,...privateBlocks});
+      sponsor=allocation.serviceHomes.filter(n=>paths[n]!==undefined).sort((a,b)=>paths[a]-paths[b])[0];
+    }
+    allocation.returnHomes.set(key,sponsor);
+  }
+  return sponsor;
+}
 /** @param {BotMemory} m */
 function roster(m){
+  const plan=schedule(m);
   /** @type {Map<string,string>} */const homes=new Map();
-  for(const c of Object.values(Game.creeps))if(c.memory.role==='scout'&&(c.spawning||(c.ticksToLive??CREEP_LIFE_TIME)>75))
-    homes.set(c.name,c.memory.home||'');
+  for(const c of Object.values(Game.creeps)){
+    if(c.memory.role!=='scout'||(!c.spawning&&(c.ticksToLive??CREEP_LIFE_TIME)<=75))continue;
+    const home=c.memory.home||'',sponsor=servingHome(c,m,plan);
+    if(sponsor||c.spawning){
+      delete c.memory.surveyStrandedSince;
+      homes.set(c.name,sponsor||home);
+    }else{
+      c.memory.surveyStrandedSince??=Game.time;
+      if(Game.time-c.memory.surveyStrandedSince<50)homes.set(c.name,home);
+    }
+  }
   for(const [name,p] of Object.entries(m.survey?.pending||{}))
     if(Game.time-p.tick<=4)homes.set(name,p.home);
   for(const s of Object.values(Game.spawns))if(s.spawning&&Memory.creeps?.[s.spawning.name]?.role==='scout')
     homes.set(s.spawning.name,s.room.name);
   return homes;
 }
+/** Count accepted and spawning names once, including the bounded overlap with stranded scouts.
+ * @param {Map<string,string>} homes @param {number} limit */
+function capacity(homes,limit){
+  if(homes.size>=limit)return false;
+  const live=new Set(homes.keys());
+  for(const c of Object.values(Game.creeps))if(c.memory.role==='scout'&&(c.ticksToLive??CREEP_LIFE_TIME)>75)live.add(c.name);
+  return live.size<limit+2;
+}
 /** @param {string} home @param {BotMemory} m */
 function wants(home,m){
-  const slots=schedule(m).slots,homes=roster(m);
-  return homes.size<slots.length&&[...homes.values()].filter(n=>n===home).length<slots.filter(s=>s.home===home).length;
+  if(m.survey)clean(m);
+  const slots=schedule(m).slots.filter(slot=>!slot.campaign||campaignDue(m)&&!m.survey?.leases[m.campaign?.recon||'']);
+  if(!slots.some(slot=>slot.home===home))return false;
+  const homes=roster(m);
+  return capacity(homes,slots.length)&&[...homes.values()].filter(n=>n===home).length<slots.filter(s=>s.home===home).length;
 }
-/** @param {Creep} c @param {BotMemory} m @param {string} from @param {string} to @param {string} reason */
-function blockEdge(c,m,from,to,reason){
+/** @param {string} room @param {BotMemory} m */
+function reopened(room,m){
+  const touches=(/** @type {string} */ edge)=>edge.split('/').includes(room);
+  const edges=m.survey?.edges;
+  if(edges)for(const key of Object.keys(edges))if(touches(key))delete edges[key];
+  for(const c of Object.values(Game.creeps)){
+    if(c.memory.scoutBlocked)delete c.memory.scoutBlocked[room];
+    const blocks=c.memory.scoutBlockedExits;
+    if(blocks)for(const edge of Object.keys(blocks))if(touches(edge))delete blocks[edge];
+    if(c.memory.surveyRetries)c.memory.surveyRetries=c.memory.surveyRetries.filter(r=>r.from!==room&&r.to!==room);
+    const track=c.memory.surveyTrack;
+    if(track&&(track.next===room||track.goal===room||track.room===room)){
+      track.best=100;track.advanced=track.moved=Game.time;track.reversals=0;delete track.previousTile;
+    }
+  }
+  cached=undefined;
+}
+/** @param {Creep} c @param {BotMemory} m @param {string} from @param {string} to @param {string} reason @param {number} [duration] */
+function blockEdge(c,m,from,to,reason,duration=500){
   if(!territory.contains(from,m.block)||!territory.contains(to,m.block)||from===to)return;
-  const edge=from+'/'+to,until=Game.time+500;
+  const edge=from+'/'+to,until=Game.time+duration;
+  cached=undefined;
   (c.memory.scoutBlockedExits||={})[edge]=until;
   registry(m).edges[edge]=until;
   if(c.memory.surveyTrack)c.memory.surveyTrack.reason=reason;
@@ -157,6 +270,7 @@ function progress(c,m){
   const {x,y,roomName:room}=c.pos,now=Game.time;
   const t=c.memory.surveyTrack||={room,x,y,moved:now,crossings:[],best:100,advanced:now};
   if(t.room!==room){
+    delete t.outbound;
     t.crossings=t.crossings.filter(s=>now-s.tick<=16).slice(-2);
     t.crossings.push({from:t.room,to:room,tick:now});
     const [a,b,d]=t.crossings;
@@ -166,6 +280,9 @@ function progress(c,m){
     }
     t.moved=now;t.advanced=now;t.best=100;
   }
+  // SCOUT_ENTER temporarily overwrites moveGoal at the border. Keep the last actual outbound step.
+  const intended=c.memory.moveGoal;
+  if(t.room===room&&intended&&intended.roomName!==room&&c.memory.targetRoom)t.outbound=intended.roomName;
   const tile=y*50+x;
   if(t.room===room&&(t.x!==x||t.y!==y)){
     t.reversals=tile===t.previousTile?(t.reversals||0)+1:0;
@@ -174,7 +291,9 @@ function progress(c,m){
       const side=x<=1?7:x>=48?3:y<=1?1:y>=48?5:undefined;
       const neighbor=side&&Game.map.describeExits(room)?.[side];
       if(neighbor){
-        if(c.memory.task==='SCOUT_ENTER')blockEdge(c,m,neighbor,room,'EXIT_TILE_LOOP');
+        const arrival=t.crossings[t.crossings.length-1];
+        const incoming=arrival?.from===neighbor&&arrival.to===room&&now-arrival.tick<=16&&t.outbound!==neighbor;
+        if(incoming)blockEdge(c,m,neighbor,room,'EXIT_TILE_LOOP');
         else blockEdge(c,m,room,neighbor,'EXIT_TILE_LOOP');
         registry(m).loops++;t.reversals=0;
       }
@@ -195,7 +314,7 @@ function progress(c,m){
 /** @param {Creep} c @param {BotMemory} m @param {string} n @param {SurveyLease['kind']} kind */
 function claim(c,m,n,kind){
   const state=registry(m),held=state.leases[n];
-  if(held&&held.scout!==c.name&&Game.creeps[held.scout]?.memory.targetRoom===n)return false;
+  if(held&&held.scout!==c.name&&(held.pending||Game.creeps[held.scout]?.memory.targetRoom===n))return false;
   c.memory.targetRoom=n;c.memory.scoutSince=Game.time;
   state.leases[n]={scout:c.name,since:Game.time,kind};
   c.memory.surveyBurst=kind==='routine'?0:Math.min(2,(c.memory.surveyBurst||0)+1);
@@ -203,7 +322,9 @@ function claim(c,m,n,kind){
 }
 /** @param {Creep} c @param {BotMemory} m */
 function choose(c,m){
-  const state=clean(m),{reach,objective,slots}=schedule(m),here=c.room.name,home=c.memory.home||'';
+  const state=clean(m),plan=schedule(m),{reach,objective,slots}=plan,here=c.room.name;
+  const home=servingHome(c,m,plan)||c.memory.home||here;
+  if(home!==c.memory.home)c.memory.home=home;
   const paths=distances(m,[here],{...state.edges,...c.memory.scoutBlockedExits});
   const homeslots=slots.filter(s=>s.home===home);
   const peers=Object.values(Game.creeps).filter(p=>p.memory.role==='scout'&&p.memory.home===home).map(p=>p.name).sort();
@@ -214,7 +335,7 @@ function choose(c,m){
     (c.memory.scoutBlocked?.[n]||0)<=Game.time&&!c.memory.surveyRetries?.some(e=>e.from===here&&e.to===n)).map(n=>{
     const age=m.intel[n]?Game.time-m.intel[n].lastSeen:Infinity;
     const interval=horizon(n,reach[n]??paths[n],objective);
-    const priority=objective.priority.has(n);
+    const priority=objective.priority.has(n)||objective.productive.has(n);
     // Unseen rooms precede periodic refresh in their class. Overdue work eventually outranks locality.
     const local=sector(n,m.block)===zone;
     // Reserve travel time before a refresh deadline without immediately reversing a recent entrance.
@@ -222,17 +343,17 @@ function choose(c,m){
     const cooldown=slots.length<=1||lastCrossing?.from===n?250:90;
     const due=Math.max(cooldown,Math.min(priority?500:interval,interval*0.75)-paths[n]*35);
     // Use ticks overdue on a common scale so frequent adjacent deadlines cannot bury distant rooms.
+    const nearbyBonus=paths[n]<=3&&(interval===250||objective.interrupted.has(n))?520:0;
     const score=Number.isFinite(age)
-      ? age-due-paths[n]*12-(local?0:75)+(objective.strategic.has(n)?20:0)
+      ? age-due-paths[n]*35+nearbyBonus-(local?0:75)+(objective.strategic.has(n)?20:0)
       : 1000000-paths[n]*40-(local?0:375);
     return {n,priority,age,score,due};
   }).filter(v=>v.age>v.due);
   const general=candidates.some(v=>!v.priority);
   const recon=m.campaign?.recon;
-  if(recon&&m.campaign?.home===home&&m.campaign.phase!=='recovery'&&(!ordinaryTurn||!candidates.length)&&
-    !state.leases[recon]&&!m.intel[recon]?.npc&&(m.intel[recon]?.unsafeUntil||0)<=Game.time&&state.campaignAfter<=Game.time&&!Game.rooms[recon]&&territory.contains(recon,m.block)&&
-    Game.time-(m.intel[recon]?.lastSeen??-Infinity)>3){
-    const path=require('operations.corridor').search(c.pos,new RoomPosition(25,25,recon),20,m,home,recon,true,true);
+  if(recon&&m.campaign?.home===home&&m.campaign?.phase!=='recovery'&&(!ordinaryTurn||!candidates.length)&&
+    !state.leases[recon]&&campaignDue(m)){
+    const path=reconPath(c.pos,m,home,recon);
     if(path?.path.length&&claim(c,m,recon,'campaign'))return;
     state.campaignAfter=Game.time+50;
   }
@@ -240,4 +361,4 @@ function choose(c,m){
   const best=candidates[0];
   if(best&&claim(c,m,best.n,best.priority?'priority':'routine')&&ordinaryTurn&&!general)c.memory.surveyBurst=0;
 }
-module.exports={accepted,roster,infrastructureBusy,registry,clean,distances,objectives,horizon,sector,plan,schedule,wants,release,claim,progress,blockEdge,choose};
+module.exports={capacity,dangerRetry,reconPath,campaignDue,reopened,accepted,roster,infrastructureBusy,registry,clean,distances,objectives,horizon,sector,plan,schedule,wants,release,claim,progress,blockEdge,choose};

@@ -12,10 +12,10 @@ const yielding=require('movement.yield');
 function route(from, to, memory, home, scout, blockedExits) {
   if (!territory.contains(from,memory.block) || !territory.contains(to,memory.block)) return null;
   if (from === to) return [];
-  const username = memory.intel[home] && memory.intel[home].owner || '';
+  const username = scout ? intel.username() : memory.intel[home]?.owner || '';
   const allowed = (/** @type {string} */ name) => {
     if (!territory.contains(name,memory.block)) return false;
-    if (name === home) return true;
+    if (name === home && (!scout || Game.rooms[home]?.controller?.my)) return true;
     const info = memory.intel[name];
     if (scout && name === to) return intel.scoutDestination(info,username);
     if (scout) return !info || intel.safe(info,username,false);

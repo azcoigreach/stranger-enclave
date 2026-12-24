@@ -9,7 +9,7 @@ const bodyCost=750;
 /** @param {BotMemory} m @param {string} name @param {string} home */
 function permitted(m,name,home){
   const info=m.intel[name],incident=m.defense?.rooms[name];
-  return territory.contains(name,m.block)&&intel.safe(info,m.intel[home]?.owner||'')&&
+  return territory.contains(name,m.block)&&intel.safe(info,intel.username())&&
     (!incident||incident.mode==='clear')&&!Game.rooms[name]?.controller?.safeMode;
 }
 /** Only abandoned, finite-hit constructed walls outside owned rooms qualify.
@@ -222,11 +222,7 @@ function update(m){
     m.lastPassage={...j,reason:'OPEN',finished:Game.time};delete m.passage;
     require('operations.ranking').invalidate(store.id);
     for(const op of require('operations.ranking').operations(m.colonies[g.home]))if(op.room===g.room)op.checked=Game.time-100;
-    for(const creep of Object.values(Game.creeps)){
-      if(creep.memory.scoutBlocked)delete creep.memory.scoutBlocked[g.room];
-      const edges=creep.memory.scoutBlockedExits;
-      if(edges)for(const edge of Object.keys(edges))if(edge.split('/').includes(g.room))delete edges[edge];
-    }
+    require('operations.survey').reopened(g.room,m);
     if(m.claimRanking)m.claimRanking.tick=Game.time-500;
     if(m.claimDecision?.target===g.room&&m.claimDecision.reason==='ROUTE_OR_SURVEY')m.claimDecision.retry=Game.time;
     return;

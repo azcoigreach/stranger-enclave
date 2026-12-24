@@ -9,7 +9,7 @@ const config=require('core.config');
 function report(){
   const m=Memory.enclave;
   if(!m)return null;
-  const {reach,objective,slots}=survey.plan(m),username=m.intel[m.home||'']?.owner||'';
+  const {reach,objective,slots}=survey.plan(m),username=intel.username();
   const names=territory.rooms(m.block);
   const rooms=names.map(name=>{
     const info=m.intel[name],visible=!!Game.rooms[name],owned=!!Game.rooms[name]?.controller?.my;
