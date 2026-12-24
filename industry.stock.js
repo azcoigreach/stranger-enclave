@@ -61,4 +61,9 @@ function crew(room) {
 function canHaul(creep) {
   return creep.getActiveBodyparts(CARRY)>0 && creep.getActiveBodyparts(MOVE)>0;
 }
-module.exports = {add,count,total,remaining,carried,spendable,initialize,crew,canHaul};
+/** @param {Creep[]} crew @param {'industryHauler'|'mineralMiner'} role */
+function staffed(crew,role){
+  return crew.some(c=>c.memory.role===role && (c.spawning ||
+    (canHaul(c) && (role!=='mineralMiner' || c.getActiveBodyparts(WORK)>0))));
+}
+module.exports = {staffed,add,count,total,remaining,carried,spendable,initialize,crew,canHaul};

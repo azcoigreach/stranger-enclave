@@ -22,6 +22,7 @@ function average(resource){
 function residualNeeds(hubs,colonies,memory,reservations){
   /** @type {Map<string,{cargo:number,energy:number}>} */
   const inbound=new Map();
+  /** @type {Map<string,number>} */ const stagedEnergy=new Map();
   const rooms=colonies.map(colony=>{
     const room=colony.room, record=memory.colonies[room.name], shipment=record.industry?.shipment;
     let liquid=(room.storage?.store.energy || 0)+(room.terminal?.isActive() ? room.terminal.store.energy || 0 : 0);
@@ -32,6 +33,16 @@ function residualNeeds(hubs,colonies,memory,reservations){
       incoming.energy+=energy;
       inbound.set(shipment.destination,incoming);
       liquid-=energy+(shipment.fee ?? Game.market.calcTransactionCost(shipment.amount,room.name,shipment.destination));
+    }
+    const stage=record.industry?.staging;
+    if(!shipment && stage && room.terminal?.isActive()){
+      // The unpaid storage leg is already in importTarget. The terminal stock
+      // belongs to this receiver until dispatch or cancellation.
+      liquid-=Math.min(stage.energy,room.terminal.store.energy || 0);
+      if(stage.resource===RESOURCE_ENERGY && terminalOps.connected(room.name,stage.destination)){
+        const payload=terminalOps.stagedPayload(room,stage);
+        stagedEnergy.set(stage.destination,(stagedEnergy.get(stage.destination)||0)+payload);
+      }
     }
     const headroom=liquid-growth.importTarget(record);
     const spare=record.budget && !colony.hostiles.length && room.storage?.isActive()
@@ -55,7 +66,7 @@ function residualNeeds(hubs,colonies,memory,reservations){
     const carried=carrier?.memory.role==='reliefCarrier' && !carrier.memory.reliefReturning ? carrier.store.energy : 0;
     const shortage=-dest.headroom-(incoming?.energy || 0)-(record.industry?.transit.energy || 0)-
       carried-Math.max(0,record.growth.balance)*ENERGY_REGEN_TIME;
-    let need=Math.max(0,Math.min(Math.floor(shortage),free));
+    let need=Math.max(0,Math.min(Math.floor(shortage),free)-(stagedEnergy.get(room.name) || 0));
     for(const donor of rooms){
       if(!need)break;
       if(donor===dest || !donor.spare)continue;

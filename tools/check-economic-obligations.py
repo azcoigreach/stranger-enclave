@@ -18,6 +18,15 @@ def read_result(world):
     return result
 
 
+def shipment_result(world):
+    rows = [json.loads(line) for line in (world / 'samples.jsonl').read_text().splitlines()]
+    assert [row['t'] for row in rows] == list(range(1, 46)), world
+    assert rows[-1]['generation'] > rows[0]['generation'], world
+    errors = world / 'errors.log'
+    assert not errors.exists() or not errors.stat().st_size, world
+    return rows[-1]['result']
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('control', type=Path)
@@ -25,15 +34,19 @@ if __name__ == '__main__':
     parser.add_argument('--intent-log', type=Path, help='Funding audit of the 26 saved PR #120 inputs')
     parser.add_argument('--shipments', nargs=2, type=Path, metavar=('CONTROL','CANDIDATE'),
                         help='45-tick funded-terminal worlds')
+    parser.add_argument('--partial-shipments', nargs=2, type=Path, metavar=('PRIOR','CANDIDATE'),
+                        help='45-tick courier-loss worlds before and after the partial dispatch fix')
     args = parser.parse_args()
+    if args.partial_shipments:
+        prior, fixed = map(shipment_result, args.partial_shipments)
+        for result in (prior, fixed):
+            assert result['crewCash'] == 2650 and result['storage'] == 100050
+        assert prior['arrived'] == 0 and prior['terminal'] == 850
+        assert fixed['sends'] == 1 and fixed['arrived'] == fixed['payload'] == 823
+        assert fixed['fee'] == 27 and fixed['terminal'] == 0
     if args.shipments:
         for index, world in enumerate(args.shipments):
-            rows = [json.loads(line) for line in (world / 'samples.jsonl').read_text().splitlines()]
-            assert [row['t'] for row in rows] == list(range(1, 46))
-            assert rows[-1]['generation'] > rows[0]['generation']
-            errors = world / 'errors.log'
-            assert not errors.exists() or not errors.stat().st_size, world
-            result = rows[-1]['result']
+            result = shipment_result(world)
             assert result['funded'] == 900 and result['crewCash'] == 2650
             if index == 0:
                 assert result['arrived'] == 0 and result['storage'] == 100900

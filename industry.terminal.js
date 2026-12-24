@@ -79,6 +79,14 @@ function affordableAmount(limit,includePayload,budget,from,to) {
   }
   return low;
 }
+/** Payload the terminal could send using only the stock assigned to this stage.
+ * @param {Room} room @param {NonNullable<IndustryRoom['staging']>} stage */
+function stagedPayload(room,stage){
+  const terminal=room.terminal;
+  if(!terminal)return 0;
+  return affordableAmount(Math.min(stage.amount,terminal.store[stage.resource] || 0),stage.resource===RESOURCE_ENERGY,
+    Math.min(stage.energy,terminal.store.energy || 0),room.name,stage.destination);
+}
 /** @param {Room} room @param {IndustryRoom} state @param {ResourceConstant} resource
  * @param {number} spendable @param {ReadonlyMap<string,number>} [reservations] */
 function surplus(room,state,resource,spendable,reservations) {
@@ -144,7 +152,8 @@ function run(colonies,memory,reservations) {
   for (const {room:dest,resource,missing} of requests) {
     if (reserved.has(dest.name)) continue;
     const receiver = /** @type {StructureTerminal} */ (dest.terminal);
-    for (const {room} of donors) {
+    for (const donor of donors) {
+      const {room}=donor;
       if (room === dest || reserved.has(room.name)) continue;
       const record = memory.colonies[room.name], state = /** @type {IndustryRoom} */ (record.industry);
       const bank = /** @type {StructureStorage} */ (room.storage), terminal = /** @type {StructureTerminal} */ (room.terminal);
@@ -163,13 +172,24 @@ function run(colonies,memory,reservations) {
         (reservations?.get('pickup:'+bank.id) || 0));
       const energyBudget = resource===RESOURCE_ENERGY ? Math.min(availableSurplus,exportable) : Math.min(exportable,(terminal.store.energy || 0)+spendable,
         Math.max(0,(terminal.store.energy || 0)+bank.store.energy-(state.demand.energy || 0)));
-      const amount = affordableAmount(limit,resource===RESOURCE_ENERGY,energyBudget,room.name,dest.name);
+      let amount = affordableAmount(limit,resource===RESOURCE_ENERGY,energyBudget,room.name,dest.name);
       if (amount <= 0) {
         state.terminal = free===0 ? 'DESTINATION_FULL' : 'WAIT_FEE_ENERGY';
         if (free===0) receiverState.haul ||= makeSpace(receiver,/** @type {StructureStorage} */ (dest.storage),resource,Math.min(missing,availableSurplus));
         continue;
       }
-      if (state.haul?.from === terminal.id || state.haul?.to === terminal.id) continue;
+      const haul=state.haul;
+      const terminalHaul=haul && (haul.from===terminal.id || haul.to===terminal.id);
+      if(terminalHaul){
+        if(!stage || haul.market || haul.from!==bank.id || haul.to!==terminal.id ||
+          (haul.resource!==RESOURCE_ENERGY && haul.resource!==stage.resource))continue;
+        // A lost courier and an unaffordable replacement must not hold an already
+        // deliverable shipment. A live or funded courier still finishes its trip.
+        if(stock.staffed(stock.crew(room),'industryHauler') ||
+          require('industry.local').request(donor,record)?.role==='industryHauler')continue;
+        amount=Math.min(amount,stagedPayload(room,stage));
+        if(!amount)continue;
+      }
       const fee = Game.market.calcTransactionCost(amount,room.name,dest.name);
       const available = terminal.store[resource] || 0;
       const energyNeeded = fee + (resource === RESOURCE_ENERGY ? amount : 0);
@@ -194,6 +214,7 @@ function run(colonies,memory,reservations) {
       const result = action(terminal,()=>terminal.send(resource,amount,dest.name,tag));
       state.terminal = result === OK ? 'DISPATCHED' : 'SEND_FAILED_' + result;
       if (result !== OK) continue;
+      if(terminalHaul)delete state.haul;
       delete state.staging;
       state.shipment = {tick:Game.time,destination:dest.name,resource,amount,tag,fee};
       reserved.add(dest.name);
@@ -202,4 +223,4 @@ function run(colonies,memory,reservations) {
     }
   }
 }
-module.exports = {run,connected,ready,action,affordableAmount,receivingSpace,reliefRequest,incomingRelief,surplus};
+module.exports = {run,connected,ready,action,affordableAmount,stagedPayload,receivingSpace,reliefRequest,incomingRelief,surplus};

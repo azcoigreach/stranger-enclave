@@ -12,6 +12,11 @@ module.exports.loop=function(){
   }
   const [home,receiver]=rooms.map(c=>c.room),donor=m.colonies[home.name];
   const result=Memory.results ||= {},jobs=new Map();
+  if('SCENARIO_VARIANT'==='partial' && Game.time===1){
+    donor.industry.staging={destination:receiver.name,resource:RESOURCE_ENERGY,amount:871,energy:900};
+    donor.industry.haul={from:home.storage.id,to:home.terminal.id,resource:RESOURCE_ENERGY,amount:50,targetEnergy:900};
+    result.funded=900;donor.investment={remaining:2650};
+  }
   terminal.run(rooms,m,jobs);
   if(result.funded===undefined && donor.industry.haul?.amount){
     result.funded=donor.industry.haul?.amount || 0;

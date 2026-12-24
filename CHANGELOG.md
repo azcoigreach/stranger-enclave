@@ -12,6 +12,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 - Keep mixed engineer loads on funded construction, release failed layout pledges, and cover outstanding spawn refills and storage pickups before funding claims (#111).
 
+- Allocate energy staged at a terminal to its intended receiver. A sender can dispatch its paid cargo after losing a courier when it cannot fund a replacement (#111).
+
 [PR #122](https://github.com/azcoigreach/stranger-enclave/pull/122)
 
 ## [0.2.120]

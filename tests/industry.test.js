@@ -896,11 +896,21 @@ test('a lost courier cannot strand an otherwise deliverable partial energy shipm
  src.industry.stock.energy=100900;b.room.storage.store.energy=0;dest.industry.stock.energy=0;
  src.industry.staging={destination:b.room.name,resource:'energy',amount:818,energy:900};
  src.industry.haul={from:a.room.storage.id,to:a.room.terminal.id,resource:'energy',amount:50,targetEnergy:900};
- const sent=[];a.room.terminal.send=(...args)=>{sent.push(args);return 0;};
+ let result=-11;const sent=[];a.room.terminal.send=(...args)=>{sent.push(args);return result;};
  h.reset();
+ const dispatch=()=>h.load('industry.terminal').run(colonies,memory);
+ const courier=h.addWorker(a.room,'courier');courier.memory.role='industryHauler';
+ dispatch();assert.equal(sent.length,0);
+ delete h.Game.creeps[courier.name];a.room.storage.store.energy+=50;h.Game.time++;
+ assert.equal(h.load('industry.local').request(colonies[0],src)?.role,'industryHauler');
+ dispatch();assert.equal(sent.length,0);
+ a.room.storage.store.energy-=50;h.Game.time++;
  assert.equal(h.load('industry.local').request(colonies[0],src),null);
- h.load('industry.terminal').run(colonies,memory);
- assert.deepEqual(sent[0]?.slice(0,3),['energy',772,b.room.name]);
+ dispatch();assert.deepEqual(sent[0]?.slice(0,3),['energy',772,b.room.name]);
+ assert.equal(src.industry.staging.energy,900);assert.equal(src.industry.haul.amount,50);
+ result=0;h.Game.time++;dispatch();dispatch();
+ assert.equal(sent.length,2);assert.deepEqual(sent[1]?.slice(0,3),['energy',772,b.room.name]);
+ assert.equal(src.industry.shipment.fee,78);
  assert.equal(src.industry.staging,undefined);assert.equal(src.industry.haul,undefined);
 });
 

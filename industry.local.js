@@ -163,10 +163,8 @@ function request(colony,record) {
   const state = record.industry;
   if (!state || colony.controller.level < 6 || colony.hostiles.length) return null;
   const room = colony.room, crew = stock.crew(room);
-  const staffed = /** @param {'industryHauler'|'mineralMiner'} role */ role => crew.some(c=>c.memory.role===role &&
-    (c.spawning || (stock.canHaul(c) && (role!=='mineralMiner' || c.getActiveBodyparts(WORK)>0))));
-  const role = state.haul && !staffed('industryHauler') ? 'industryHauler' :
-    state.minerNeeded && !staffed('mineralMiner') ? 'mineralMiner' : null;
+  const role = state.haul && !stock.staffed(crew,'industryHauler') ? 'industryHauler' :
+    state.minerNeeded && !stock.staffed(crew,'mineralMiner') ? 'mineralMiner' : null;
   if (!role) return null;
   const task = state.haul;
   let budget = Math.max(0,stock.spendable(record,room));
