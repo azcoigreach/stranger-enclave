@@ -421,3 +421,19 @@ test('campaign reconnaissance abandons an unseen objective newly recorded as a c
   h.Game.time=25;m.intel[n]={kind:'controller',npc:true,lastSeen:24};h.load('operations.survey').claim(c,m,n,'campaign');
   h.load('operations.scout').run(c,m);assert.notEqual(c.memory.task,'CAMPAIGN_RECON');assert.equal(c.calls.length,0);
 });
+
+test('persistent higher-priority local requests hand a reachable slot to another sponsor and release it after recovery',()=>{
+  const {h,m,rooms}=region(),a=rooms[0].room,b=rooms[1].room,n='E23S41';
+  corridors(h,[[a.name,b.name],[b.name,n]]);
+  const spawn=h.load('economy.spawn'),production=h.load('economy.production'),survey=h.load('operations.survey');
+  h.load('economy.demand').plan=()=>({specialized:true,sources:[],workerWork:2});
+  for(const name of ['defense.dispatch','colony.relief','expansion.bootstrap','operations.pressure','expansion.mission','operations.keeper','operations.campaign','operations.salvage','operations.passage','industry.local'])
+    h.load(name).request=()=>null;
+  let busy=true;
+  production.request=()=>busy?{role:'miner',body:['move'],priority:2,reason:'LOCAL_REPLACEMENT'}:null;
+  const run=()=>spawn.run(h.load('colony.snapshot').create(a),m,m.colonies[a.name]);
+  h.Game.time=50;run();assert.equal(rooms[0].spawn.calls.at(-1).opts.memory.role,'miner');
+  h.Game.time=125;run();assert.equal(rooms[0].spawn.calls.at(-1).opts.memory.role,'miner');
+  assert.deepEqual([...survey.plan(m).slots.map(s=>s.home)],[b.name]);
+  busy=false;h.Game.time++;run();assert.deepEqual([...survey.plan(m).slots.map(s=>s.home)],[a.name]);
+});

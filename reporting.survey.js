@@ -32,7 +32,7 @@ function report(){
   const scouts=Object.values(Game.creeps).filter(c=>c.memory.role==='scout').map(c=>({name:c.name,home:c.memory.home,
     room:c.room.name,x:c.pos.x,y:c.pos.y,ttl:c.ticksToLive,target:c.memory.targetRoom,task:c.memory.task,
     assignmentAge:c.memory.scoutSince===undefined?null:Game.time-c.memory.scoutSince,
-    movement:c.memory.moveReason,progress:c.memory.surveyTrack,blocked:c.memory.scoutBlockedExits,retries:c.memory.surveyRetries}));
+    strandedSince:c.memory.surveyStrandedSince,movement:c.memory.moveReason,progress:c.memory.surveyTrack,blocked:c.memory.scoutBlockedExits,retries:c.memory.surveyRetries}));
   const sponsors=objective.homes.map(home=>{
     const desired=slots.filter(s=>s.home===home).length;
     const present=scouts.filter(s=>s.home===home),spawn=Object.values(Game.spawns).some(s=>s.room.name===home&&!s.spawning);
@@ -41,7 +41,7 @@ function report(){
       room?.controller&&room.controller.ticksToDowngrade<5000?'DOWNGRADE':
       room&&survey.infrastructureBusy(room,record,room.find(FIND_STRUCTURES))?'ESSENTIAL_INFRASTRUCTURE':null;
     return {home,desired,scouts:present.length,lastArbitration:reason,
-      lastCpuDeferral:record?.scoutDeferred,status:Game.cpu.bucket<config.minimumBucket?'LOW_BUCKET':record?.scoutDeferred===Game.time?'DEFERRED_CPU':health?health:!desired?'NO_ASSIGNED_TERRITORY':
+      higherPrioritySince:record?.scoutSuppressedSince,lastCpuDeferral:record?.scoutDeferred,status:Game.cpu.bucket<config.minimumBucket?'LOW_BUCKET':record?.scoutDeferred===Game.time?'DEFERRED_CPU':health?health:record?.scoutSuppressedSince!==undefined&&Game.time-record.scoutSuppressedSince>=50?'HIGHER_SPAWN_PRIORITY':!desired?'NO_ASSIGNED_TERRITORY':
         present.filter(s=>(s.ttl??CREEP_LIFE_TIME)>75).length>=desired?'STAFFED':!spawn?'SPAWN_BUSY_OR_MISSING':reason||'AWAITING_ARBITRATION'};
   });
   const map=[];

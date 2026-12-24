@@ -44,6 +44,7 @@ function run(colony, memory, record) {
   const combat=defense.request(colony,memory);
   const evacuated=Object.values(Game.creeps).some(c=>c.memory.home===colony.room.name&&c.memory.evacuation?.room===colony.room.name);
   if(viable+pending>=2&&evacuated&&memory.defense?.rooms[colony.room.name]?.mode!=='clear'&&memory.defense?.rooms[colony.room.name]){
+    record.scoutSuppressedSince??=Game.time;
     if(!combat){record.reason='DEFENSE_EVACUATION';return;}
     request=combat;body=request.body;
   } else if (plan.specialized && viable + pending >= 2) {
@@ -54,7 +55,12 @@ function run(colony, memory, record) {
     const support=require('expansion.bootstrap').request(colony,memory);
     if(support && (!request || request.priority>3))request=support;
     request=request||require('operations.pressure').request(colony,memory);
-    request=request || require('expansion.mission').request(colony,memory) || require('operations.keeper').request(colony,memory) || operations.request(colony,memory,record);
+    request=request || require('expansion.mission').request(colony,memory) || require('operations.keeper').request(colony,memory);
+    if(request)record.scoutSuppressedSince??=Game.time;
+    else{
+      delete record.scoutSuppressedSince;
+      request=operations.request(colony,memory,record);
+    }
     request=request||require('operations.salvage').request(colony,memory);
     request=request||require('operations.passage').request(colony,memory);
     request=request||require('industry.local').request(colony,record);

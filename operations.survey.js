@@ -87,6 +87,8 @@ function infrastructureBusy(room,record,structures){
 /** @param {Room} room @param {BotMemory} m */
 function sponsorReady(room,m){
   if(!room.controller?.my||room.controller.level<2||room.controller.ticksToDowngrade<5000||room.energyAvailable<50)return false;
+  const suppressed=m.colonies[room.name]?.scoutSuppressedSince;
+  if(suppressed!==undefined&&Game.time-suppressed>=50)return false;
   const colony=require('colony.snapshot').create(room),demand=require('economy.demand');
   const {viable,pending}=demand.localWorkforce(colony);
   return demand.specialized(colony)&&viable+pending>=2&&!colony.hostiles.some(threat.armed)&&

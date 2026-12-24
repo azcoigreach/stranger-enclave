@@ -15,4 +15,4 @@ interface CreepMemory {
   surveyTrack?:{room:string;x:number;y:number;moved:number;crossings:{from:string;to:string;tick:number}[];
     outbound?:string;best:number;advanced:number;goal?:string;next?:string;previousTile?:number;reversals?:number;reason?:string};
 }
-interface ColonyRecord {scoutDeferred?:number}
+interface ColonyRecord {scoutDeferred?:number;scoutSuppressedSince?:number}
