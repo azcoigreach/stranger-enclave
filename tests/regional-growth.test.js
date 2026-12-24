@@ -140,3 +140,23 @@ test('a returning remote hauler refills an idle spawn before bulk unloading',()=
   spawn.spawning=null;room.energyAvailable=room.energyCapacityAvailable;
   extension.store.energy=50;assert.equal(deliver(),bin);
 });
+
+test('accepted ground pickups consume forwarding cash before another load or reset',()=>{
+  const {h,home,remote,observe}=require('./defense-fixture').world(),mem=h.Memory.enclave;
+  const bank=home.room.storage;Object.assign(bank,{room:home.room,isActive:()=>true});
+  bank.store.energy=105850;
+  Object.assign(mem.colonies[home.room.name],{budget:{reserveFloor:100000},growth:{extra:2000},investment:{remaining:2650},forwardReserve:1200});
+  remote.controller.my=true;remote.controller.owner={username:'test'};
+  h.Game.spawns[remote.spawn.name]=remote.spawn;
+  const dest=h.addWorker(remote.room,'builder');dest.store=store(0,2400);
+  mem.colonies[remote.room.name]={groundHub:home.room.name,growth:{importNeed:2400}};
+  const c=h.addWorker(home.room,'shuttle');c.store=store(0,1200);
+  Object.assign(c.memory,{role:'reliefCarrier',targetRoom:remote.room.name});c.pos=bank.pos;observe();
+  const load=()=>h.load('colony.relief').haul(c,h.Memory.enclave,new Map());
+  c.actionResults.withdraw=-6;load();assert.equal(mem.colonies[home.room.name].forwardReserve,1200);
+  c.actionResults.withdraw=0;load();assert.equal(c.calls.at(-1).amount,1200);
+  assert.equal(mem.colonies[home.room.name].forwardReserve,0);
+  h.reset();h.Game.time++;bank.store.energy-=1200;
+  const next=h.load('colony.relief').groundCapacity(home.room,remote.room,h.Memory.enclave,new Map());
+  assert.equal(next?.amount || 0,0);
+});
