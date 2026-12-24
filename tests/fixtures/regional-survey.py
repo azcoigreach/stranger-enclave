@@ -49,7 +49,10 @@ for a in range(1,10):
 if variant=='campaign-danger':
     creep('danger','intruder',['attack','move'],24,24,'W7N7',foe)
 if variant not in ('campaign-only','campaign-danger'):
-    creep('survey','scout',['move'],25,1,home)
+    creep('survey','scout',['move'],25,25 if variant=='campaign-capacity' else 1,home)
+if variant=='campaign-capacity':
+    for room in ['W3N4','W4N4',home]:
+        creep('routine-'+room,'scout',['move'],26,25,room)
 if variant=='stranded':
     creep('obstruction','intruder',['attack','move'],22,23,'W6N6',foe)
     # An independent stationary observer supplies native room vision as the threat leaves.

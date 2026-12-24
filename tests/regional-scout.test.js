@@ -437,3 +437,130 @@ test('persistent higher-priority local requests hand a reachable slot to another
   assert.deepEqual([...survey.plan(m).slots.map(s=>s.home)],[b.name]);
   busy=false;h.Game.time++;run();assert.deepEqual([...survey.plan(m).slots.map(s=>s.home)],[a.name]);
 });
+
+function campaignRoster(sharedSponsor=false){
+  const {h,m,scout,rooms,request}=region(),survey=()=>h.load('operations.survey'),memory=()=>h.Memory.enclave;
+  const routine=[...survey().plan(m).slots.map(slot=>slot.home)];
+  assert.equal(new Set(routine).size,4);
+  const missing=routine[3],home=sharedSponsor?missing:rooms.find(r=>!routine.includes(r.room.name)).room.name;
+  const target='E23S41';
+  m.campaign={home,recon:target,phase:'survey'};
+  m.intel[target]={owner:'Opponent',kind:'controller',lastSeen:-1000};
+  for(const name of routine.slice(0,3))scout(h.Game.rooms[name],'routine-'+name);
+  const probe=scout(h.Game.rooms[home],'probe');
+  assert.equal(survey().schedule(m).slots.length,5);
+  const claim=()=>survey().claim(probe,memory(),target,'campaign');
+  const wants=n=>survey().wants(n,memory());
+  const reset=()=>{const search=h.context.PathFinder.search;h.reset();h.context.PathFinder.search=search;h.Game.time++;};
+  return {h,home,missing,routine,target,probe,claim,scout,wants,reset,survey,memory,request};
+}
+
+for(const shared of [false,true])test('campaign lease preserves the fourth routine purchase with '+(shared?'a shared':'a separate')+' sponsor',()=>{
+  const w=campaignRoster(shared),{h,missing,home}=w;
+  assert.ok(w.claim());
+  for(const reset of [false,true]){
+    if(reset)w.reset();
+    assert.ok(w.wants(missing));
+    assert.equal(w.request(h.Game.rooms[missing])?.role,'scout');
+    if(!shared)assert.equal(w.wants(home),false);
+  }
+  w.survey().accepted(w.memory(),'fourth',missing);
+  assert.equal(w.wants(missing),false);assert.equal(w.wants(home),false);
+  w.reset();
+  const spawn=Object.values(h.Game.spawns).find(s=>s.room.name===missing);
+  spawn.spawning={name:'fourth'};h.Memory.creeps.fourth={home:missing,role:'scout'};
+  assert.equal(w.survey().roster(w.memory()).size,5);assert.equal(w.wants(missing),false);
+  const c=w.scout(h.Game.rooms[missing],'fourth');c.spawning=true;
+  assert.equal(w.wants(missing),false);
+  c.spawning=false;spawn.spawning=null;
+  assert.equal(w.survey().roster(w.memory()).size,5);
+  assert.ok(w.routine.every(n=>!w.wants(n)));assert.equal(w.wants(home),false);
+});
+
+for(const full of [false,true])for(const end of ['completion','cancellation','expiration'])
+  test('campaign '+end+' reconciles '+(full?'fully':'partially')+' staffed routine slots across reset',()=>{
+    const w=campaignRoster(),{h,probe,missing,home,target}=w;
+    if(full)w.scout(h.Game.rooms[missing],'fourth');
+    assert.ok(w.claim());assert.equal(w.wants(missing),!full);
+    if(end==='expiration')delete h.Game.creeps[probe.name];
+    else if(end==='completion')w.memory().intel[target].lastSeen=++h.Game.time;
+    else w.memory().campaign.phase='recovery';
+    if(end!=='expiration')h.load('operations.scout').run(probe,w.memory());
+    w.reset();const m=w.memory();w.survey().clean(m);
+    assert.notEqual(m.survey.leases[target]?.kind,'campaign');assert.equal(w.wants(home),false);
+    // A surviving scout returns to the routine roster. Death leaves an actual vacancy.
+    assert.equal(w.wants(missing),!full&&end==='expiration');
+    if(end==='expiration'){
+      const retry=m.survey.campaignAfter;assert.ok(retry>h.Game.time);
+      h.Game.time=retry+26;assert.ok(w.wants(home));
+      w.survey().accepted(m,'next-probe',home);assert.equal(w.wants(home),false);
+    }
+  });
+
+for(const stage of ['retiring','stranded'])test('a '+stage+' campaign lease permits a single replacement and preserves routine headroom',()=>{
+  const w=campaignRoster(),{h,probe,home,missing}=w;
+  assert.ok(w.claim());
+  if(stage==='retiring')probe.ticksToLive=75;
+  else{
+    const exits=h.Game.map.describeExits,isolated='E29S49';
+    h.Game.map.describeExits=n=>n===isolated?{}:Object.fromEntries(Object.entries(exits(n)).filter(([,v])=>v!==isolated));
+    probe.room={name:isolated};probe.pos=position(25,25,isolated);w.reset();
+    assert.equal(w.wants(home),false);h.Game.time+=51;
+  }
+  assert.equal(w.survey().roster(w.memory()).has(probe.name),false);
+  assert.ok(w.wants(missing));assert.ok(w.wants(home));
+  w.survey().accepted(w.memory(),'next-probe',home);
+  assert.equal(w.wants(home),false);assert.ok(w.wants(missing));
+  w.survey().accepted(w.memory(),'fourth',missing);
+  assert.equal(w.wants(missing),false);assert.equal(w.wants(home),false);
+});
+
+for(const [corner,dx,dy] of [['NW',-1,-1],['NE',1,-1],['SW',-1,1],['SE',1,1]]){
+  for(const vertical of [false,true])for(const inbound of [false,true]){
+    const direction=vertical?(dy<0?'north':'south'):(dx<0?'west':'east');
+    test(corner+' corner '+direction+' '+(inbound?'inbound':'outbound')+' loop preserves both perpendicular approaches',()=>{
+      const {h,rooms,scout}=region(),policy=h.load('territory.policy'),room=rooms[5].room;
+      const {x,y}=policy.coordinates(room.name),eastWest=policy.roomName(x+dx,y),northSouth=policy.roomName(x,y+dy);
+      const neighbor=vertical?northSouth:eastWest,alternate=vertical?eastWest:northSouth;
+      corridors(h,[[room.name,neighbor],[room.name,alternate]]);
+      const c=scout(room,'corner-scout'),survey=()=>h.load('operations.survey');
+      const track=(name,x,y)=>{c.room={name};c.pos=position(x,y,name);h.Game.time++;survey().progress(c,h.Memory.enclave);};
+      const edgeX=dx<0?0:49,edgeY=dy<0?0:49,insideX=edgeX-dx,insideY=edgeY-dy;
+      if(inbound)track(neighbor,25,25);
+      c.memory.targetRoom=inbound?room.name:neighbor;c.memory.moveGoal={roomName:c.memory.targetRoom,tick:h.Game.time};
+      c.memory.task=inbound?'SCOUT_OTHER':'SCOUT_ENTER';
+      for(let i=0;i<6;i++){
+        if(i===3)h.reset();
+        const border=Boolean(i%2)!==inbound;
+        track(room.name,!vertical&&border?edgeX:insideX,vertical&&border?edgeY:insideY);
+      }
+      const m=h.Memory.enclave,blocked=inbound?neighbor+'/'+room.name:room.name+'/'+neighbor;
+      assert.deepEqual(Object.keys(m.survey.edges),[blocked]);
+      assert.ok(m.survey.edges[blocked]>h.Game.time);assert.deepEqual(Object.keys(c.memory.scoutBlockedExits),[blocked]);
+      assert.equal(m.survey.loops,1);
+      m.intel[neighbor]={kind:'controller',lastSeen:h.Game.time};
+      survey().choose(c,m);assert.equal(c.memory.targetRoom,alternate);
+      c.room=room;h.context.PathFinder.search=(_origin,goal)=>({incomplete:false,path:[position(25,24,goal.pos.roomName)]});
+      assert.equal(h.load('movement.remote').travel(c,alternate,m,true),h.constants.OK);
+      assert.equal(c.calls.at(-1).path.at(-1).roomName,alternate);
+    });
+  }
+}
+
+test('a viable probe already beyond a blocked approach occupies only the campaign slot after replanning',()=>{
+  const w=campaignRoster(),{h,home,missing,target,probe}=w;
+  assert.ok(w.claim());
+  probe.room=h.Game.rooms[w.routine[0]];probe.pos=position(25,25,probe.room.name);
+  const search=h.context.PathFinder.search;
+  h.context.PathFinder.search=(pos,...rest)=>pos.roomName===home?{incomplete:true,path:[]}:search(pos,...rest);
+  h.Game.time+=26;
+  assert.equal(w.survey().schedule(w.memory()).slots.filter(s=>s.campaign).length,0);
+  assert.equal(w.memory().survey.leases[target].scout,probe.name);
+  assert.ok(w.wants(missing));assert.equal(w.wants(home),false);
+});
+
+test('a routine lease observing the campaign objective does not create another campaign purchase',()=>{
+  const w=campaignRoster(),{home,missing,target,probe}=w;
+  assert.ok(w.survey().claim(probe,w.memory(),target,'routine'));
+  assert.equal(w.wants(home),false);assert.equal(w.wants(missing),false);
+});

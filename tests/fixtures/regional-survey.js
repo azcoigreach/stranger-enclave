@@ -24,6 +24,16 @@ module.exports.loop=function(){
     const stale=!m.intel.W7N5||Game.time-m.intel.W7N5.lastSeen>500;
     m.colonies[m.home].expansion.remotes=[{room:'W7N5',delivered:1000,reason:stale?'STALE_INTEL':'ACTIVE'}];
   }
+  let staffing;
+  if(variant==='campaign-capacity'){
+    const survey=require('operations.survey');
+    if(Game.time===1){
+      for(const c of Object.values(Game.creeps))if(c.name.startsWith('routine-'))c.memory.home=c.room.name;
+      survey.claim(Game.creeps.survey,m,m.campaign.recon,'campaign');
+    }
+    staffing={probe:m.survey.leases[m.campaign.recon]?.scout,
+      routine:survey.schedule(m).slots.filter(s=>!s.campaign).map(s=>s.home)};
+  }
   for(const room of rooms){
     const c=require('colony.snapshot').create(room),rec=m.colonies[room.name];rec.lastSeen=Game.time;
     if(Game.time%100===0){
@@ -41,6 +51,7 @@ module.exports.loop=function(){
   for(const c of scouts)require('operations.scout').run(c,m);
   const cpu=Game.cpu.getUsed()-started;
   console.log('OBS '+JSON.stringify({t:Game.time,seen,born,opportunities,cpu,bytes:JSON.stringify(Memory).length,
+    staffing,
     ...(variant==='campaign-danger'?{strikes:m.survey?.campaignDanger?.strikes||0,unsafeUntil:m.intel.W7N7?.unsafeUntil}:{}),
     ...(variant==='stranded'?{stranded:Game.creeps.survey?.memory.surveyStrandedSince,owned:rooms.map(r=>r.name)}:{}),
     busy:Object.values(Game.spawns).filter(s=>s.spawning).length,scouts:scouts.map(c=>[c.name,c.room.name,c.pos.x,c.pos.y,c.memory.targetRoom,c.memory.task,c.ticksToLive])}));

@@ -26,12 +26,23 @@ def interrupted(rows):
 
 
 def measure(mode, rows):
-    expected = {'split':3300, 'stranded':1800, 'campaign-only':800, 'campaign-danger':1450, 'interrupted':1800}
+    expected = {'split':3300, 'stranded':1800, 'campaign-only':800, 'campaign-capacity':80, 'campaign-danger':1450, 'interrupted':1800}
     assert len(rows) == expected[mode], ('incomplete run', mode, len(rows))
     births = [(r['t'], name) for r in rows for name in r['born']]
     for r in rows:
         targets = [c[4] for c in r['scouts'] if c[4]]
         assert len(targets) == len(set(targets)), ('duplicate assignment',r['t'])
+    if mode == 'campaign-capacity':
+        initial=rows[0]
+        homes={c[1] for c in initial['scouts'] if c[0].startswith('routine-')}
+        missing=set(initial['staffing']['routine'])-homes
+        assert len(homes)==3 and len(missing)==1 and initial['staffing']['probe']=='survey'
+        assert len(births)==1, ('expected one routine purchase', births)
+        tick,name=births[0]
+        assert rows[tick-1]['staffing']['probe']=='survey' and name.startswith('survey-'+missing.pop()+'-')
+        assert any(c[0]==name and c[6] is not None for r in rows for c in r['scouts'])
+        assert max(len(r['scouts']) for r in rows)==5
+        return dict(purchase=name,tick=tick,probe='survey',peakPopulation=5)
     if mode == 'interrupted':
         result = interrupted(rows)
         assert result['first'] and result['longestGap'] <= 500
@@ -74,7 +85,7 @@ def measure(mode, rows):
 
 if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode',choices=['interrupted','split','campaign-only','campaign-danger','stranded'])
+    parser.add_argument('mode',choices=['interrupted','split','campaign-only','campaign-capacity','campaign-danger','stranded'])
     parser.add_argument('samples',type=Path)
     args=parser.parse_args()
     print(json.dumps(measure(args.mode,read(args.samples)),indent=2))
