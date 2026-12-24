@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.124]
+
 - Coordinate regional scouts across healthy sponsors, recover from repeating border crossings and expose survey coverage, assignments and blockers through `scoutReport()` (#123).
+
+[PR #124](https://github.com/azcoigreach/stranger-enclave/pull/124)
 
 ## [0.2.122]
 
