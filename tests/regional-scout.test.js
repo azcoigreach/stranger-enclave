@@ -172,3 +172,13 @@ test('regional scouts depart before the refresh deadline and release only on a n
   m.intel[target].lastSeen=++h.Game.time;
   h.load('operations.scout').run(c,m);assert.notEqual(c.memory.targetRoom,target);
 });
+
+test('overdue distant surveillance outranks a repeatedly late adjacent refresh on an ordinary turn',()=>{
+  const {h,m,rooms,scout}=region(),room=rooms[0].room,c=scout(room,'fair');
+  for(const {room:r,spawn} of rooms.slice(4)){r.controller.my=false;delete h.Game.spawns[spawn.name];delete m.colonies[r.name];}
+  h.Game.time=5000;
+  for(const n of h.load('territory.policy').rooms(m.block))m.intel[n]={...m.intel[n],kind:'controller',lastSeen:5000};
+  m.intel.E23S41.lastSeen=4450;m.intel.E29S49.lastSeen=1500;
+  h.load('operations.survey').choose(c,m);
+  assert.equal(c.memory.targetRoom,'E29S49');
+});

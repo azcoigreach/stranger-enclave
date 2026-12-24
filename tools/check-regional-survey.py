@@ -16,7 +16,7 @@ def measure(path):
     positions, crossings, last_seen = {}, defaultdict(lambda:deque(maxlen=3)), {}
     opportunities, visits, gaps = set(), set(), defaultdict(list)
     born = busy = duplicates = reversals = early_loss = expired = 0
-    complete = None
+    sweeps=[];this_sweep=set()
     max_scouts=0
     populations=[]
     coverage_by_deadline=defaultdict(Counter)
@@ -36,7 +36,10 @@ def measure(path):
         for room in row['seen']:
             if room in last_seen and last_seen[room]!=tick-1:gaps[room].append(tick-last_seen[room])
             last_seen[room]=tick
-        if complete is None and SAFE<=last_seen.keys(): complete=tick
+        this_sweep.update(row['seen'])
+        if SAFE<=this_sweep:
+            sweeps.append(tick)
+            this_sweep.clear()
         if tick>3000:
             for n in SAFE-homes:
                 limit=250 if hops[n]==1 else 3000 if hops[n]>=5 else 1500
@@ -73,7 +76,7 @@ def measure(path):
     intervals=sorted(x for n,intervals in gaps.items() if n in SAFE-homes for x in intervals)
     return dict(uniqueScoutRooms=len(visits),safeReachable=len(SAFE),safeRoomsSeen=len(known),
                 safeNonOwnedSeen=len(known-homes),unknownAtEnd=len(SAFE-known),coveragePct=100*len(known)/len(SAFE),
-                firstComplete=complete,observedMedianAge=median(ages),observedMaxAge=max(ages),
+                firstComplete=sweeps[0] if sweeps else None,completeSweeps=sweeps,observedMedianAge=median(ages),observedMaxAge=max(ages),
                 maxAgeAllSafe=max(ages) if SAFE==known else None,
                 nonOwnedMedianAge=median([4500-last_seen[n] for n in known-homes]) if known-homes else None,
                 medianReturnInterval=median(intervals) if intervals else None,maxReturnInterval=max(intervals,default=None),
@@ -90,5 +93,6 @@ if __name__=='__main__':
     a,b=measure(args.control),measure(args.candidate)
     print(json.dumps({'control':a,'candidate':b},indent=2))
     assert b['safeRoomsSeen']==b['safeReachable'] and b['firstComplete']<3000
+    assert len(b['completeSweeps'])>=2
     assert b['duplicateAssignmentTicks']==0 and b['shortAlternatingCrossings']<a['shortAlternatingCrossings']
     assert b['eligibleSources']>a['eligibleSources'] and b['earlyLoss']==0

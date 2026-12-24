@@ -217,13 +217,14 @@ function choose(c,m){
     const priority=objective.priority.has(n);
     // Unseen rooms precede periodic refresh in their class. Overdue work eventually outranks locality.
     const local=sector(n,m.block)===zone;
-    const score=Number.isFinite(age)
-      ? age/interval-paths[n]*0.045-(local?0:0.30)+(objective.strategic.has(n)?0.08:0)
-      : 1000-paths[n]*0.16-(local?0:1.5);
     // Reserve travel time before a refresh deadline without immediately reversing a recent entrance.
     const lastCrossing=c.memory.surveyTrack?.crossings.slice(-1)[0];
     const cooldown=slots.length<=1||lastCrossing?.from===n?250:90;
     const due=Math.max(cooldown,Math.min(priority?500:interval,interval*0.75)-paths[n]*35);
+    // Use ticks overdue on a common scale so frequent adjacent deadlines cannot bury distant rooms.
+    const score=Number.isFinite(age)
+      ? age-due-paths[n]*12-(local?0:75)+(objective.strategic.has(n)?20:0)
+      : 1000000-paths[n]*40-(local?0:375);
     return {n,priority,age,score,due};
   }).filter(v=>v.age>v.due);
   const general=candidates.some(v=>!v.priority);
