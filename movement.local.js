@@ -25,7 +25,7 @@ function moveToWork(creep,target,options,transitOptions,staticOptions) {
     if(!next || creep.pos.getRangeTo(next.x,next.y)!==1)return ERR_NOT_FOUND;
     if (yielding.denied(creep,next)) return ERR_NOT_FOUND;
     const occupants=[...creep.room.find(FIND_CREEPS),...creep.room.find(FIND_POWER_CREEPS),
-      ...Object.values(Game.creeps).filter(c=>c.room.name===creep.room.name)];
+      ...snapshot.present(creep.room.name)];
     const blocker=occupants.find(c=>c!==creep && c.pos.x===next.x && c.pos.y===next.y);
     if(blocker){
       const step=creep.room.getPositionAt(next.x,next.y);
@@ -60,6 +60,10 @@ function moveToWork(creep,target,options,transitOptions,staticOptions) {
  * @param {Creep} creep @param {RoomPosition} target @param {number} range @param {BlockBounds} block
  */
 function move(creep, target, range, block) {
+  return require('core.cpu').measure('movement',()=>execute(creep,target,range,block));
+}
+/** @param {Creep} creep @param {RoomPosition} target @param {number} range @param {BlockBounds} block */
+function execute(creep, target, range, block) {
   if (!territory.contains(creep.room.name, block) || !territory.contains(target.roomName, block) ||
       target.roomName !== creep.room.name || creep.memory.home !== creep.room.name) {
     creep.memory.task = 'MOVEMENT_OUTSIDE_HOME_BLOCKED';

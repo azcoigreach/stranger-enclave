@@ -127,7 +127,7 @@ function hold(creep){reset();heldNames.add(creep.name);}
 function pass(creep,next){
   reset();
   if(held(creep)||creep.fatigue||!creep.getActiveBodyparts(MOVE)||reservedTiles.has(key(next))||!creep.pos.inRangeTo(next,1))return false;
-  const own=Object.values(Game.creeps).filter(c=>c.room.name===creep.room.name);
+  const own=require('colony.snapshot').present(creep.room.name);
   const other=own.find(c=>c!==creep && c.pos.x===next.x && c.pos.y===next.y);
   if(!other||other.spawning||other.fatigue||held(other)||!other.getActiveBodyparts(MOVE))return false;
   const goal=other.memory.moveGoal;

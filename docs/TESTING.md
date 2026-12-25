@@ -346,3 +346,28 @@ python3 tools/check-mining-access.py "$lab"/{dev-blocked,fixed-blocked,dev-healt
 ```
 
 The observer requests a VM restart after tick 400. The short reverse case changes the miner name to sort before the haulers. Keep the final sample to measure 3,500 resolved ticks. See [scope, measurements and limitations](validation/2026-12-25-mining-access.md).
+
+### Whole-bot CPU (#148)
+
+Run `node --test tests/cpu.test.js` for deterministic operation limits, dispatch viability, nested accounting, serialized reset continuity and scheduling. The full validation suite also exercises changed exits, route threats, blocked tiles, clearances and emergency work. Host timing is reported separately from CI.
+
+Run the stock launcher in new directories with unused loopback ports. Use an absolute path for `server`. Both revisions read the same candidate fixture. The wrapper calls the bot once per tick. It excludes its own measurements and fixture setup from the timed interval. No official-server access is needed.
+
+```sh
+lab=$(mktemp -d)
+fixture="$PWD/tests/fixtures/cpu-world.py"
+git worktree add --detach "$lab/base" 3f986f11db3184feb4901b99402da4cb14c03fc0
+python3 "$lab/base/tools/run-private-world.py" "$server" "$fixture" "$lab/control" normal 35600 1500
+python3 tools/run-private-world.py "$server" "$fixture" "$lab/candidate" normal 35602 1500
+python3 tools/check-cpu.py --paired "$lab/control" "$lab/candidate"
+python3 "$lab/base/tools/run-private-world.py" "$server" "$fixture" "$lab/before" trace 35604 220
+python3 tools/run-private-world.py "$server" "$fixture" "$lab/after" trace 35606 220
+python3 tools/run-private-world.py "$server" "$fixture" "$lab/profile" profile 35608 105
+python3 tools/run-private-world.py "$server" "$fixture" "$lab/quiet" quiet 35610 220
+python3 tools/run-private-world.py "$server" "$fixture" "$lab/poll" poll 35612 220
+python3 tools/check-cpu.py "$lab/before" "$lab/after" "$lab/profile" "$lab/quiet" "$lab/poll"
+```
+
+For historical controls substitute `37257d3` and `960bdc8` as detached bases and compare the first 220 normal ticks. The 12-room seed has five remote crews, 85 remembered rooms and an unseen objective behind a highway. A hauler occupies the only walkable tile beside one source. The observer requests a reset after tick 600, introduces an attacker after tick 900 and a ranged attacker and healer after tick 1,000. GCL is deliberately below the seeded owned count. The exercise tests claim ranking and the cap, without authorizing a new claim.
+
+`trace` wraps selected functions in the disposable VM and records exclusive CPU and operation counts. `profile` uses the deployed-code profiler for the first 100 ticks. `quiet` skips the dedicated remote CPU timing calls only. `poll` times a serialized scout report and all room policy queries outside the loop every 100 ticks. It makes no external calls. Compare totals, gameplay, deferrals and bucket intervals with the [reference results](validation/2026-12-25-cpu.md). Investigate any gap or alert before comparing runs.

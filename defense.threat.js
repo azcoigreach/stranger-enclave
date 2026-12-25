@@ -98,8 +98,12 @@ function needsRecovery(creep,own,local){
 function bodyFor(energy,profiles,travel){
   /** @type {BodyPartConstant[][]} */ const choices=[];
   const foe=strength(profiles);
-  if(!foe.ranged)for(let n=1;n<=25;n++)choices.push([...Array(n).fill(MOVE),...Array(n).fill(ATTACK)]);
-  for(let r=1;r<=20;r++)for(let h=1;h+r<=25;h++)choices.push([...Array(r+h).fill(MOVE),...Array(r).fill(RANGED_ATTACK),...Array(h).fill(HEAL)]);
+  const melee=BODYPART_COST[MOVE]+BODYPART_COST[ATTACK];
+  const ranged=BODYPART_COST[MOVE]+BODYPART_COST[RANGED_ATTACK];
+  const medic=BODYPART_COST[MOVE]+BODYPART_COST[HEAL];
+  if(!foe.ranged)for(let n=1;n<=25 && n*melee<=energy;n++)choices.push([...Array(n).fill(MOVE),...Array(n).fill(ATTACK)]);
+  for(let r=1;r<=20 && r*ranged+medic<=energy;r++)if(r*RANGED_ATTACK_POWER>foe.heal)
+    for(let h=1;h+r<=25 && r*ranged+h*medic<=energy;h++)choices.push([...Array(r+h).fill(MOVE),...Array(r).fill(RANGED_ATTACK),...Array(h).fill(HEAL)]);
   const affordable=choices.map(body=>({body,cost:cost(body)})).filter(c=>c.cost<=energy)
     .sort((a,b)=>a.cost-b.cost||a.body.length-b.body.length);
   for(const {body} of affordable){

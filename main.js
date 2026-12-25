@@ -1,5 +1,6 @@
 'use strict';
 
+const cpu = require('core.cpu');
 const config = require('core.config');
 const memorySystem = require('core.memory');
 const runtime = require('core.runtime');
@@ -36,9 +37,13 @@ module.exports.loop = function loop() {
     if (Game.time % config.reportInterval === 0) console.log(`[enclave:init] ${String(error)}`);
     return;
   }
+  const rooms = Object.values(Game.rooms).sort((a, b) => a.name.localeCompare(b.name));
+  cpu.begin(memory, rooms.filter(r => r.controller?.my).length);
   /** @type {ColonySnapshot[]} */
   const colonies = [];
-  for (const room of Object.values(Game.rooms).sort((a, b) => a.name.localeCompare(b.name))) {
+  const actors = snapshot.begin();
+  const ordered = actors.slice().sort((a,b)=>a.name.localeCompare(b.name));
+  for (const room of rooms) {
     if (!territory.operational(room.name, memory.block)) continue;
     runtime.guard(memory, `observe:${room.name}`, () => {
       const controller = room.controller;
@@ -54,10 +59,10 @@ module.exports.loop = function loop() {
   runtime.guard(memory, 'defense-dispatch', () => require('defense.dispatch').update(colonies,memory));
   if(memory.survey)runtime.guard(memory,'survey-leases',()=>require('operations.survey').clean(memory));
   const evacuated=new Set();
-  for(const creep of Object.values(Game.creeps).sort((a,b)=>a.name.localeCompare(b.name))) {
+  for(const creep of ordered) {
     runtime.guard(memory, `evacuation:${creep.name}`,()=>{if(require('defense.civilian').run(creep,memory)){evacuated.add(creep.name);require('movement.yield').hold(creep);}});
   }
-  for(const creep of Object.values(Game.creeps).sort((a,b)=>a.name.localeCompare(b.name))){
+  for(const creep of ordered){
     if(creep.memory.role==='spawnGuard'){
       runtime.guard(memory, `spawn-guard:${creep.name}`,()=>require('defense.guard').run(creep,memory));
       require('movement.yield').hold(creep);
@@ -68,10 +73,10 @@ module.exports.loop = function loop() {
     require('movement.yield').hold(creep);
   }
   runtime.guard(memory,'keeper-outpost',()=>require('operations.keeper').update(memory));
-  for(const c of Object.values(Game.creeps))if(c.memory.role?.startsWith('keeper'))
+  for(const c of actors)if(c.memory.role?.startsWith('keeper'))
     runtime.guard(memory,'keeper:'+c.name,()=>require('operations.keeper').run(c,memory));
   runtime.guard(memory,'economic-passage',()=>require('operations.passage').update(memory));
-  for(const c of Object.values(Game.creeps))if(c.memory.passageReturn){
+  for(const c of actors)if(c.memory.passageReturn){
     const home=c.memory.home;
     if(!home||c.room.name===home)delete c.memory.passageReturn;
     else if(!evacuated.has(c.name))runtime.guard(memory,'passage-return:'+c.name,()=>require('movement.remote').travel(c,home,memory));
@@ -81,11 +86,11 @@ module.exports.loop = function loop() {
   runtime.guard(memory,'campaign-salvage',()=>require('operations.salvage').update(memory));
   runtime.guard(memory,'child-bootstrap',()=>require('expansion.bootstrap').update(memory));
   runtime.guard(memory,'controller-pressure',()=>require('operations.pressure').update(memory));
-  for(const c of Object.values(Game.creeps))if(!evacuated.has(c.name)&&['pioneer','supply'].includes(c.memory.role||''))
+  for(const c of actors)if(!evacuated.has(c.name)&&['pioneer','supply'].includes(c.memory.role||''))
     runtime.guard(memory,'support:'+c.name,()=>require('expansion.bootstrap').run(c,memory));
-  for(const c of Object.values(Game.creeps))if(!evacuated.has(c.name)&&c.memory.role==='reliefWorker')
+  for(const c of actors)if(!evacuated.has(c.name)&&c.memory.role==='reliefWorker')
     runtime.guard(memory,'relief:'+c.name,()=>require('colony.relief').run(c,memory));
-  for(const c of Object.values(Game.creeps))if(!evacuated.has(c.name)&&c.memory.role==='claimer')
+  for(const c of actors)if(!evacuated.has(c.name)&&c.memory.role==='claimer')
     runtime.guard(memory,'claim:'+c.name,()=>require('expansion.mission').run(c,memory));
   const deliveries = new Map();
   for (const colony of colonies) {
@@ -121,7 +126,7 @@ module.exports.loop = function loop() {
     runtime.guard(memory, 'industry:' + colony.room.name, () =>
       require('industry.local').run(colony,memory.colonies[colony.room.name],memory,evacuated));
   }
-  for(const creep of Object.values(Game.creeps))if(!evacuated.has(creep.name)&&creep.memory.role==='reliefCarrier')
+  for(const creep of actors)if(!evacuated.has(creep.name)&&creep.memory.role==='reliefCarrier')
     runtime.guard(memory,'ground-supply:'+creep.name,()=>require('colony.relief').haul(creep,memory,deliveries));
   runtime.guard(memory, 'industry-terminals', () => require('industry.terminal').run(colonies,memory,deliveries));
   runtime.guard(memory,'industry-market',()=>require('industry.market').run(colonies,memory,deliveries));
@@ -132,7 +137,7 @@ module.exports.loop = function loop() {
   }
   /** @type {Record<string,Record<string,number>>} */ const crewCpu = {};
   const sampleCrew = Game.time % observation.SAMPLE_INTERVAL === 0;
-  for (const creep of Object.values(Game.creeps).sort((a,b) => a.name.localeCompare(b.name))) {
+  for (const creep of ordered) {
     if(evacuated.has(creep.name))continue;
     if(campaign.orphaned(creep,memory)){
       runtime.guard(memory,'campaign-return:'+creep.name,()=>require('movement.remote').recall(creep,memory));
@@ -150,23 +155,28 @@ module.exports.loop = function loop() {
   }
   const spawns = colonies.reduce((sum, colony) => sum + colony.spawns.length, 0);
   if (!spawns) runtime.alert(memory, 'no-spawn', 'NO_SPAWN: bootstrap support is unavailable; setup/respawn is required if extinct');
+  const pending = memory.cpu?.deferred;
+  const schedule = cpu.scheduler(memory);
   for (const colony of colonies) {
-    const record = memory.colonies[colony.room.name];
-    runtime.guard(memory, `visual:${colony.room.name}`, () => require("planning.visual").draw(colony,record));
-    if(record.perimeterMigration && record.perimeterMigration.phase!=='COMPLETE'){
-      runtime.guard(memory, `perimeter-migration:${colony.room.name}`,()=>migration.run(colony,record,runtime.optionalWorkAllowed));
+    const name = colony.room.name, record = memory.colonies[name];
+    schedule('visual:'+name, () => runtime.guard(memory, 'visual:'+name, () => require('planning.visual').draw(colony,record)));
+    if (record.perimeterMigration && record.perimeterMigration.phase !== 'COMPLETE') {
+      if (!schedule('migration:'+name, allowed =>
+        runtime.guard(memory, 'perimeter-migration:'+name, () => migration.run(colony,record,allowed))))
+        record.perimeterMigration.reason='WAIT_CPU';
       continue;
     }
-    if(runtime.optionalWorkAllowed())runtime.guard(memory, `envelope:${colony.room.name}`, ()=>envelope.run(colony,record,runtime.optionalWorkAllowed));
-    const offset = Math.abs(territory.coordinates(colony.room.name).x * 31 + territory.coordinates(colony.room.name).y);
-    if ((Game.time + offset) % config.planningInterval !== 0) continue;
-    if (!runtime.optionalWorkAllowed()) { record.planning = 'DEFERRED_CPU'; continue; }
-    runtime.guard(memory, `planning:${colony.room.name}`, () => planning.run(colony, record, runtime.optionalWorkAllowed));
+    schedule('envelope:'+name, allowed => runtime.guard(memory, 'envelope:'+name, () => envelope.run(colony,record,allowed)));
+    const {x,y} = territory.coordinates(name);
+    if ((Game.time + Math.abs(x*31+y)) % config.planningInterval !== 0 && !pending?.['planning:'+name]) continue;
+    if (!schedule('planning:'+name, allowed =>
+      runtime.guard(memory, 'planning:'+name, () => planning.run(colony,record,allowed)))) record.planning='DEFERRED_CPU';
   }
-  if((!memory.claimRanking || Game.time-memory.claimRanking.tick>=50) && runtime.optionalWorkAllowed())
-    runtime.guard(memory,'claim-ranking',()=>require('expansion.ranking').update(memory));
+  if (!memory.claimRanking || Game.time-memory.claimRanking.tick >= 50)
+    schedule('claim-ranking', () => runtime.guard(memory,'claim-ranking',()=>require('expansion.ranking').update(memory)));
   runtime.guard(memory, 'reporting', () => reporting.record(memory));
   runtime.guard(memory, 'pixels', () => require('economy.pixels').run(memory, colonies));
   runtime.guard(memory, 'economy-observation', () =>
     observation.record(colonies, memory, regionalSupply || memory.claimRanking?.tick === Game.time, crewCpu, deliveries));
+  cpu.finish(memory);
 };

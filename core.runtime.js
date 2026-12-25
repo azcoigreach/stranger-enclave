@@ -1,5 +1,6 @@
 'use strict';
 
+const cpu = require('core.cpu');
 const config = require('core.config');
 const version = require('version');
 let announced = false;
@@ -36,7 +37,7 @@ function alert(memory, key, message) {
  * @param {BotMemory} memory @param {string} key @param {() => void} action
  */
 function guard(memory, key, action) {
-  try { action(); } catch (error) {
+  try { cpu.measure(key, action, true); } catch (error) {
     alert(memory, key, error instanceof Error ? error.message : String(error));
   }
 }

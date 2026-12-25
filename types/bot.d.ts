@@ -131,6 +131,9 @@ interface LocalPickup {
   target: Resource | StructureContainer; key: string; amount: number; range: number;
 }
 interface ColonySnapshot {
+  barriers?: {plan:PerimeterPlan;keys:Set<string>};
+  linkPair?: {plan:ColonyRecord['links'];hub?:StructureLink;controller?:StructureLink};
+  miningSlots?: Map<string, Array<{x:number,y:number}>>;
   pickups?: {reservations: Map<string,number>; planned: Set<string>; claims: Map<string,LocalPickup>};
   upgraders?: Creep[];
   miningPrepared?: boolean;
@@ -146,6 +149,7 @@ interface ColonySnapshot {
   hostiles: Creep[];
 }
 declare const global: {
+  cpuReport: typeof import('../core.cpu').report;
   scoutReport: typeof import('../reporting.survey').report;
   economyReport: (previous?: boolean) => object|null;
   approvePerimeter: (name:string, plannedAt:number)=>object;
@@ -196,4 +200,14 @@ interface DefenseIncident {
  since:number;lastThreat:number;mode:'clear'|'hold'|'evacuate'|'escort'|'intercept'|'tower';reason:string;
  assigned:string[];roster:Array<{name:string;readyAt:number;lost?:boolean}>;spawned:number;spent:number;losses:number;
  clearance:string;clearSince?:number;lastClear?:number;age?:number;eta?:number;contactIn?:number;request?:SpawnRequest;fallbacks:string[];
+}
+
+interface CpuProfile {
+  from:number; to:number; ticks:number; remaining:number;
+  shared:Record<string,number>; rooms:Record<string,Record<string,number>>;
+  total:number; overhead:number; unattributed:number;
+}
+interface BotMemory {
+  profileTicks?:number;
+  cpu?: {target:number; deferred:Record<string,{since:number;reason:string}>; profile?:CpuProfile};
 }

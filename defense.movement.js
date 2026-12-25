@@ -36,7 +36,7 @@ function path(origin,target,range,memory,username,combat=false,homeRally=false,r
   const local=origin.roomName===target.roomName;
   const permit=(/** @type {string} */ name)=>name===origin.roomName||name===target.roomName||
     !local&&(guard?routes.transit(name,memory)&&intel.safe(memory.intel[name],username):safeTransit(name,memory,username));
-  const result=PathFinder.search(origin,rallyGoals || {pos:target,range},{maxRooms:local?1:16,maxOps:10000,plainCost:2,swampCost:10,
+  const result=require('core.cpu').measure('routes',()=>PathFinder.search(origin,rallyGoals || {pos:target,range},{maxRooms:local?1:16,maxOps:10000,plainCost:2,swampCost:10,
     roomCallback:name=>{
       if(!permit(name))return false;
       const matrix=new PathFinder.CostMatrix(),room=Game.rooms[name];
@@ -46,7 +46,7 @@ function path(origin,target,range,memory,username,combat=false,homeRally=false,r
           else if(s.structureType!==STRUCTURE_CONTAINER&&!(s.structureType===STRUCTURE_RAMPART&&s.my))matrix.set(s.pos.x,s.pos.y,255);
         }
         for(const s of [...room.find(FIND_SOURCES),...room.find(FIND_MINERALS),...(room.controller?[room.controller]:[])])matrix.set(s.pos.x,s.pos.y,255);
-        for(const c of [...room.find(FIND_CREEPS),...room.find(FIND_POWER_CREEPS),...Object.values(Game.creeps).filter(c=>c.room.name===name)]){
+        for(const c of [...room.find(FIND_CREEPS),...room.find(FIND_POWER_CREEPS),...require('colony.snapshot').present(name)]){
           if(c.pos.roomName!==origin.roomName||c.pos.x!==origin.x||c.pos.y!==origin.y)matrix.set(c.pos.x,c.pos.y,255);
         }
         if(!combat)for(const hostile of room.find(FIND_HOSTILE_CREEPS).filter(require('defense.threat').armed)){
@@ -58,7 +58,7 @@ function path(origin,target,range,memory,username,combat=false,homeRally=false,r
       if(!room)for(const wall of memory.intel[name]?.wallAccess?.walls||[])matrix.set(wall.x,wall.y,255);
       if(blockedTile?.roomName===name)matrix.set(blockedTile.x,blockedTile.y,255);
       return routes.borders(matrix,name,permit);
-    }});
+    }}));
   return result.incomplete?null:result;
 }
 /** @param {Creep} creep @param {RoomPosition} target @param {number} range @param {BotMemory} memory @param {boolean} combat @param {boolean} homeRally */
