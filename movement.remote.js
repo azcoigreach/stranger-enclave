@@ -80,6 +80,10 @@ function enterRoom(creep,memory) {
 }
 /** @param {Creep} creep @param {RoomPosition} target @param {number} range @param {BotMemory} memory @param {boolean} scout */
 function walk(creep,target,range,memory,scout=false){
+  return require('core.cpu').measure('movement',()=>execute(creep,target,range,memory,scout));
+}
+/** @param {Creep} creep @param {RoomPosition} target @param {number} range @param {BotMemory} memory @param {boolean} scout */
+function execute(creep,target,range,memory,scout=false){
   const next=target.roomName;
   creep.memory.moveGoal={x:target.x,y:target.y,roomName:next,range,tick:Game.time};
   const key=`${creep.room.name}:${next}/${target.x}/${target.y}/${range}`,saved=travelPaths.get(creep.name);
@@ -89,7 +93,7 @@ function walk(creep,target,range,memory,scout=false){
     if(!step)return ERR_NOT_FOUND;
     if(step.roomName===creep.room.name){
       if(yielding.denied(creep,step))return ERR_BUSY;
-      const occupants=[...creep.room.find(FIND_CREEPS),...creep.room.find(FIND_POWER_CREEPS),...Object.values(Game.creeps).filter(c=>c.room.name===creep.room.name)];
+      const occupants=[...creep.room.find(FIND_CREEPS),...creep.room.find(FIND_POWER_CREEPS),...require('colony.snapshot').present(creep.room.name)];
       if(occupants.some(c=>c!==creep&&c.pos.x===step.x&&c.pos.y===step.y)){
         if(creep.room.controller?.my && yielding.access(creep,step,0,require('colony.snapshot').create(creep.room)) || yielding.pass(creep,step)){
           creep.memory.moveReason='YIELD_TRAFFIC';return OK;
@@ -151,7 +155,7 @@ function search(origin,target,range,occupied=false,slots,traveler) {
         for (const s of [...room.find(FIND_SOURCES),...room.find(FIND_MINERALS)]) matrix.set(s.pos.x,s.pos.y,255);
         if (room.controller) matrix.set(room.controller.pos.x,room.controller.pos.y,255);
         if(traveler && name===traveler.room.name)yielding.avoid(traveler,matrix);
-        if(occupied)for(const c of [...room.find(FIND_CREEPS),...room.find(FIND_POWER_CREEPS),...Object.values(Game.creeps).filter(c=>c.room.name===name)]){
+        if(occupied)for(const c of [...room.find(FIND_CREEPS),...room.find(FIND_POWER_CREEPS),...require('colony.snapshot').present(name)]){
           if(c.pos.roomName!==origin.roomName||c.pos.x!==origin.x||c.pos.y!==origin.y)matrix.set(c.pos.x,c.pos.y,255);
         }
       }
@@ -182,7 +186,7 @@ function park(creep,anchor,memory,rendezvous=false){
   const blocked=new Set(structures.filter(s=>s.structureType!==STRUCTURE_ROAD&&s.structureType!==STRUCTURE_CONTAINER&&!(s.structureType===STRUCTURE_RAMPART&&'my' in s&&s.my)).map(s=>`${s.pos.x},${s.pos.y}`));
   const natural=[...room.find(FIND_SOURCES),...room.find(FIND_MINERALS),...(room.controller?[room.controller]:[])];
   for(const s of natural)blocked.add(`${s.pos.x},${s.pos.y}`);
-  const peers=Object.values(Game.creeps).filter(c=>c!==creep&&c.room.name===room.name);
+  const peers=require('colony.snapshot').present(room.name).filter(c=>c!==creep);
   const inside=memory.colonies[room.name]?.perimeter?.inside;
   const walk=(/** @type {number} */ x,/** @type {number} */ y)=>x>0&&x<49&&y>0&&y<49&&!(terrain.get(x,y)&TERRAIN_MASK_WALL)&&!blocked.has(`${x},${y}`);
   const enemies=rendezvous ? room.find(FIND_HOSTILE_CREEPS).filter(require('defense.threat').armed) : [];

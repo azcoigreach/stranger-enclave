@@ -11,6 +11,7 @@ const tile = p => `${p.x},${p.y}`;
  * @param {ColonySnapshot} colony @returns {Map<string, Array<{x:number,y:number}>>}
  */
 function slots(colony) {
+  if(colony.miningSlots)return colony.miningSlots;
   const structures = [...colony.structures, ...colony.sites];
   // Surviving harvesters remain valid access origins while rebuilding the last spawn.
   const origins = colony.spawns.length ? colony.spawns.map(s => s.pos) :
@@ -18,7 +19,10 @@ function slots(colony) {
   const key = [...structures.map(s => `${s.id}:${s.structureType}:${tile(s.pos)}:${'my' in s && s.my}`),
     ...colony.sources.map(s => `${s.id}:${tile(s.pos)}`), ...origins.map(p => tile(p))].sort().join('|');
   const saved = cache.get(colony.room.name);
-  if (saved && saved.key === key && Game.time - saved.tick < 100) return saved.slots;
+  if (saved && saved.key === key && Game.time - saved.tick < 100) {
+    if(require('colony.snapshot').active())colony.miningSlots=saved.slots;
+    return saved.slots;
+  }
   const blocked = new Set(structures.filter(s => s.structureType !== STRUCTURE_ROAD && s.structureType !== STRUCTURE_CONTAINER &&
     !(s.structureType === STRUCTURE_RAMPART && 'my' in s && s.my)).map(s => tile(s.pos)));
   for (const object of [...colony.sources, colony.controller, ...colony.room.find(FIND_MINERALS)]) blocked.add(tile(object.pos));
@@ -38,6 +42,7 @@ function slots(colony) {
   }
   if (cache.size >= 81) cache.clear();
   cache.set(colony.room.name, { tick: Game.time, key, slots: result });
+  if(require('colony.snapshot').active())colony.miningSlots=result;
   return result;
 }
 

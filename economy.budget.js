@@ -40,7 +40,8 @@ function update(colony,record){
   const fortificationHits=policy.target(level,record);
   const barriers=colony.structures.filter(s=>(s.structureType===STRUCTURE_WALL || s.structureType===STRUCTURE_RAMPART && s.my) && policy.goal(colony,record,s)>0);
   const planned=policy.plan(record)?.tiles || [];
-  const missing=planned.filter(p=>!barriers.some(s=>s.structureType===p.type && s.pos.x===p.x && s.pos.y===p.y));
+  const built=new Set(barriers.map(s=>s.structureType+'/'+s.pos.x+'/'+s.pos.y));
+  const missing=planned.filter(p=>!built.has(p.type+'/'+p.x+'/'+p.y));
   const missingGoal=(/** @type {BuildingPosition} */ p)=>Math.min(fortificationHits,p.type===STRUCTURE_RAMPART ? RAMPART_HITS_MAX[level]||0 : WALL_HITS_MAX);
   const fortificationEnergy=barriers.reduce((sum,s)=>sum+Math.max(0,policy.goal(colony,record,s)-s.hits)*REPAIR_COST,0)+
     missing.reduce((sum,p)=>sum+missingGoal(p)*REPAIR_COST,0);

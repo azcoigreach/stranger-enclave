@@ -81,7 +81,7 @@ function update(colonies,memory){
     const reuse=available.map(c=>{
       const own=threat.profile(c);
       const local=memory.intel[c.room.name]?.hostiles||[];
-      if(threat.needsRecovery(c,own,local))return {c,own,travel:Infinity};
+      if(threat.needsRecovery(c,own,local)||!threat.holds(own,profiles,0))return {c,own,travel:Infinity};
       const path=movement.path(c.pos,target.pos,1,memory,username,true);
       const travel=path?Math.max(path.path.length,Math.ceil(path.cost/2)):Infinity;
       return {c,own,travel};
@@ -94,10 +94,15 @@ function update(colonies,memory){
     const pending=s.roster.filter(r=>!r.lost&&(Game.creeps[r.name]?.spawning||Object.values(Game.spawns).some(p=>p.spawning?.name===r.name)||!Game.creeps[r.name]&&Game.time<=r.readyAt+5));
     if(pending.length){s.assigned=pending.map(r=>r.name);s.mode=waiting;s.reason='REINFORCEMENT_SPAWNING';continue;}
     if(s.spawned>=MAX_SPAWNS||Game.time-s.since>CREEP_LIFE_TIME){s.reason='INCIDENT_BUDGET_EXHAUSTED';continue;}
+    // Travel only reduces survival time. No route can rescue a body that fails at zero range.
+    // Re-evaluate on every observation, including damage to hostile healing parts.
+    const minimum=threat.bodyFor(Math.max(0,...colonies.map(c=>c.room.energyAvailable)),profiles,0);
+    if(!minimum)continue;
+    const minimumCost=threat.cost(minimum);
     for(const source of colonies.slice().sort((a,b)=>Number(b.room.name===name)-Number(a.room.name===name)||a.room.name.localeCompare(b.room.name))){
       const home=source.room.name;
       if(home!==name&&source.hostiles.some(threat.armed)){s.reason='HOME_DEFENSE_FIRST';continue;}
-      if(busy.has(home))continue;
+      if(busy.has(home)||source.room.energyAvailable<minimumCost)continue;
       const spawn=source.spawns.find(p=>!p.spawning);if(!spawn)continue;
       const path=movement.path(spawn.pos,target.pos,1,memory,username,true);if(!path)continue;
       const travel=Math.max(path.path.length,Math.ceil(path.cost/2));

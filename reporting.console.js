@@ -67,6 +67,7 @@ function explain(name) {
 
 
 function install() {
+  global.cpuReport = require('core.cpu').report;
   global.scoutReport = require('reporting.survey').report;
   global.economyReport = economyReport;
   global.approvePerimeter = require('planning.migration').approve;

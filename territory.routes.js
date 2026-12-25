@@ -63,7 +63,8 @@ function find(from,to,m,home,user,kind,blocked){
     return Game.map.describeExits(prev)?.[exit]===room&&allowed(room,prev);
   }))return saved.path;
   cache.delete(key);
-  const path=Game.map.findRoute(from,to,{routeCallback:(name,prev)=>allowed(name,prev)?1:Infinity});
+  const path=require('core.cpu').measure('routes',()=>Game.map.findRoute(from,to,
+    {routeCallback:(name,prev)=>allowed(name,prev)?1:Infinity}));
   if(!Array.isArray(path)||path[path.length-1]?.room!==to)return null;
   let previous=from;
   for(const step of path){

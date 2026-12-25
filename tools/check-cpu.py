@@ -1,0 +1,87 @@
+"""Compare unmodified stock-engine CPU logs. Only behavioral checks are gates."""
+import argparse
+from collections import Counter
+import json
+from math import ceil
+from pathlib import Path
+from statistics import mean
+
+
+def timing(rows):
+    values = sorted(r['cpu'] for r in rows)
+    return dict(ticks=len(values), mean=round(mean(values), 2),
+                p95=round(values[ceil(.95 * len(values)) - 1], 2),
+                peak=round(values[-1], 2), above=sum(v > 140 for v in values))
+
+
+def analyze(path, paired):
+    rows = [json.loads(s) for s in (path / 'samples.jsonl').read_text().splitlines()]
+    assert rows and all(r['t'] == i for i, r in enumerate(rows, 1)), 'missing or duplicate ticks'
+    assert not (path / 'errors.log').exists() and not any(r['alerts'] for r in rows)
+    assert all(r['rooms'] == 12 and r['limit'] == 260 for r in rows)
+    last = rows[-1]
+    bucket = [r['bucket'] for r in rows]
+    # The cap hides unused CPU. Only unsaturated transitions identify the charge.
+    residuals = [a['limit'] + a['bucket'] - b['bucket'] - a['cpu']
+                 for a, b in zip(rows, rows[1:]) if 0 < b['bucket'] < 10000]
+    stats = dict(all=timing(rows), bucket=[bucket[0], min(bucket), bucket[-1]],
+                 uncapped=len(residuals), residual=round(mean(residuals), 2) if residuals else None,
+                 chars=last['chars'], maxChars=max(r['chars'] for r in rows))
+    for label in ['cold', 'periodic', 'ordinary']:
+        group = [r for r in rows if label == ('cold' if r['cold'] else
+                 'periodic' if r['rank'] or r['t'] % 100 == 0 else 'ordinary')]
+        if group:
+            stats[label] = timing(group)
+    for key in ['harvest', 'build', 'delivered', 'downtime', 'hit']:
+        stats[key] = sum(r[key] for r in rows)
+    for key in ['creeps', 'progress', 'remote', 'sequence', 'seen', 'age', 'cross', 'decision']:
+        stats[key] = last.get(key)
+    stats['firstHarvest'] = next((r['t'] for r in rows if r['blocked']), None)
+    stats['firstHighwayObjective'] = next((r['t'] for r in rows if r.get('cross')), None)
+    if 'medianAge' in last:
+        stats.update(medianAge=last['medianAge'], refreshed=last['refreshed'])
+    births = Counter(role for r in rows for role in r.get('born', []))
+    if births:
+        stats['completed'] = dict(births)
+    stats['highwayEntries'] = sum(len(set(b['highway']) - set(a['highway'])) for a, b in zip(rows, rows[1:]))
+    stats['deferredTicks'] = sum(bool(r.get('deferred')) for r in rows)
+    stats['oldestWait'] = max((r['t'] - v['since'] + 1 for r in rows
+                               for v in r.get('deferred', {}).values()), default=0)
+    stats['siege'] = dict(Counter(r['siege'] for r in rows if 'siege' in r))
+    for key in ['counts', 'times', 'poll']:
+        group = [r[key] for r in rows if r.get(key)]
+        if group:
+            stats[key] = {k: round(mean(g.get(k, 0) for g in group), 3)
+                          for k in sorted(set().union(*group))}
+    if 'profile' in last:
+        p = last['profile']
+        parts = sum(sum(g.values()) for g in [p['shared'], *p['rooms'].values()])
+        assert abs(p['total'] - parts - p['overhead'] - p['unattributed']) < .001
+        stats['profile'] = {k: round(p[k] / p['ticks'], 3) for k in ['total', 'overhead', 'unattributed']}
+    if paired:
+        assert len(rows) >= 1500 and [r['t'] for r in rows if r['cold']] == [1, 601]
+        assert rows[0]['creeps'] == 216 and rows[0]['seen'] == 85 and bucket[0] == 9000
+        assert stats['highwayEntries'] and stats['cross'] and stats['firstHarvest'] <= 10
+        assert stats['remote'] and stats['delivered'] and stats['build'] and stats['progress']
+        # A stock save near the end independently confirms local replacements.
+        tables = {c['name']: c['data'] for c in json.loads((path / 'db.json').read_text())['collections']}
+        stats['saveTick'] = tables['env'][0]['data']['gameTime']
+        assert stats['saveTick'] >= 1300
+        replacements = Counter(o['name'].split('-')[0] for o in tables['rooms.objects']
+                               if o['type'] == 'creep' and '-' in o['name'] and not o['spawning']
+                               and o.get('ageTime', 0) >= 1500 and o['ageTime'] - 1500 <= 1300)
+        stats['localBy1300'] = {role: replacements[role] for role in ['miner', 'hauler', 'worker']}
+        assert all(stats['localBy1300'].values())
+        assert stats['sequence'] > 100 and rows[901]['hit'] and stats['siege']['NO_AFFORDABLE_COUNTER']
+        assert stats['oldestWait'] <= 25 + 3 * 12 + 1
+    return stats
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('world', type=Path, nargs='+')
+parser.add_argument('--paired', action='store_true', help='require full 1500-tick exercise in both worlds')
+args = parser.parse_args()
+if args.paired and len(args.world) != 2:
+    parser.error('supply baseline and candidate directories')
+for directory in args.world:
+    print(directory.name, json.dumps(analyze(directory, args.paired)))

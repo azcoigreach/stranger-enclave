@@ -4,7 +4,7 @@ const transit=require('economy.lanes');
 
 /** Plain-coordinate layout cache. Each chosen worker tile preserves a complete
  * delivery path, whose tiles cannot become later worker stations. */
-/** @type {Map<string, {tick:number, key:string, positions:Array<{x:number,y:number}>, lanes:Array<{x:number,y:number}>}>} */
+/** @type {Map<string, {tick:number, checked:number, count:number, key:string, positions:Array<{x:number,y:number}>, lanes:Array<{x:number,y:number}>}>} */
 const cache = new Map();
 /** @param {{x:number,y:number}} p */
 const keyOf = p => `${p.x},${p.y}`;
@@ -12,10 +12,16 @@ const keyOf = p => `${p.x},${p.y}`;
 /** @param {ColonySnapshot} colony */
 function layout(colony) {
   const workers = colony.workers.filter(c => !c.spawning && c.memory.role === 'bootstrap');
-  const structures = [...colony.structures, ...colony.sites];
-  const key = workers.map(c => c.name).sort().join(',') + '|' + structures.map(s => `${s.id}:${s.structureType}:${keyOf(s.pos)}`).sort().join(',');
+  // Geometry depends on the number of stations, not the identity of each
+  // assignee. forWorker still assigns the current roster in name order.
   const saved = cache.get(colony.room.name);
-  if (saved && saved.key === key && Game.time - saved.tick < 100) return saved;
+  if (saved && saved.checked === Game.time && saved.count === workers.length && require('colony.snapshot').active()) return saved;
+  const structures = [...colony.structures, ...colony.sites];
+  const key = workers.length + '|' + structures.map(s => `${s.id}:${s.structureType}:${keyOf(s.pos)}`).sort().join(',');
+  if (saved && saved.key === key && Game.time - saved.tick < 100) {
+    saved.checked = Game.time;
+    return saved;
+  }
   const origin = colony.spawns[0]?.pos, center = colony.controller.pos, terrain = colony.room.getTerrain();
   const blocked = new Set(structures.filter(s => s.structureType !== STRUCTURE_ROAD && s.structureType !== STRUCTURE_CONTAINER &&
     !(s.structureType === STRUCTURE_RAMPART && 'my' in s && s.my)).map(s => keyOf(s.pos)));
@@ -63,7 +69,7 @@ function layout(colony) {
       }
     }
   }
-  const entry = { tick: Game.time, key, positions, lanes };
+  const entry = { tick: Game.time, checked: Game.time, count: workers.length, key, positions, lanes };
   const record=Memory.enclave?.colonies[colony.room.name];
   if(record)record.controllerStations=positions;
   if (cache.size >= 81) cache.clear();

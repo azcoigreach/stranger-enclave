@@ -30,17 +30,36 @@ function release(c,m){
   if(target&&m.survey?.leases[target]?.scout===c.name)delete m.survey.leases[target];
   delete c.memory.targetRoom;delete c.memory.scoutSince;
 }
+// A single sponsor comparison uses one immutable view of the map. Never retain
+// threat decisions, directional exclusions or room status across comparisons.
+function graph(){
+  /** @type {Map<string,string[]>} */const neighbors=new Map();
+  /** @type {Map<string,boolean>} */const open=new Map();
+  return {
+    /** @param {string} name */
+    exits(name){
+      let list=neighbors.get(name);
+      if(!list)neighbors.set(name,list=Object.values(Game.map.describeExits(name)||{}));
+      return list;
+    },
+    /** @param {string} name @param {BotMemory} m */
+    transit(name,m){
+      if(!open.has(name))open.set(name,routes.transit(name,m));
+      return open.get(name);
+    }
+  };
+}
 /** Cardinal graph through the operational area. The exception for a former core permits only a destination.
  * @param {BotMemory} m @param {string[]} origins @param {Record<string,number>} [edges] */
-function distances(m,origins,edges){
+function distances(m,origins,edges,map=graph()){
   const username=intel.username();
   /** @type {Record<string,number>} */const steps={};
   const queue=origins.filter(n=>territory.operational(n,m.block));
   for(const name of queue)steps[name]=0;
   for(let i=0;i<queue.length;i++){
     const from=queue[i];
-    for(const next of Object.values(Game.map.describeExits(from)||{})){
-      if(steps[next]!==undefined||!routes.transit(next,m)||(edges?.[from+'/'+next]||0)>Game.time)continue;
+    for(const next of map.exits(from)){
+      if(steps[next]!==undefined||!map.transit(next,m)||(edges?.[from+'/'+next]||0)>Game.time)continue;
       const info=m.intel[next];
       if(!intel.scoutDestination(info,username))continue;
       steps[next]=steps[from]+1;
@@ -55,9 +74,9 @@ function sector(n,block){
   return (x>block.minX+4?1:0)+(y>block.minY+4?2:0);
 }
 /** @param {BotMemory} m */
-function objectives(m){
+function objectives(m,map=graph()){
   const homes=Object.keys(m.colonies).filter(n=>territory.contains(n,m.block)&&Game.rooms[n]?.controller?.my);
-  const adjacent=new Set(homes.flatMap(n=>Object.values(Game.map.describeExits(n)||{})));
+  const adjacent=new Set(homes.flatMap(map.exits));
   const priority=new Set(),interrupted=new Set(),productive=new Set(),strategic=new Set(m.claimRanking?.resurvey||[]);
   for(const c of Object.values(m.colonies)){
     for(const n of c.expansion?.resurvey||[])priority.add(n);
@@ -128,10 +147,10 @@ function campaignDue(m){
 }
 /** @param {BotMemory} m */
 function plan(m){
-  const objective=objectives(m),edges=m.survey?.edges,reach=distances(m,objective.homes,edges);
+  const map=graph(),objective=objectives(m,map),edges=m.survey?.edges,reach=distances(m,objective.homes,edges,map);
   const homes=[...new Set(Object.values(Game.spawns).filter(s=>s.my).map(s=>s.room.name))]
     .filter(n=>territory.contains(n,m.block)&&sponsorReady(Game.rooms[n],m)).sort();
-  const paths=homes.map(home=>distances(m,[home],edges));
+  const paths=homes.map(home=>distances(m,[home],edges,map));
   const work=Object.keys(reach).filter(n=>territory.contains(n,m.block)&&!objective.homes.includes(n)&&paths.some(path=>path[n]!==undefined));
   // Each serviceable component competes for one slot before a large region takes a second.
   // At saturation, missed visits accrue until the next replacement can move to the oldest component.
