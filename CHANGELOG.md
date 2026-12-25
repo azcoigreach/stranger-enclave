@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.149]
+
 - Reduce repeated defense searches, creep scans and survey lookups. Add a room-scaled CPU budget for optional planning, retry delayed jobs, and expose cpuReport() and bounded profiling. Existing schema 2 Memory remains compatible (#148).
+
+[PR #149](https://github.com/azcoigreach/stranger-enclave/pull/149)
 
 ## [0.2.147]
 
