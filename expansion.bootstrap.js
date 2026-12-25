@@ -1,4 +1,5 @@
 'use strict';
+const routes=require('territory.routes');
 const mission=require('expansion.mission');
 const movement=require('movement.remote');
 const intel=require('territory.intel');
@@ -10,7 +11,7 @@ function developmentReserve(record){
 
 /** @param {BotMemory} memory */
 function update(memory){
-  const m=memory.claimMission;if(m?.phase!=='support')return;
+  const m=memory.claimMission;if(m?.phase!=='support'||!routes.destination(m.target,memory))return;
   const room=Game.rooms[m.target],home=Game.rooms[m.home],controller=room?.controller;
   if(!controller?.my)return;
   const record=memory.colonies[m.target];
@@ -82,7 +83,7 @@ function act(c,target,range,result,memory){if(result===ERR_NOT_IN_RANGE)movement
 /** @param {ColonySnapshot} colony @param {BotMemory} memory @returns {SpawnRequest|null} */
 function request(colony,memory){
   const m=memory.claimMission;
-  if(!m||m.phase!=='support'||m.home!==colony.room.name||!m.child || ['SPONSOR_RESERVE_LOW','SUPPLY_ROUTE_BLOCKED'].includes(m.child.reason||''))return null;
+  if(!m||!routes.destination(m.target,memory)||m.phase!=='support'||m.home!==colony.room.name||!m.child || ['SPONSOR_RESERVE_LOW','SUPPLY_ROUTE_BLOCKED'].includes(m.child.reason||''))return null;
   if(Object.values(Game.spawns).some(s=>s.room.name===m.target))return null;
   const crew=Object.values(Game.creeps).filter(c=>c.memory.missionId===m.id);
   const pioneers=crew.filter(c=>c.memory.role==='pioneer');
@@ -101,11 +102,12 @@ function request(colony,memory){
 }
 /** @param {Creep} c @param {BotMemory} memory */
 function run(c,memory){
-  const m=memory.claimMission;if(!m||c.memory.missionId!==m.id||c.spawning)return;
+  const m=memory.claimMission;if(!m||c.memory.missionId!==m.id||!routes.destination(m.target,memory)){movement.recall(c,memory);return;}
+  if(c.spawning)return;
   const stage=m.child,room=Game.rooms[m.target],home=Game.rooms[m.home];
   if(!stage||!room?.controller?.my||!home?.storage)return;
   const cargo=c.store.energy;
-  if(stage.reason==='SUPPLY_ROUTE_BLOCKED')return;
+  if(stage.reason==='SUPPLY_ROUTE_BLOCKED'){if(c.room.name!==m.target)movement.recall(c,memory);return;}
   if(c.memory.role==='supply' && !cargo){
     if(Object.values(Game.spawns).some(s=>s.room.name===m.target)){
       if(c.room.name!==m.target)mission.travel(c,memory,m.target);

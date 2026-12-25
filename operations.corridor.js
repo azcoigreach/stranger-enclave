@@ -1,5 +1,5 @@
 'use strict';
-const territory=require('territory.policy');
+const routes=require('territory.routes');
 const intel=require('territory.intel');
 
 /** Complete tile search through observed friendly transit rooms. Only the named
@@ -8,13 +8,15 @@ const intel=require('territory.intel');
  * @param {BotMemory} memory @param {string} home @param {string} objective
  * @param {boolean} [occupancy] @param {boolean} [avoidEnemies] @param {string} [opening] */
 function search(origin,goal,range,memory,home,objective,occupancy=true,avoidEnemies=false,opening){
+  if(!routes.destination(home,memory)||!routes.destination(objective,memory)||!routes.destination(goal.roomName,memory))return null;
+  const user=intel.username();
   const permit=(/** @type {string} */ name)=>{
     const record=memory.intel[name];
-    if(!territory.contains(name,memory.block)||!record)return false;
+    if(!routes.transit(name,memory)||!record)return false;
     // A creep can leave its current room after the route has become unsafe.
     if(name===origin.roomName&&origin.roomName!==goal.roomName)return true;
     if(name===objective)return !Game.rooms[name]?.find(FIND_STRUCTURES).some(s=>s.structureType===STRUCTURE_INVADER_CORE);
-    return intel.safe(record,intel.username());
+    return intel.safe(record,user);
   };
   if(!permit(origin.roomName)||!permit(goal.roomName))return null;
   const route=PathFinder.search(origin,{pos:goal,range},{plainCost:1,swampCost:5,maxOps:12000,
@@ -23,7 +25,7 @@ function search(origin,goal,range,memory,home,objective,occupancy=true,avoidEnem
       const room=Game.rooms[name],matrix=new PathFinder.CostMatrix();
       if(!room){
         for(const wall of memory.intel[name]?.wallAccess?.walls || [])matrix.set(wall.x,wall.y,255);
-        return matrix;
+        return routes.borders(matrix,name,permit);
       }
       for(const s of room.find(FIND_STRUCTURES)){
         if(s.id===opening)continue;
@@ -37,7 +39,7 @@ function search(origin,goal,range,memory,home,objective,occupancy=true,avoidEnem
       if(avoidEnemies)for(const c of room.find(FIND_HOSTILE_CREEPS))
         for(let x=Math.max(0,c.pos.x-4);x<=Math.min(49,c.pos.x+4);x++)
           for(let y=Math.max(0,c.pos.y-4);y<=Math.min(49,c.pos.y+4);y++)matrix.set(x,y,255);
-      return matrix;
+      return routes.borders(matrix,name,permit);
     }});
   return route.incomplete?null:route;
 }

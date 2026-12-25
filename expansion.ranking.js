@@ -36,12 +36,12 @@ function survey(room,info,owned=false){
   return {...best,travel,perimeter};
 }
 
-/** Breadth-first distances through fresh, safe, surveyed rooms in the saved block.
+/** Breadth-first distances through fresh, safe, surveyed rooms including highway transit.
  * @param {BotMemory} memory @param {string} home @param {string} username */
 function distances(memory,home,username){
   const dist=new Map([[home,0]]),queue=[home];
   for(let i=0;i<queue.length;i++)for(const next of memory.intel[queue[i]]?.exits||[]){
-    if(dist.has(next)||!territory.contains(next,memory.block)||!intel.safe(memory.intel[next],username))continue;
+    if(dist.has(next)||!require('territory.routes').transit(next,memory)||!intel.safe(memory.intel[next],username))continue;
     dist.set(next,(dist.get(queue[i])??0)+1);queue.push(next);
   }
   return dist;

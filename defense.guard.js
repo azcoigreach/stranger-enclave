@@ -1,7 +1,7 @@
 'use strict';
 const movement=require('defense.movement');
 const territory=require('territory.policy');
-const intel=require('territory.intel');
+const routes=require('territory.routes');
 const threat=require('defense.threat');
 
 /** @param {Room} room @param {BotMemory} memory */
@@ -13,8 +13,7 @@ function needsGuard(room,memory){
 /** Permit the owned destination during combat, but only surveyed safe transit rooms.
  * @param {string} from @param {string} target @param {BotMemory} memory @param {string} username */
 function route(from,target,memory,username){
-  return Game.map.findRoute(from,target,{routeCallback:name=>
-    territory.contains(name,memory.block)&&(name===target||intel.safe(memory.intel[name],username))?1:Infinity});
+  return routes.find(from,target,memory,from,username,'guard');
 }
 
 /** @param {ColonySnapshot[]} colonies @param {BotMemory} memory @returns {SpawnRequest|undefined} */
@@ -67,11 +66,8 @@ function run(creep,memory){
   if(!post)return;
   const username=movement.username(creep,memory);
   if(creep.room.name!==room.name){
-    const path=route(creep.room.name,room.name,memory,username);
-    if(!Array.isArray(path)||!path.length)return;
-    const next=path[0].room;
     creep.memory.task='TRAVEL_TO_GUARD_POST';
-    creep.memory.lastMove=movement.move(creep,next===room.name?post:new RoomPosition(25,25,next),next===room.name?1:23,memory,true);
+    creep.memory.lastMove=movement.move(creep,post,1,memory,true);
     return;
   }
   creep.memory.task=spawn?'GUARD_FIRST_TOWER':'GUARD_FIRST_SPAWN';

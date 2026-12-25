@@ -1,5 +1,6 @@
 'use strict';
 const config=require('core.config');
+const routes=require('territory.routes');
 const ranking=require('expansion.ranking');
 const movement=require('movement.remote');
 const runtime=require('core.runtime');
@@ -40,6 +41,7 @@ function assess(memory,home,target){
   const required=floor+(record ? collateral(record,room,continuing) : 0)+prior+operatingGap;
   let shortfall=Math.max(0,required+(record?.campaignReserve||0)+remaining-(storage?.store.getUsedCapacity(RESOURCE_ENERGY)||0));
   const result=(/** @type {string} */ reason)=>({reason,shortfall,bridges});
+  if(!routes.destination(target,memory)||!routes.destination(home,memory))return result('ROUTE_OR_SURVEY');
   if(!room?.controller?.my || !storage?.my || !storage.isActive())return result('NEED_STORAGE');
   if(room.find(FIND_HOSTILE_CREEPS).length)return result('SPONSOR_ATTACK');
   if(existing?.until!==undefined && existing.mission!==m?.id)return result('REBUILD_FRONTIER_INCOME');
@@ -54,13 +56,13 @@ function assess(memory,home,target){
     !ranking.distances(memory,home,user).has(target))return result('ROUTE_OR_SURVEY');
   const dest=new RoomPosition(info.controller.x,info.controller.y,target);
   const reachable=spawns.some(spawn=>!PathFinder.search(spawn.pos,{pos:dest,range:1},{maxOps:12000,roomCallback:name=>{
-    if(!require('territory.policy').contains(name,memory.block)||!require('territory.intel').safe(memory.intel[name],user))return false;
+    if(!routes.transit(name,memory)||!require('territory.intel').safe(memory.intel[name],user))return false;
     const matrix=new PathFinder.CostMatrix(),visible=Game.rooms[name];
     if(visible)for(const obj of visible.find(FIND_STRUCTURES)){
       if(obj.structureType!==STRUCTURE_ROAD && obj.structureType!==STRUCTURE_CONTAINER &&
         !(obj.structureType===STRUCTURE_RAMPART && obj.my))matrix.set(obj.pos.x,obj.pos.y,255);
     }
-    return matrix;
+    return routes.borders(matrix,name,next=>routes.transit(next,memory));
   }}).incomplete);
   if(!reachable){
     if(!shortfall)require('operations.passage').propose(memory,{home,room:target,x:dest.x,y:dest.y,range:1,kind:'claim',id:'controller/'+target});
@@ -100,6 +102,7 @@ function update(memory){
   const owned=Object.values(Game.rooms).filter(r=>r.controller?.my).length;
   const m=memory.claimMission;
   if(m){
+    if(!routes.destination(m.target,memory)){release(memory,'ROUTE_OR_SURVEY');return;}
     if(Game.rooms[m.target]?.controller?.my){
       for(const origin of Object.values(memory.colonies))
         if(origin.incomeBridge?.mission===m.id)origin.incomeBridge.until ??= Game.time+CREEP_LIFE_TIME;
@@ -143,16 +146,15 @@ function request(colony,memory){
 }
 /** @param {Creep} c @param {BotMemory} memory @param {string} target */
 function travel(c,memory,target){
-  const user=c.owner.username;
-  const path=Game.map.findRoute(c.room.name,target,{routeCallback:n=>
-    require('territory.policy').contains(n,memory.block)&&require('territory.intel').safe(memory.intel[n],user)?1:Infinity});
-  if(!Array.isArray(path)||!path.length)return ERR_NO_PATH;
-  return movement.travel(c,path[0].room,memory);
+  return movement.travel(c,target,memory);
 }
 /** @param {Creep} creep @param {BotMemory} memory */
 function run(creep,memory){
   const m=memory.claimMission;
-  if(creep.spawning||!m||creep.name!==m.claimer||m.phase==='support'||Game.rooms[m.target]?.controller?.my)return;
+  if(creep.spawning)return;
+  if(!m||creep.name!==m.claimer||m.phase==='support'||Game.rooms[m.target]?.controller?.my||!routes.destination(m.target,memory)){
+    movement.recall(creep,memory);return;
+  }
   if(assess(memory,m.home,m.target).reason!=='FUNDED')return;
   if(creep.room.name!==m.target){travel(creep,memory,m.target);return;}
   const controller=creep.room.controller;

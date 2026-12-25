@@ -32,7 +32,7 @@ function update(colonies,memory){
     }
   }
   const busy=new Set();
-  const rooms=Object.keys(state.rooms).sort((a,b)=>{
+  const rooms=Object.keys(state.rooms).filter(n=>territory.contains(n,memory.block)).sort((a,b)=>{
     const owned=(/** @type {string} */ n)=>Number(memory.intel[n]?.kind==='owned');
     const income=(/** @type {string} */ n)=>colonies.reduce((sum,c)=>sum+(memory.colonies[c.room.name]?.expansion?.remotes||[])
       .filter(o=>o.room===n&&!o.retiring).reduce((v,o)=>v+(o.deliverySample?.rate||o.netIncome||0),0),0);

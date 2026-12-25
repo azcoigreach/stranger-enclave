@@ -310,3 +310,19 @@ Run the following additional variants on the corrected checkout, each with its o
 | `interrupted` | 1,800 | First observation, subsequent 500-tick compliance and longest return interval for the productive mine |
 
 Retain the full-bot 9,600-tick abandoned-wall test as well. The paired 4,500-tick checker reports worst age after discovery, independent complete sweeps, per-sector freshness over the last 1,500 ticks and the number of long-distance priority assignments. Owned rooms are excluded from freshness compliance. A room with no observation fails its age objective.
+
+### Highway transit (#133)
+
+Run `node --test tests/highway.test.js tests/regional-scout.test.js` for deterministic route, threat, boundary, cooldown, lease and cancellation checks. These tests supply positions and PathFinder results. For native crossing and reset evidence, use three new directories and six unused loopback ports. Set `server` to the stock launcher installation. Run from an isolated candidate worktree.
+
+```sh
+lab=$(mktemp -d)
+git worktree add --detach "$lab/base" 37257d35547c695c77cd9cf1a36d83e534462926
+cp tests/fixtures/highway.{py,js} "$lab/base/tests/fixtures/"
+python3 "$lab/base/tools/run-private-world.py" "$server" highway.py "$lab/dev" comparison 29342 1500
+python3 tools/run-private-world.py "$server" highway.py "$lab/candidate" comparison 29344 1500
+python3 tools/run-private-world.py "$server" highway.py "$lab/recall" recall 29346 210
+python3 tools/check-highway.py "$lab/dev" "$lab/candidate" "$lab/recall"
+```
+
+The comparison runs the complete bot tick with the same seeded colony and scout. Both worlds request a runtime restart at tick 70. Only the separate recall scenario replaces the scout's assignment at tick 71 with an orphaned supply role. The checker compares observations to resolved positions, checks the return and reports CPU and serialized Memory. See [fixture scope and results](validation/2026-12-25-highway.md).

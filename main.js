@@ -17,6 +17,7 @@ const controllerTraffic = require('movement.controller');
 const intel = require('territory.intel');
 const travelers = require('operations.roles');
 const operations = require('operations.remote');
+const campaign = require('operations.campaign');
 const budget = require('economy.budget');
 const links = require('economy.links');
 const envelope = require('planning.envelope');
@@ -38,11 +39,11 @@ module.exports.loop = function loop() {
   /** @type {ColonySnapshot[]} */
   const colonies = [];
   for (const room of Object.values(Game.rooms).sort((a, b) => a.name.localeCompare(b.name))) {
-    if (!territory.contains(room.name, memory.block)) continue;
+    if (!territory.operational(room.name, memory.block)) continue;
     runtime.guard(memory, `observe:${room.name}`, () => {
       const controller = room.controller;
       intel.observe(room, memory);
-      if (controller && controller.my) {
+      if (controller && controller.my && territory.contains(room.name,memory.block)) {
         const rec=memory.colonies[room.name];
         if(rec?.spawnRefill)require('economy.investment').reconcileRefill(rec,room);
         colonies.push(snapshot.create(room));
@@ -76,15 +77,15 @@ module.exports.loop = function loop() {
     else if(!evacuated.has(c.name))runtime.guard(memory,'passage-return:'+c.name,()=>require('movement.remote').travel(c,home,memory));
   }
   runtime.guard(memory,'claim-funding',()=>require('expansion.mission').update(memory));
-  runtime.guard(memory,'campaign',()=>require('operations.campaign').update(memory));
+  runtime.guard(memory,'campaign',()=>campaign.update(memory));
   runtime.guard(memory,'campaign-salvage',()=>require('operations.salvage').update(memory));
   runtime.guard(memory,'child-bootstrap',()=>require('expansion.bootstrap').update(memory));
   runtime.guard(memory,'controller-pressure',()=>require('operations.pressure').update(memory));
-  for(const c of Object.values(Game.creeps))if(['pioneer','supply'].includes(c.memory.role||''))
+  for(const c of Object.values(Game.creeps))if(!evacuated.has(c.name)&&['pioneer','supply'].includes(c.memory.role||''))
     runtime.guard(memory,'support:'+c.name,()=>require('expansion.bootstrap').run(c,memory));
-  for(const c of Object.values(Game.creeps))if(c.memory.role==='reliefWorker')
+  for(const c of Object.values(Game.creeps))if(!evacuated.has(c.name)&&c.memory.role==='reliefWorker')
     runtime.guard(memory,'relief:'+c.name,()=>require('colony.relief').run(c,memory));
-  for(const c of Object.values(Game.creeps))if(c.memory.role==='claimer')
+  for(const c of Object.values(Game.creeps))if(!evacuated.has(c.name)&&c.memory.role==='claimer')
     runtime.guard(memory,'claim:'+c.name,()=>require('expansion.mission').run(c,memory));
   const deliveries = new Map();
   for (const colony of colonies) {
@@ -119,7 +120,7 @@ module.exports.loop = function loop() {
     runtime.guard(memory, 'industry:' + colony.room.name, () =>
       require('industry.local').run(colony,memory.colonies[colony.room.name],memory,evacuated));
   }
-  for(const creep of Object.values(Game.creeps))if(creep.memory.role==='reliefCarrier')
+  for(const creep of Object.values(Game.creeps))if(!evacuated.has(creep.name)&&creep.memory.role==='reliefCarrier')
     runtime.guard(memory,'ground-supply:'+creep.name,()=>require('colony.relief').haul(creep,memory,deliveries));
   runtime.guard(memory, 'industry-terminals', () => require('industry.terminal').run(colonies,memory,deliveries));
   runtime.guard(memory,'industry-market',()=>require('industry.market').run(colonies,memory,deliveries));
@@ -132,6 +133,10 @@ module.exports.loop = function loop() {
   const sampleCrew = Game.time % observation.SAMPLE_INTERVAL === 0;
   for (const creep of Object.values(Game.creeps).sort((a,b) => a.name.localeCompare(b.name))) {
     if(evacuated.has(creep.name))continue;
+    if(campaign.orphaned(creep,memory)){
+      runtime.guard(memory,'campaign-return:'+creep.name,()=>require('movement.remote').recall(creep,memory));
+      continue;
+    }
     if (!['scout','remoteMiner','remoteHauler','reserver'].includes(creep.memory.role || '')) continue;
     const {role, home, sourceId} = creep.memory;
     const timed = sampleCrew && home && sourceId && (role === 'remoteHauler' || role === 'remoteMiner');

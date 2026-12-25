@@ -1,4 +1,5 @@
 'use strict';
+const routes=require('territory.routes');
 const movement=require('movement.remote');
 const intel=require('territory.intel');
 const survey=require('operations.survey');
@@ -27,8 +28,8 @@ function run(creep,memory){
     survey.release(creep,memory);
     let refuge=home;
     if(!Game.rooms[home]?.controller?.my){
-      const routes=survey.distances(memory,[here],state.edges);
-      refuge=Object.keys(routes).filter(n=>Game.rooms[n]?.controller?.my).sort((a,b)=>routes[a]-routes[b])[0];
+      const distances=survey.distances(memory,[here],state.edges);
+      refuge=Object.keys(distances).filter(n=>routes.canReturn(here,n,memory)).sort((a,b)=>distances[a]-distances[b])[0];
     }
     cm.task='SCOUT_RETREAT';if(refuge)movement.travel(creep,refuge,memory,true);return;
   }
@@ -68,7 +69,12 @@ function run(creep,memory){
     if(!require('core.runtime').optionalWorkAllowed()){cm.task='SCOUT_DEFERRED_CPU';return;}
     survey.choose(creep,memory);target=cm.targetRoom;
   }
-  if(!target){cm.task='SCOUT_WAIT_ROUTE';return;}
+  if(!target){
+    if(require('territory.policy').highway(here,memory.block)&&routes.canReturn(here,cm.home||'',memory)){
+      cm.task='SCOUT_RETREAT';movement.travel(creep,cm.home||'',memory,true);
+    }else cm.task='SCOUT_WAIT_ROUTE';
+    return;
+  }
   if(state.leases[target]?.kind==='campaign'){
     if(memory.campaign?.recon===target&&memory.campaign.phase!=='recovery'){
       const path=survey.reconPath(creep.pos,memory,home,target);
