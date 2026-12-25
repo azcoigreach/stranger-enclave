@@ -101,7 +101,7 @@ function update(memory){
       if(c)break;
     }
   }
-  if(!c)return;
+  if(!c||!territory.contains(c.room,memory.block)||!territory.contains(c.home,memory.block))return;
   if(['pressure','pressureStopped','handoff'].includes(c.phase)){recon(c,memory);return;}
   const team=c.members.map(n=>Game.creeps[n]).filter(a=>a&&!a.spawning);
   if(c.phase==='salvaging')return;
@@ -184,8 +184,16 @@ function move(a,dest,range,c,memory){
 /** @param {ColonySnapshot} colony @param {BotMemory} memory @returns {SpawnRequest|null} */
 function request(colony,memory){
   const c=memory.campaign;
-  if(!c||c.phase!=='assembly'||c.home!==colony.room.name||c.members.length>=c.minimum||c.budget-c.spent<(c.assault&&c.members.length===2?750:price)||colony.hostiles.length)return null;
+  if(!c||!territory.contains(c.room,memory.block)||c.phase!=='assembly'||c.home!==colony.room.name||c.members.length>=c.minimum||c.budget-c.spent<(c.assault&&c.members.length===2?750:price)||colony.hostiles.length)return null;
   if(c.assault&&c.members.length===2)return {role:'campaignSapper',body:[...Array(5).fill(WORK),...Array(5).fill(MOVE)],targetRoom:c.room,priority:8,reason:'FUNDED_BREACH'};
   return {role:'campaignSkirmisher',body:body(),targetRoom:c.room,priority:8,reason:c.reason};
 }
-module.exports={observe,assess,update,request,move,withdraw};
+const campaignRoles=new Set(['campaignSkirmisher','campaignSapper','pressureEscort','pressureClaimer','salvageHauler']);
+/** @param {Creep} creep @param {BotMemory} memory */
+function orphaned(creep,memory){
+  if(!campaignRoles.has(creep.memory.role||''))return false;
+  const c=memory.campaign;
+  return !c||!territory.contains(c.room,memory.block)||
+    !(c.members?.includes(creep.name)||c.pressure?.roster?.[creep.name]||c.salvage?.actors[creep.name]);
+}
+module.exports={orphaned,observe,assess,update,request,move,withdraw};

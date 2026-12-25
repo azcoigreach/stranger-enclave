@@ -25,7 +25,7 @@ function observe(room,memory,info,structures,previous) {
   }
   info.wallAccess ||= {home,signature,tick:-1,walls:walls.map(w=>({x:w.pos.x,y:w.pos.y})),blocked:[]};
   if (!runtime.optionalWorkAllowed()) return;
-  const route=Game.map.findRoute(room.name,home,{routeCallback:name=>territory.contains(name,memory.block)?1:Infinity});
+  const route=Game.map.findRoute(room.name,home,{routeCallback:name=>require('territory.routes').transit(name,memory)?1:Infinity});
   const entry=Object.entries(exits).find(([,name])=>name===home)?.[0] || (Array.isArray(route)&&route[0]?.exit);
   if (!entry) return;
   const terrain=room.getTerrain(),walk=Array.from({length:2500},(_,i)=>!(terrain.get(i%50,Math.floor(i/50))&TERRAIN_MASK_WALL));

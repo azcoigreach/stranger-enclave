@@ -1,29 +1,33 @@
 'use strict';
 const territory = require('territory.policy');
 const intel = require('territory.intel');
+const routes=require('territory.routes');
 const yielding=require('movement.yield');
 /** @type {Map<string,{tick:number,key:string,path:RoomPosition[]}>} */ const travelPaths=new Map();
 
-/** Route permits never extend the saved block. Unknown rooms are scout-only.
+/** Routes have interior destinations and may use the surrounding ring. Unknown rooms are scout-only.
  * @param {string} from @param {string} to @param {BotMemory} memory @param {string} home @param {boolean} scout
  * @param {Record<string,number>} [blockedExits]
  * @returns {Array<{room:string; exit:ExitConstant}> | null}
  */
 function route(from, to, memory, home, scout, blockedExits) {
-  if (!territory.contains(from,memory.block) || !territory.contains(to,memory.block)) return null;
-  if (from === to) return [];
-  const username = scout ? intel.username() : memory.intel[home]?.owner || '';
-  const allowed = (/** @type {string} */ name) => {
-    if (!territory.contains(name,memory.block)) return false;
-    if (name === home && (!scout || Game.rooms[home]?.controller?.my)) return true;
-    const info = memory.intel[name];
-    if (scout && name === to) return intel.scoutDestination(info,username);
-    if (scout) return !info || intel.safe(info,username,false);
-    return (name === to || name === from) && intel.safe(info,username);
-  };
-  const path = Game.map.findRoute(from,to,{routeCallback:(name,previous) =>
-    allowed(name) && !(blockedExits && blockedExits[previous+'/'+name]>Game.time) ? 1 : Infinity});
-  return Array.isArray(path) && path.every(step => allowed(step.room)) ? path : null;
+  return routes.find(from,to,memory,home,intel.username(),scout?'scout':'crew',blockedExits);
+}
+/** Return canceled crews until they reach home, even across a reset or interior intermediate room.
+ * @param {Creep} creep @param {BotMemory} memory */
+function recall(creep,memory){
+  const home=creep.memory.home;
+  if(creep.spawning||!home||!routes.canReturn(creep.room.name,home,memory))return;
+  if(home===creep.room.name){
+    if(onBorder(creep.pos))return enterRoom(creep,memory);
+    return;
+  }
+  creep.memory.task='MISSION_RETURN';
+  return travel(creep,home,memory);
+}
+/** @param {RoomPosition} pos */
+function onBorder({x,y}){
+  return x===0||y===0||x===49||y===49;
 }
 /** Resolve the work endpoint from intel even when the crew has yet to provide vision.
  * @param {Creep} creep @param {string} destination @param {BotMemory} memory */
@@ -40,24 +44,37 @@ function workGoal(creep,destination,memory){
  * @param {Creep} creep @param {string} destination @param {BotMemory} memory @param {boolean} scout
  */
 function travel(creep,destination,memory,scout = false) {
-  const path = route(creep.room.name,destination,memory,creep.memory.home || '',scout,
-    scout && creep.memory.task!=='SCOUT_RETREAT' ? {...memory.survey?.edges,...creep.memory.scoutBlockedExits} : undefined);
+  const home=creep.memory.home||'',here=creep.room.name;
+  const blocked=scout?{...memory.survey?.edges,...creep.memory.scoutBlockedExits}:creep.memory.travelBlocked;
+  let path=route(here,destination,memory,home,scout,blocked);
+  // Physical cooldowns must not trap an endangered scout. Retry only the
+  // emergency withdrawal, with every geography and threat check still active.
+  if(!path&&scout&&creep.memory.task==='SCOUT_RETREAT'&&memory.intel[here]&&
+      !intel.safe(memory.intel[here],intel.username(),false))
+    path=route(here,destination,memory,home,true);
   if (!path || !path.length) { creep.memory.task = path ? 'AT_DESTINATION' : 'NO_SAFE_ROUTE'; return ERR_NO_PATH; }
   const next = path[0].room;
   if(yielding.held(creep))return OK;
   if(creep.fatigue){creep.memory.moveReason='FATIGUE';return ERR_TIRED;}
+  if(!scout&&onBorder(creep.pos)&&territory.highway(creep.room.name,memory.block))return enterRoom(creep,memory);
   const reopened=require('operations.passage').follow(creep,destination,memory);
   if(reopened!==undefined)return reopened;
   const goal=workGoal(creep,next,memory);
   const target=goal||new RoomPosition(25,25,next),range=goal?1:23;
-  return walk(creep,target,range,memory,scout);
+  const result=walk(creep,target,range,memory,scout);
+  if(!scout&&result===ERR_NO_PATH&&creep.memory.moveReason==='NO_COMPLETE_ROUTE'){
+    const failures=creep.memory.travelBlocked||={};
+    for(const edge of Object.keys(failures))if(failures[edge]<=Game.time)delete failures[edge];
+    failures[here+'/'+next]=Game.time+25;
+  }
+  return result;
 }
 /** Take one step off an exit. The local search blocks all border tiles.
  * Offset the center so range 24 includes every interior neighbor but excludes the origin.
  * @param {Creep} creep @param {BotMemory} memory */
 function enterRoom(creep,memory) {
   const {x,y,roomName}=creep.pos;
-  if (!territory.contains(roomName,memory.block)) return ERR_NO_PATH;
+  if (!territory.operational(roomName,memory.block)) return ERR_NO_PATH;
   const center=new RoomPosition(x===49 ? 24 : 25,y===49 ? 24 : 25,roomName);
   return walk(creep,center,24,memory);
 }
@@ -90,7 +107,7 @@ function walk(creep,target,range,memory,scout=false){
   let result=search(creep.pos,target,range,true);
   if(result.incomplete)result=search(creep.pos,target,range);
   if(result.incomplete || !result.path.length){
-    if(scout&&creep.memory.role==='scout'&&Game.rooms[next])
+    if(scout&&creep.memory.role==='scout'&&Game.rooms[next]&&territory.contains(next,memory.block))
       require('operations.passage').propose(memory,{home:creep.memory.home||'',room:next,x:target.x,y:target.y,range:23,kind:'scout',id:'survey/'+next});
     creep.memory.moveReason='NO_COMPLETE_ROUTE';creep.memory.lastMove=ERR_NO_PATH;return ERR_NO_PATH;}
   if(travelPaths.size>=256)travelPaths.clear();
@@ -143,13 +160,7 @@ function search(origin,target,range,occupied=false,slots) {
           }
         }
       }
-      if(origin.roomName===target.roomName){
-        // Stepping onto an exit from the interior transfers the creep to another room.
-        for(let i=0;i<50;i++){
-          matrix.set(0,i,255);matrix.set(49,i,255);matrix.set(i,0,255);matrix.set(i,49,255);
-        }
-      }
-      return matrix;
+      return routes.borders(matrix,name,next=>allowed.has(next));
     }});
 }
 /** @param {RoomPosition} origin @param {RoomPosition} target @param {{x:number,y:number}[]} [slots] @param {()=>void} [onDeferred] @returns {number|null} */
@@ -213,4 +224,4 @@ function park(creep,anchor,memory,rendezvous=false){
     else approach(creep,target,0,memory);
   }
 }
-module.exports = {route,travel,enterRoom,approach,distance,park};
+module.exports = {recall,route,travel,enterRoom,approach,distance,park};

@@ -5,7 +5,7 @@ const territory = require('territory.policy');
  * @param {Room} room @param {BotMemory} memory
  */
 function observe(room, memory) {
-  if (!territory.contains(room.name, memory.block)) return;
+  if (!territory.operational(room.name, memory.block)) return;
   const controller = room.controller, structures = room.find(FIND_STRUCTURES);
   const hostiles = room.find(FIND_HOSTILE_CREEPS);
   /** @type {Record<string,number>} */
@@ -45,6 +45,12 @@ function observe(room, memory) {
     }).sort((a,b) => a.id.localeCompare(b.id)),
   };
   const info=memory.intel[room.name];
+  // Transit vision supplies threat and exit evidence, never a work survey.
+  if(!territory.contains(room.name,memory.block)){
+    const walls=structures.filter(s=>s.structureType===STRUCTURE_WALL).map(s=>({x:s.pos.x,y:s.pos.y}));
+    if(walls.length)info.wallAccess={home:memory.home||'',signature:'',tick:Game.time,walls,blocked:[]};
+    return;
+  }
   require('territory.access').observe(room,memory,info,structures,previous?.wallAccess);
   require('operations.keeper').observe(room,info,memory.block);
   if(controller && !controller.my && (!info.claimSurvey || Game.time-info.claimSurvey.tick>=500) &&

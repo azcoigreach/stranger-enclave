@@ -1,12 +1,25 @@
 'use strict';
 const movement=require('defense.movement');
+const territory=require('territory.policy');
+const support=['claimer','pioneer','supply','reliefWorker','reliefCarrier'];
 const roles=['bootstrap','miner','hauler','distributor','engineer','remoteMiner','remoteHauler','reserver','passageWorker'];
 /** Own the entire civilian turn during evacuation/return. Persist the original
  * work room across resets; a fallback becoming threatened forces reassessment.
  * @param {Creep} creep @param {BotMemory} memory @returns {boolean} */
 function run(creep,memory){
-  if(creep.spawning||!roles.includes(creep.memory.role||''))return false;
-  const home=creep.memory.home||'',username=movement.username(creep,memory);
+  if(creep.spawning)return false;
+  const home=creep.memory.home||'',role=creep.memory.role||'',here=creep.room.name;
+  // Highway contact warrants immediate escape, never a new defense incident.
+  if((roles.includes(role)||support.includes(role))&&memory.intel[here]?.hostiles?.some(require('defense.threat').armedProfile)&&
+     territory.highway(here,memory.block)){
+    const anchor=Game.rooms[home]?.controller;
+    creep.memory.task='DEFENSE_EVACUATE';
+    creep.memory.lastMove=anchor?.my?movement.move(creep,anchor.pos,3,memory,false,true):ERR_NO_PATH;
+    if(creep.memory.lastMove===ERR_NO_PATH)flee(creep,memory);
+    return true;
+  }
+  if(!roles.includes(role))return false;
+  const username=movement.username(creep,memory);
   const work=creep.memory.targetRoom||home,states=memory.defense?.rooms||{};
   const remoteIncident=work!==home && !Game.rooms[work]?.controller?.my && states[work] && states[work].mode!=='clear';
   let evacuation=creep.memory.evacuation;
@@ -53,7 +66,7 @@ function run(creep,memory){
  * immediate combat range, rejecting incomplete searches and forbidden rooms.
  * @param {Creep} creep @param {BotMemory} memory */
 function flee(creep,memory){
-  if(creep.fatigue||!require('territory.policy').contains(creep.room.name,memory.block))return;
+  if(creep.fatigue||!territory.operational(creep.room.name,memory.block))return;
   const hostiles=creep.room.find(FIND_HOSTILE_CREEPS).filter(require('defense.threat').armed);if(!hostiles.length)return;
   creep.memory.lastMove=movement.flee(creep,hostiles.map(c=>({pos:c.pos,range:5})));
 }

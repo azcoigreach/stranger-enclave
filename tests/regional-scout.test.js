@@ -407,7 +407,8 @@ test('identity falls back to current owned spawn and creep after loss of every v
 });
 
 test('a stranded scout with the original sponsor cannot suppress a funded stale-mine scout',()=>{
-  const {h,m,rooms,scout,request}=region(),a=rooms[0].room,c=scout(a,'absent'),n='E23S41';
+  // A single east exit to E23S41 must start in E22S41.
+  const {h,m,rooms,scout,request}=region(),a=rooms[1].room,c=scout(a,'absent'),n='E23S41';
   corridors(h,[[a.name,n]]);c.room={name:'E29S49'};c.pos=position(20,20,c.room.name);
   m.colonies[a.name].expansion.remotes=[{room:n,reason:'STALE_INTEL',delivered:100}];
   h.Game.time=10;request(a);h.Game.time=80;const wanted=request(a);

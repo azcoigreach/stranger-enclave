@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.146]
+
+- Allow scouts and authorized crews to travel through the surrounding highway ring and return to interior rooms. Retain highway observations, replan blocked crossings and keep claims, harvesting, construction and combat objectives inside the saved territory. Schema 2 needs no migration (#133).
+
+[PR #146](https://github.com/azcoigreach/stranger-enclave/pull/146)
+
 ## [0.2.124]
 
 - Coordinate regional scouts across healthy sponsors, recover from repeating border crossings and expose survey coverage, assignments and blockers through `scoutReport()` (#123). Disconnected regions share capacity, stranded scouts can be replaced, and campaign probes use bounded threat retries. An active probe preserves routine staffing, and a reversal near a corner cools the exit the scout was using.

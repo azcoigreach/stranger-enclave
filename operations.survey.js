@@ -1,5 +1,6 @@
 'use strict';
 const territory=require('territory.policy');
+const routes=require('territory.routes');
 const intel=require('territory.intel');
 const ranking=require('operations.ranking');
 const threat=require('defense.threat');
@@ -29,22 +30,21 @@ function release(c,m){
   if(target&&m.survey?.leases[target]?.scout===c.name)delete m.survey.leases[target];
   delete c.memory.targetRoom;delete c.memory.scoutSince;
 }
-/** Cardinal graph for the saved block. The exception for a former core permits only a destination.
+/** Cardinal graph through the operational area. The exception for a former core permits only a destination.
  * @param {BotMemory} m @param {string[]} origins @param {Record<string,number>} [edges] */
 function distances(m,origins,edges){
   const username=intel.username();
   /** @type {Record<string,number>} */const steps={};
-  const queue=[...origins];
+  const queue=origins.filter(n=>territory.operational(n,m.block));
   for(const name of queue)steps[name]=0;
   for(let i=0;i<queue.length;i++){
     const from=queue[i];
     for(const next of Object.values(Game.map.describeExits(from)||{})){
-      if(steps[next]!==undefined||!territory.contains(next,m.block)||(edges?.[from+'/'+next]||0)>Game.time)continue;
-      if(Game.map.getRoomStatus?.(next)?.status==='closed')continue;
+      if(steps[next]!==undefined||!routes.transit(next,m)||(edges?.[from+'/'+next]||0)>Game.time)continue;
       const info=m.intel[next];
       if(!intel.scoutDestination(info,username))continue;
       steps[next]=steps[from]+1;
-      if(!info||intel.safe(info,username,false))queue.push(next);
+      if(routes.scoutThrough(info,username))queue.push(next);
     }
   }
   return steps;
@@ -56,7 +56,7 @@ function sector(n,block){
 }
 /** @param {BotMemory} m */
 function objectives(m){
-  const homes=Object.keys(m.colonies).filter(n=>Game.rooms[n]?.controller?.my);
+  const homes=Object.keys(m.colonies).filter(n=>territory.contains(n,m.block)&&Game.rooms[n]?.controller?.my);
   const adjacent=new Set(homes.flatMap(n=>Object.values(Game.map.describeExits(n)||{})));
   const priority=new Set(),interrupted=new Set(),productive=new Set(),strategic=new Set(m.claimRanking?.resurvey||[]);
   for(const c of Object.values(m.colonies)){
@@ -130,9 +130,9 @@ function campaignDue(m){
 function plan(m){
   const objective=objectives(m),edges=m.survey?.edges,reach=distances(m,objective.homes,edges);
   const homes=[...new Set(Object.values(Game.spawns).filter(s=>s.my).map(s=>s.room.name))]
-    .filter(n=>sponsorReady(Game.rooms[n],m)).sort();
+    .filter(n=>territory.contains(n,m.block)&&sponsorReady(Game.rooms[n],m)).sort();
   const paths=homes.map(home=>distances(m,[home],edges));
-  const work=Object.keys(reach).filter(n=>!objective.homes.includes(n)&&paths.some(path=>path[n]!==undefined));
+  const work=Object.keys(reach).filter(n=>territory.contains(n,m.block)&&!objective.homes.includes(n)&&paths.some(path=>path[n]!==undefined));
   // Each serviceable component competes for one slot before a large region takes a second.
   // At saturation, missed visits accrue until the next replacement can move to the oldest component.
   const components=homes.map((home,i)=>({home,i,names:work.filter(n=>paths[i][n]!==undefined)}))
@@ -171,7 +171,7 @@ function plan(m){
 let cached;
 /** @param {BotMemory} m */
 function schedule(m){
-  const key=String(m.home)+'/'+(m.campaign?.recon||'')+'/'+Object.keys(m.colonies).length;
+  const key=[m.block.minX,m.block.minY,m.home].join('/')+'/'+(m.campaign?.recon||'')+'/'+Object.keys(m.colonies).length;
   if(!cached||cached.key!==key||Game.time<cached.tick||Game.time-cached.tick>=25)
     cached={key,tick:Game.time,value:plan(m)};
   return cached.value;
@@ -269,7 +269,7 @@ function reopened(room,m){
 }
 /** @param {Creep} c @param {BotMemory} m @param {string} from @param {string} to @param {string} reason @param {number} [duration] */
 function blockEdge(c,m,from,to,reason,duration=500){
-  if(!territory.contains(from,m.block)||!territory.contains(to,m.block)||from===to)return;
+  if(!territory.operational(from,m.block)||!territory.operational(to,m.block)||from===to)return;
   const edge=from+'/'+to,until=Game.time+duration;
   cached=undefined;
   (c.memory.scoutBlockedExits||={})[edge]=until;
@@ -338,6 +338,7 @@ function progress(c,m){
 }
 /** @param {Creep} c @param {BotMemory} m @param {string} n @param {SurveyLease['kind']} kind */
 function claim(c,m,n,kind){
+  if(!routes.destination(n,m))return false;
   const state=registry(m),held=state.leases[n];
   if(held&&held.scout!==c.name&&(held.pending||Game.creeps[held.scout]?.memory.targetRoom===n))return false;
   c.memory.targetRoom=n;c.memory.scoutSince=Game.time;
@@ -356,7 +357,7 @@ function choose(c,m){
   const zone=homeslots.length?homeslots[Math.max(0,peers.indexOf(c.name))%homeslots.length].sector:sector(home||here,m.block);
   const ordinaryTurn=(c.memory.surveyBurst||0)>=2;
   if(c.memory.surveyRetries)c.memory.surveyRetries=c.memory.surveyRetries.filter(entry=>entry.until>Game.time);
-  const candidates=Object.keys(paths).filter(n=>n!==here&&!objective.homes.includes(n)&&!state.leases[n]&&
+  const candidates=Object.keys(paths).filter(n=>n!==here&&routes.destination(n,m)&&!objective.homes.includes(n)&&!state.leases[n]&&
     (c.memory.scoutBlocked?.[n]||0)<=Game.time&&!c.memory.surveyRetries?.some(e=>e.from===here&&e.to===n)).map(n=>{
     const age=m.intel[n]?Game.time-m.intel[n].lastSeen:Infinity;
     const interval=horizon(n,reach[n]??paths[n],objective);

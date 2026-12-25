@@ -1,6 +1,7 @@
 'use strict';
 const runtime=require('core.runtime');
 const territory=require('territory.policy');
+const routes=require('territory.routes');
 const intel=require('territory.intel');
 const limit=30000;
 const bodyCost=750;
@@ -9,13 +10,13 @@ const bodyCost=750;
 /** @param {BotMemory} m @param {string} name @param {string} home */
 function permitted(m,name,home){
   const info=m.intel[name],incident=m.defense?.rooms[name];
-  return territory.contains(name,m.block)&&intel.safe(info,intel.username())&&
+  return routes.transit(name,m)&&intel.safe(info,intel.username())&&
     (!incident||incident.mode==='clear')&&!Game.rooms[name]?.controller?.safeMode;
 }
 /** Only abandoned, finite-hit constructed walls outside owned rooms qualify.
  * @param {StructureWall} wall @param {Room} room @param {BotMemory} m */
 function removable(wall,room,m){
-  if(room.controller?.owner||wall.ticksToLive!==undefined||!Number.isFinite(wall.hits)||wall.hits<=0||!Number.isFinite(wall.hitsMax)||wall.effects?.length)return false;
+  if(!territory.contains(room.name,m.block)||room.controller?.owner||wall.ticksToLive!==undefined||!Number.isFinite(wall.hits)||wall.hits<=0||!Number.isFinite(wall.hitsMax)||wall.effects?.length)return false;
   const record=m.colonies[room.name];
   return ![...(record?.layout?.buildings||[]),...(record?.perimeter?.tiles||[]),...(record?.mature?.buildings||[]),
     ...(record?.perimeterMigration?.legacyWalls||[]),...(record?.perimeterMigration?.conversions||[])]
@@ -38,7 +39,7 @@ function search(m,g,from,to,range,strength,excluded,opened,occupied=false){
       const room=Game.rooms[name],matrix=new PathFinder.CostMatrix();
       if(!room){
         for(const p of m.intel[name]?.wallAccess?.walls||[])matrix.set(p.x,p.y,255);
-        return matrix;
+        return routes.borders(matrix,name,next=>territory.operational(next,m.block));
       }
       for(const s of room.find(FIND_STRUCTURES)){
         if(s.structureType===STRUCTURE_ROAD){if(!matrix.get(s.pos.x,s.pos.y))matrix.set(s.pos.x,s.pos.y,1);continue;}
@@ -56,7 +57,7 @@ function search(m,g,from,to,range,strength,excluded,opened,occupied=false){
         matrix.set(obj.pos.x,obj.pos.y,255);
       if(occupied)for(const c of [...room.find(FIND_CREEPS),...room.find(FIND_POWER_CREEPS)])
         if(key(c.pos)!==key(from))matrix.set(c.pos.x,c.pos.y,255);
-      return matrix;
+      return routes.borders(matrix,name,next=>territory.operational(next,m.block));
     }});
   const path=result.path,barriers=path.flatMap(p=>{const wall=walls.get(key(p));return wall?[wall]:[];});
   return {result,barriers};
@@ -68,7 +69,7 @@ function search(m,g,from,to,range,strength,excluded,opened,occupied=false){
  * @returns {WallCheck | {reason:'OPEN';distance:number}} */
 function plan(m,g,origin,strength,committedWalls){
   const target=new RoomPosition(g.x,g.y,g.room),empty=new Set();
-  if(!permitted(m,g.home,g.home)||!permitted(m,g.room,g.home)||!Game.rooms[g.room]||
+  if(!routes.destination(g.room,m)||!routes.destination(g.home,m)||!permitted(m,g.home,g.home)||!permitted(m,g.room,g.home)||!Game.rooms[g.room]||
     m.intel[g.room]?.lastSeen!==Game.time||!runtime.optionalWorkAllowed())return {reason:'DEFERRED'};
   const direct=search(m,g,origin,target,g.range,0,empty).result;
   if(!direct.incomplete){
@@ -128,6 +129,7 @@ function floor(m,g){
 }
 /** @param {BotMemory} m @param {PassageGoal} goal */
 function propose(m,goal){
+  if(!routes.destination(goal.room,m)||!routes.destination(goal.home,m))return;
   const job=m.passage;
   if(job){
     if(job.goal.room===goal.room&&job.goal.home===goal.home&&!job.objectives.includes(goal.id))job.objectives.push(goal.id);
@@ -172,7 +174,7 @@ function update(m){
   }
   const j=m.passage;if(!j)return;
   const g=j.goal,room=Game.rooms[g.home],store=room?.storage;
-  if(g.kind==='access' && Game.rooms[g.room]?.controller?.owner){
+  if(!routes.destination(g.room,m)||g.kind==='access' && Game.rooms[g.room]?.controller?.owner){
     const worker=j.worker && Game.creeps[j.worker];if(worker){worker.memory.passageReturn=true;if(worker.memory.role==='passageWorker')worker.memory.role='engineer';}
     delete m.passage;return;
   }
@@ -207,7 +209,7 @@ function update(m){
   // Only the worker's fresh observation can authorize dismantling.
   if(g.kind==='access' && j.approach && (!Game.rooms[g.room] || !Game.rooms[j.approach.roomName])){
     j.reason=c?'APPROACH':canHire?'FUNDED':'WORKER_LOST';
-    if(c && !c.spawning && !c.memory.evacuation && permitted(m,c.room.name,g.home) &&
+    if(c && !c.spawning && !c.memory.evacuation && !require('movement.yield').held(c) && permitted(m,c.room.name,g.home) &&
        store.store.energy>=floor(m,g)){
       const p=j.approach;
       const route=search(m,g,c.pos,new RoomPosition(p.x,p.y,p.roomName),1,0,new Set(),undefined,true).result;
@@ -232,7 +234,7 @@ function update(m){
   j.wall=result.wall.id;j.approach=result.wall.pos;j.walls=result.walls;j.expected=result.ticks;
   if(access?.plan){access.plan.wall=result.wall.id;access.plan.hits=result.wall.hits;}
   j.reason=c?'APPROACH':canHire?'FUNDED':'WORKER_LOST';
-  if(!c||c.spawning||c.memory.evacuation)return;
+  if(!c||c.spawning||c.memory.evacuation||require('movement.yield').held(c))return;
   const targetWall=result.wall;
   if(!permitted(m,c.room.name,g.home)||!m.colonies[g.home]?.budget||
     store.store.energy<floor(m,g)){j.reason='DEFERRED';return;}

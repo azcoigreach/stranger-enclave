@@ -1,18 +1,19 @@
 'use strict';
+const territory=require('territory.policy');
 const threat=require('defense.threat');
 const movement=require('defense.movement');
 /** A self-sufficient fighter never chases beyond its assigned room. A lost
  * advantage causes retreat; pending reinforcements are not counted as cover.
  * @param {Creep} creep @param {BotMemory} memory */
 function run(creep,memory){
-  if(creep.spawning||!require('territory.policy').contains(creep.room.name,memory.block))return;
-  const name=creep.memory.defenseRoom,incident=name&&memory.defense?.rooms[name];
+  if(creep.spawning||!territory.operational(creep.room.name,memory.block))return;
+  const name=creep.memory.defenseRoom,incident=name&&territory.contains(name,memory.block)&&memory.defense?.rooms[name];
   const profile=threat.profile(creep);
   if(profile.heal>0&&creep.hits<creep.hitsMax)creep.memory.lastAction=creep.heal(creep);
   if(threat.needsRecovery(creep,profile,memory.intel[creep.room.name]?.hostiles||[])){
     creep.memory.task='DEFENSE_RECOVER';
     const enemies=creep.room.find(FIND_HOSTILE_CREEPS);
-    const shot=profile.ranged && threat.targets(enemies,creep.room).find(c=>creep.pos.inRangeTo(c,3));
+    const shot=territory.contains(creep.room.name,memory.block)&&profile.ranged && threat.targets(enemies,creep.room).find(c=>creep.pos.inRangeTo(c,3));
     if(shot)creep.memory.lastAction=creep.rangedAttack(shot);
     if(profile.heal){
       creep.memory.lastMove=movement.disengage(creep,enemies);
