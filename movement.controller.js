@@ -49,11 +49,11 @@ function run(colony, block, reservations) {
         }
         for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
           const next = { x: current.x + dx, y: current.y + dy }, tile = key(next);
-          if (seen.has(tile) || reserved.has(tile) || blocked.has(tile) || next.x <= 0 || next.y <= 0 || next.x >= 49 || next.y >= 49 ||
+          if (yielding.denied(carrier,next) || seen.has(tile) || reserved.has(tile) || blocked.has(tile) || next.x <= 0 || next.y <= 0 || next.x >= 49 || next.y >= 49 ||
               center.getRangeTo(next.x, next.y) > 4 || (terrain.get(next.x, next.y) & TERRAIN_MASK_WALL)) continue;
           const occupant = occupied.get(tile);
           if (!allowSwap && (occupant || reservedStations.has(tile))) continue;
-          if (occupant && (!colony.workers.includes(occupant) ||
+          if (occupant && (yielding.denied(occupant,carrier.pos) || !colony.workers.includes(occupant) ||
               occupant.memory.role !== 'bootstrap' || occupant.memory.home !== colony.room.name || occupant.spawning ||
               occupant.fatigue || yielding.held(occupant) || !occupant.getActiveBodyparts(MOVE) || reservations.has(`traffic:${occupant.id}`))) continue;
           seen.add(tile); queue.push({ ...next, first: current.first || next });

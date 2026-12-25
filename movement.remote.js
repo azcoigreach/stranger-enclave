@@ -88,6 +88,7 @@ function walk(creep,target,range,memory,scout=false){
     const at=steps.findIndex(p=>p.roomName===creep.pos.roomName&&p.x===creep.pos.x&&p.y===creep.pos.y),step=steps[at+1];
     if(!step)return ERR_NOT_FOUND;
     if(step.roomName===creep.room.name){
+      if(yielding.denied(creep,step))return ERR_BUSY;
       const occupants=[...creep.room.find(FIND_CREEPS),...creep.room.find(FIND_POWER_CREEPS),...Object.values(Game.creeps).filter(c=>c.room.name===creep.room.name)];
       if(occupants.some(c=>c!==creep&&c.pos.x===step.x&&c.pos.y===step.y)){
         if(creep.room.controller?.my && yielding.access(creep,step,0,require('colony.snapshot').create(creep.room)) || yielding.pass(creep,step)){
@@ -104,7 +105,9 @@ function walk(creep,target,range,memory,scout=false){
     const result=follow(saved.path);if(result!==ERR_NOT_FOUND && result!==ERR_BUSY){creep.memory.lastMove=result;return result;}
   }
   travelPaths.delete(creep.name);
-  let result=search(creep.pos,target,range,true);
+  let result=search(creep.pos,target,range,true,undefined,creep);
+  // A transient mining claim cannot establish a structural route failure.
+  // The step check above still protects claimed tiles on this static fallback.
   if(result.incomplete)result=search(creep.pos,target,range);
   if(result.incomplete || !result.path.length){
     if(scout&&creep.memory.role==='scout'&&Game.rooms[next]&&territory.contains(next,memory.block))
@@ -132,9 +135,9 @@ function approach(creep,target,range,memory) {
   return creep.moveTo(target,{range,maxRooms:1,reusePath:3,ignoreCreeps:false});
 }
 /** Actual terrain route, used before committing a remote. Impassable structures affect the estimate.
- * @param {RoomPosition} origin @param {RoomPosition} target @param {number} range @param {boolean} [occupied] @param {{x:number,y:number}[]} [slots]
+ * @param {RoomPosition} origin @param {RoomPosition} target @param {number} range @param {boolean} [occupied] @param {{x:number,y:number}[]} [slots] @param {Creep} [traveler]
  */
-function search(origin,target,range,occupied=false,slots) {
+function search(origin,target,range,occupied=false,slots,traveler) {
   const allowed = new Set([origin.roomName,target.roomName]);
   return PathFinder.search(origin,{pos:target,range},{maxRooms:2,maxOps:20000,plainCost:1,swampCost:5,
     roomCallback:name => {
@@ -147,6 +150,7 @@ function search(origin,target,range,occupied=false,slots) {
         }
         for (const s of [...room.find(FIND_SOURCES),...room.find(FIND_MINERALS)]) matrix.set(s.pos.x,s.pos.y,255);
         if (room.controller) matrix.set(room.controller.pos.x,room.controller.pos.y,255);
+        if(traveler && name===traveler.room.name)yielding.avoid(traveler,matrix);
         if(occupied)for(const c of [...room.find(FIND_CREEPS),...room.find(FIND_POWER_CREEPS),...Object.values(Game.creeps).filter(c=>c.room.name===name)]){
           if(c.pos.roomName!==origin.roomName||c.pos.x!==origin.x||c.pos.y!==origin.y)matrix.set(c.pos.x,c.pos.y,255);
         }

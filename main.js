@@ -105,6 +105,7 @@ module.exports.loop = function loop() {
     runtime.guard(memory, `links:${name}`, () => links.run(colony,record));
     runtime.guard(memory, `spawn:${name}`, () => spawning.run(colony, memory, record));
     colony.workers=colony.workers.filter(c=>!evacuated.has(c.name)&&memory.passage?.worker!==c.name);
+    runtime.guard(memory, `mining-access:${name}`, () => require('economy.mining').prepare(colony,record));
     runtime.guard(memory, `controller-traffic:${name}`, () => controllerTraffic.run(colony, memory.block, deliveries));
     for (const creep of colony.workers) {
       runtime.guard(memory, `worker:${creep.name}`, () => workers.run(creep, colony, memory.block, deliveries));

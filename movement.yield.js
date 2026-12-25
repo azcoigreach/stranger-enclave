@@ -4,11 +4,79 @@
 let tick=-1;
 /** @type {Set<string>} */ let heldNames=new Set();
 /** @type {Set<string>} */ let reservedTiles=new Set();
-function reset() {if(tick!==Game.time){tick=Game.time;heldNames=new Set();reservedTiles=new Set();}}
+/** @type {Map<string,Array<{pos:RoomPosition,owner:Creep}>>} */ const claims=new Map();
+function reset() {if(tick!==Game.time){tick=Game.time;claims.clear();heldNames=new Set();reservedTiles=new Set();}}
 /** @param {Creep} creep */
 function held(creep) {reset();return heldNames.has(creep.name);}
 /** @param {RoomPosition} p */
 const key=p=>`${p.roomName}:${p.x},${p.y}`;
+/** Protect only assigned destinations and coordinated steps. Rebuild from vision every tick.
+ * @param {RoomPosition} pos @param {Creep} owner */
+function reserve(pos,owner) {
+  reset();
+  if (reservedTiles.has(key(pos))) return false;
+  reservedTiles.add(key(pos));
+  const room = claims.get(pos.roomName) || [];
+  room.push({pos,owner});
+  claims.set(pos.roomName,room);
+  return true;
+}
+
+/** @param {Creep} c @param {{x:number,y:number}} p */
+function denied(c,p) {
+  reset();
+  return !!claims.get(c.room.name)?.some(r=>r.owner!==c && r.pos.x===p.x && r.pos.y===p.y);
+}
+
+/** Also invalidate native path reuse one step before a protected tile.
+ * @param {Creep} c @param {CostMatrix} [matrix] */
+function avoid(c,matrix) {
+  reset();
+  let near=false;
+  for (const r of claims.get(c.room.name) || []) if (r.owner!==c) {
+    if (matrix) matrix.set(r.pos.x,r.pos.y,255);
+    if (c.pos.inRangeTo(r.pos,1)) near=true;
+  }
+  return near;
+}
+
+/** Trade adjacent positions on a checked route, including in a one-wide tunnel.
+ * Only the next tick's positions can confirm that both accepted intents resolved.
+ * @param {Creep} miner @param {Creep} blocker @param {ColonySnapshot} colony @param {boolean} retry */
+function swap(miner,blocker,colony,retry) {
+  if ([miner,blocker].some(c=>held(c) || c.spawning || c.memory.evacuation ||
+      c.room.name!==c.memory.home || !c.getActiveBodyparts(MOVE))) return 'PROTECTED';
+  if (miner.fatigue || blocker.fatigue) return 'FATIGUE';
+  if (!miner.pos.inRangeTo(blocker,1) || denied(miner,blocker.pos)) return 'RESERVED';
+  const origin=miner.pos;
+  const unsafe=origin.x===0 || origin.x===49 || origin.y===0 || origin.y===49 ||
+    colony.sites.some(s=>s.pos.inRangeTo(origin,0) && OBSTACLE_OBJECT_TYPES.some(t=>t===s.structureType));
+  // If a reciprocal move failed, clear a different free tile on the next attempt.
+  // In a tunnel a direct swap remains legal even with no free parking.
+  let exit;
+  if (retry || unsafe || reservedTiles.has(key(origin))) {
+    const blocked=new Set([...colony.sites,...colony.structures,...colony.sources,colony.controller,
+      ...colony.room.find(FIND_MINERALS),...colony.room.find(FIND_CREEPS),...colony.room.find(FIND_POWER_CREEPS),
+      ...colony.workers].map(o=>key(o.pos)));
+    const terrain=colony.room.getTerrain();
+    exit=require('planning.grid').neighbors(blocker.pos.y*50+blocker.pos.x)
+      .map(i=>colony.room.getPositionAt(i%50,Math.floor(i/50)))
+      .find(p=>p && p.x>0 && p.y>0 && p.x<49 && p.y<49 && !(terrain.get(p.x,p.y)&TERRAIN_MASK_WALL) &&
+        !blocked.has(key(p)) && !reservedTiles.has(key(p)));
+  }
+  if (!exit && unsafe) return 'UNSAFE';
+  const to=exit || origin;
+  if (!reserve(to,blocker)) return 'RESERVED';
+  hold(miner);
+  hold(blocker);
+  miner.memory.task='CLAIM_MINING_SLOT';
+  blocker.memory.task='YIELD_MINING_SLOT';
+  miner.memory.lastMove=miner.move(miner.pos.getDirectionTo(blocker.pos));
+  if (miner.memory.lastMove!==OK) return 'REJECTED';
+  blocker.memory.lastMove=blocker.move(blocker.pos.getDirectionTo(to));
+  return blocker.memory.lastMove!==OK ? 'REJECTED' : exit ? 'YIELD' : 'SWAP';
+}
+
 /** @param {Creep} creep @param {RoomPosition} target @param {number} range @param {ColonySnapshot} colony */
 function access(creep,target,range,colony) {
   reset();
@@ -120,4 +188,4 @@ function clearSites(colony) {
     }
   }
 }
-module.exports={held,hold,access,pass,clearSites};
+module.exports={reserve,denied,avoid,swap,held,hold,access,pass,clearSites};

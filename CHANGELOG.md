@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.147]
+
+- Give local miners priority over waiting haulers, recover occupied stations automatically and expose verified harvest and access delays in room reports. Keep the last open pickup lane clear during miner handoffs. Reserve one pickup per adjacent empty hauler and time replacements for the empty approach, retaining the original travel estimate for older demand plans. Compatible with schema 2, with no Memory reset (#139).
+
+[PR #147](https://github.com/azcoigreach/stranger-enclave/pull/147)
+
 ## [0.2.146]
 
 - Allow scouts and authorized crews to travel through the surrounding highway ring and return to interior rooms. Retain highway observations, replan blocked crossings and keep claims, harvesting, construction and combat objectives inside the saved territory. Schema 2 needs no migration (#133).

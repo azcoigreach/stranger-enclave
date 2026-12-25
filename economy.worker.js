@@ -76,6 +76,7 @@ function gather(creep, colony, block) {
  * @param {Map<string, number>} deliveries Tick-local reservations, shared by the colony.
  */
 function run(creep, colony, block, deliveries) {
+  if (!colony.miningPrepared) mining.prepare(colony);
   if (yielding.held(creep)) return;
   if (creep.spawning || deliveries.has(`traffic:${creep.id}`)) return;
   if (creep.room.name !== creep.memory.home) { creep.memory.task = 'OUTSIDE_HOME'; return; }

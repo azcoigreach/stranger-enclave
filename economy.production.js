@@ -11,7 +11,8 @@ function request(colony, plan) {
   const viable = (/** @type {Creep} */ c, /** @type {number} */ travel) =>
     c.spawning || (c.ticksToLive || 0) > c.body.length * CREEP_SPAWN_TIME + travel + 10;
   const assigned = (/** @type {string} */ role, /** @type {SourceDemand} */ source) =>
-    colony.workers.filter(c => c.memory.role === role && c.memory.sourceId === source.id && viable(c, source.travel));
+    colony.workers.filter(c => c.memory.role === role && c.memory.sourceId === source.id &&
+      viable(c, role === 'hauler' ? (source.haulTravel ?? source.travel) : source.travel));
   /** @type {SpawnRequest[]} */
   const requests = [];
   for (const source of plan.sources.filter(s => s.reachable)) {
