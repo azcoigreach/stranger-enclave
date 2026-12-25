@@ -334,3 +334,55 @@ test('the handoff does not stage a replacement in the only pickup lane',()=>{
   assert.equal(incoming.calls.length,0);
   assert.equal(miner.calls[0].action,'harvest');
 });
+
+test('an older demand plan counts the current hauler until its original replacement deadline',()=>{
+  const {h,room,source,haul}=setup();
+  const colony=h.load('colony.snapshot').create(room);
+  const route={id:source.id,work:4,carry:1,travel:12,reachable:true,slots:1};
+  const request=()=>h.load('economy.production').request(colony,{sources:[route],workerWork:0});
+  haul.ticksToLive=29;
+  assert.equal(request(),null);
+  haul.ticksToLive=28;
+  assert.equal(request().role,'hauler');
+  route.haulTravel=0;
+  assert.equal(request(),null,'an explicit zero-step approach overrides the older travel estimate');
+});
+
+for (const first of ['near','far']) for (const kind of ['drop','container']) {
+  test(first+' first: adjacent carrier cannot cover both a large drop and a small '+kind,()=>{
+    const {h,miner,haul,add,objects,room,at}=setup();
+    [miner.pos,haul.pos]=[haul.pos,miner.pos];
+    const far=add('far','hauler',20,30);
+    const small={id:'small',pos:miner.pos,amount:8,resourceType:'energy'};
+    const large={id:'large',pos:at(11,30),amount:50,resourceType:'energy'};
+    objects[h.constants.FIND_DROPPED_RESOURCES]=kind==='drop' ? [small,large] : [large];
+    if(kind==='container') objects[h.constants.FIND_STRUCTURES].push({
+      id:'small',structureType:'container',pos:miner.pos,store:store(8,2000)});
+    far.actionResults.pickup=far.actionResults.withdraw=-9;
+    const colony=h.load('colony.snapshot').create(room), jobs=new Map();
+    const block=h.load('territory.policy').blockFor(room.name);
+    for (const c of first==='near' ? [haul,far] : [far,haul]) h.load('economy.hauler').run(c,colony,block,jobs);
+    assert.equal(haul.calls[0]?.target.id,'large');
+    assert.equal(far.calls[0]?.target.id,'small');
+    assert.equal(jobs.get('pickup:large'),50);
+    assert.equal(jobs.get('pickup:small'),8);
+    assert.equal(haul.calls.length,1);
+  });
+}
+
+test('a failed adjacent pickup releases only that claim for the next carrier',()=>{
+  const {h,miner,haul,add,objects,room}=setup();
+  [miner.pos,haul.pos]=[haul.pos,miner.pos];
+  const far=add('far','hauler',20,30);
+  objects[h.constants.FIND_DROPPED_RESOURCES]=[{id:'output',pos:miner.pos,amount:18,resourceType:'energy'}];
+  haul.actionResults.pickup=-7;
+  far.actionResults.pickup=-9;
+  const colony=h.load('colony.snapshot').create(room), jobs=new Map([['pickup:output',10]]);
+  const block=h.load('territory.policy').blockFor(room.name);
+  const run=c=>h.load('economy.hauler').run(c,colony,block,jobs);
+  run(haul);
+  assert.equal(jobs.get('pickup:output'),10);
+  run(far);
+  assert.equal(far.calls[0].target.id,'output');
+  assert.equal(jobs.get('pickup:output'),18);
+});

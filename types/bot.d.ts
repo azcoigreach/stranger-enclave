@@ -49,7 +49,7 @@ interface ColonyRecord {
     stations:Array<{name:string;x:number;y:number;occupant?:string;blocked:number;action:string}>}>;
 }
 interface MiningAssignment { next?:PathStep; source: Source; pos: {x:number; y:number} }
-interface SourceDemand { haulTravel:number; slots: number; id: Id<Source>; work: number; carry: number; travel: number; reachable: boolean; income: number }
+interface SourceDemand { haulTravel?:number; slots: number; id: Id<Source>; work: number; carry: number; travel: number; reachable: boolean; income: number }
 interface EconomyDemand { specialized: boolean; sources: SourceDemand[]; workerWork: number; income: number }
 interface SpawnRequest { industryDraw?:number; defenseRoom?:string; sponsor?:string; role: string; targetRoom?: string; sourceId?: Id<Source>; body: BodyPartConstant[]; priority: number; reason: string }
 interface EconomyWindow { ticks: number; harvested: number; upgradeEnergy: number; workSpent?:number; towerRefill?:number; busyTicks?:number; spawnTicks?:number; bySource: Record<string, number> }
@@ -127,7 +127,11 @@ interface CreepMemory { missionId?:string;
   lastAction?: number;
   motion?: { previousX?:number;previousY?:number;recoverUntil?:number; x: number; y: number; tick: number; stuck: number };
 }
+interface LocalPickup {
+  target: Resource | StructureContainer; key: string; amount: number; range: number;
+}
 interface ColonySnapshot {
+  pickups?: {reservations: Map<string,number>; planned: Set<string>; claims: Map<string,LocalPickup>};
   upgraders?: Creep[];
   miningPrepared?: boolean;
   mining?: Map<string, MiningAssignment>;

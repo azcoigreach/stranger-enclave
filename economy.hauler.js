@@ -233,6 +233,50 @@ function waitForOutput(creep,colony,source,block,reservations) {
   }
 }
 
+/** Rank collectible energy per approach step plus the pickup tick. Keep
+ * containers behind drops, including loose energy within immediate reach.
+ * @param {Creep} creep @param {Source} source @param {Resource[]} drops
+ * @param {StructureContainer[]} containers @param {Map<string,number>} reservations
+ * @returns {LocalPickup[]} */
+function pickups(creep,source,drops,containers,reservations) {
+  const free=creep.store.getFreeCapacity(RESOURCE_ENERGY);
+  /** @param {Resource | StructureContainer} target */
+  const job=target=>{
+    const key='pickup:'+target.id;
+    const stock='structureType' in target ? target.store.getUsedCapacity(RESOURCE_ENERGY) : target.amount;
+    const amount=Math.min(free,stock-(reservations.get(key) || 0));
+    const range=creep.pos.getRangeTo(target);
+    return {target,key,amount,range,score:amount/Math.max(1,range)};
+  };
+  const jobs=drops.filter(d=>d.pos.inRangeTo(source,2) || creep.pos.inRangeTo(d,1))
+    .map(job).filter(j=>j.amount>0)
+    .sort((a,b)=>b.score-a.score || a.range-b.range || a.target.id.localeCompare(b.target.id));
+  return jobs.concat(containers.map(job).filter(j=>j.amount>0));
+}
+
+/** Reserve one actual first choice for each adjacent empty carrier before
+ * travelers compete for the remainder. Only the owner executes its intent.
+ * @param {ColonySnapshot} colony @param {Source} source @param {Resource[]} drops
+ * @param {StructureContainer[]} containers @param {Map<string,number>} reservations */
+function adjacentPickups(colony,source,drops,containers,reservations) {
+  if (!drops.length && !containers.length) return;
+  if (colony.pickups?.reservations!==reservations)
+    colony.pickups={reservations,planned:new Set(),claims:new Map()};
+  const {planned,claims}=colony.pickups;
+  if (planned.has(source.id)) return claims;
+  planned.add(source.id);
+  for (const c of colony.workers) {
+    if (c.memory.role!=='hauler' || c.memory.sourceId!==source.id || c.store.energy ||
+        !demand.canCarry(c) || require('movement.yield').held(c) || reservations.has('traffic:'+c.id)) continue;
+    if (!drops.some(d=>c.pos.inRangeTo(d,1)) && !containers.some(s=>c.pos.inRangeTo(s,1))) continue;
+    const best=pickups(c,source,drops,containers,reservations)[0];
+    if (!best || best.range>1) continue;
+    reservations.set(best.key,(reservations.get(best.key) || 0)+best.amount);
+    claims.set(c.name,best);
+  }
+  return claims;
+}
+
 /** Source-assigned hauling. Per-tick reservations coordinate both pickup and delivery.
  * Carries energy to spawn/extensions, then towers to capacity, then low worker buffers and storage.
  * @param {Creep} creep @param {ColonySnapshot} colony @param {BlockBounds} block
@@ -256,41 +300,25 @@ function run(creep, colony, block, reservations) {
   const source = colony.sources.find(s => s.id === creep.memory.sourceId);
   if (!source) { creep.memory.task = 'HAUL_SOURCE_MISSING'; return; }
   if (!creep.memory.working) {
-    const free = creep.store.getFreeCapacity(RESOURCE_ENERGY);
-    // A remote reservation for a small pile can starve a carrier already in reach.
-    /** @param {RoomPosition} pos @param {number} remaining */
-    const covered=(pos,remaining)=>!creep.pos.inRangeTo(pos,1) && colony.workers.some(c=>
-      c.memory.role==='hauler' && c.memory.sourceId===source.id && c.pos.inRangeTo(pos,1) &&
-      !c.store.energy && c.store.getFreeCapacity(RESOURCE_ENERGY)>=remaining && demand.canCarry(c) &&
-      !require('movement.yield').held(c) && !reservations.has('traffic:'+c.id));
-    const drops = colony.room.find(FIND_DROPPED_RESOURCES)
-      .filter(drop => drop.resourceType === RESOURCE_ENERGY && (drop.pos.inRangeTo(source, 2) || creep.pos.inRangeTo(drop, 1)))
-      .map(drop => {
-        const range = creep.pos.getRangeTo(drop);
-        const key = `pickup:${drop.id}`, reserved = reservations.get(key) || 0;
-        const amount = Math.min(free, drop.amount - reserved);
-        // Pickup has range one. Compare collectible energy per approach step plus the pickup tick.
-        return {drop, key, reserved, amount, range, score: amount / Math.max(1, range)};
-      })
-      .filter(job => job.amount > 0 && !covered(job.drop.pos,job.drop.amount-job.reserved))
-      .sort((a,b) => b.score - a.score || a.range - b.range || a.drop.id.localeCompare(b.drop.id));
-    for (const job of drops) {
-      creep.memory.task = 'HAUL_PICKUP';
-      creep.memory.lastAction = creep.pickup(job.drop);
-      if (creep.memory.lastAction === ERR_NOT_IN_RANGE && movement.move(creep, job.drop.pos, 1, block) === ERR_NO_PATH) continue;
-      reservations.set(job.key, job.reserved + job.amount);
-      return;
-    }
-    const container = colony.structures.find(s => s.structureType === STRUCTURE_CONTAINER &&
-      s.pos.inRangeTo(source, 2) && s.store.getUsedCapacity(RESOURCE_ENERGY) > (reservations.get(`pickup:${s.id}`) || 0) &&
-      !covered(s.pos,s.store.getUsedCapacity(RESOURCE_ENERGY)-(reservations.get(`pickup:${s.id}`) || 0)));
-    if (container && container.structureType === STRUCTURE_CONTAINER) {
-      const amount = Math.min(creep.store.getFreeCapacity(RESOURCE_ENERGY),
-        container.store.getUsedCapacity(RESOURCE_ENERGY) - (reservations.get(`pickup:${container.id}`) || 0));
-      reservations.set(`pickup:${container.id}`, (reservations.get(`pickup:${container.id}`) || 0) + amount);
-      creep.memory.task = 'HAUL_WITHDRAW';
-      creep.memory.lastAction = creep.withdraw(container, RESOURCE_ENERGY, amount);
-      if (creep.memory.lastAction === ERR_NOT_IN_RANGE) movement.move(creep, container.pos, 1, block);
+    const drops=colony.room.find(FIND_DROPPED_RESOURCES).filter(d=>d.resourceType===RESOURCE_ENERGY);
+    const containers=colony.structures.filter(/** @returns {s is StructureContainer} */ s=>
+      s.structureType===STRUCTURE_CONTAINER && s.pos.inRangeTo(source,2));
+    const claim=adjacentPickups(colony,source,drops,containers,reservations)?.get(creep.name);
+    for (const job of claim ? [claim] : pickups(creep,source,drops,containers,reservations)) {
+      const {target,amount,key}=job;
+      const container='structureType' in target;
+      creep.memory.task=container ? 'HAUL_WITHDRAW' : 'HAUL_PICKUP';
+      const result=container ? creep.withdraw(target,RESOURCE_ENERGY,amount) : creep.pickup(target);
+      creep.memory.lastAction=result;
+      const reserved=reservations.get(key) || 0;
+      if (result!==OK && (result!==ERR_NOT_IN_RANGE || movement.move(creep,target.pos,1,block)===ERR_NO_PATH)) {
+        if (claim) {
+          if (reserved>amount) reservations.set(key,reserved-amount);
+          else reservations.delete(key);
+        }
+        continue;
+      }
+      if (!claim) reservations.set(key,reserved+amount);
       return;
     }
     if (!energy && !suppliesStorage(colony, creep) && withdrawForDemand(creep, colony, block, reservations)) return;
