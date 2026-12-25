@@ -57,3 +57,13 @@ Both findings reproduced on `6967ad3`. A hand-built plan without `haulTravel` tr
 With eight energy beside a 50-energy pile, the old filter could exclude both jobs on behalf of one adjacent hauler. The new tests require one reservation per job in both carrier orders, repeat the smaller job with a container, and verify that a failed pickup releases only its own share. In a stock comparison, adding an empty CARRY/MOVE hauler named `far` at (39,27) and drops of 8 at (42,28) and 50 at (43,27) to the default seed changed its first task from storage withdrawal to pickup. The adjacent carrier had 50 energy on tick 2. The separate split-miner fixture still filled from 155 to 300 by tick 3.
 
 The review build passed 737 tests and deterministic replay. Fresh 3,500-tick blocked and healthy worlds passed the same checker against the original dev controls, including the separate reverse-order test. The blocked run harvested 33,664 and delivered 29,492, with one obstruction tick, 1,742 controller gain, 18,654 build progress, 8,050 spawn energy, 2.225 mean CPU and 25,107 final Memory characters. The healthy run harvested 70,270 and delivered 59,075 with no blocked station, 23,418 controller gain, 20,000 build progress, 13,750 spawn energy, 4.192 mean CPU and 28,772 final characters.
+
+## Replacement access review
+
+On `23afa9a` the adjacent swap already reserved the destination once and issued both steps. A targeted test instruments the reservation in the isolated VM and verifies ownership and both directions. The second reservation only runs on an intermediate approach step.
+
+Three regressions failed on that revision when a hauler, visiting creep or power creep occupied one of two entrances. The revised staging check counts all visible occupants and local workers. Each case now keeps the last entrance clear and resumes staging when the occupant leaves across a global reset.
+
+A separate 50-tick stock test limited access to (11,29) and (11,30), placed a collector at (11,30), the outgoing miner at (10,30) through tick 15 and a five-WORK replacement at (11,27). The reviewed build occupied the last entrance at tick 7. With the fix the replacement stayed back until the incumbent expired. This preserved access at the cost of 11 idle harvest ticks instead of one in this constrained layout. The next harvest event appeared at tick 28.
+
+The 741-test suite and deterministic replay passed. In fresh 3,500-tick standard worlds, the blocked case harvested 33,664 and delivered 29,492 with one obstruction tick. The healthy case harvested 70,270 and delivered 58,730 with no obstruction. Both role orders still reached the station on tick 2 and confirmed harvest on tick 3.

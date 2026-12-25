@@ -23,7 +23,8 @@ function run(creep, colony, block) {
       if (!incumbent || creep.pos.inRangeTo(incumbent,1)) return;
       const terrain = colony.room.getTerrain();
       const blocked = [...colony.structures,...colony.sites,...colony.sources,colony.controller,
-        ...colony.room.find(FIND_MINERALS),...colony.workers.filter(c=>c.memory.role==='miner')];
+        ...colony.room.find(FIND_MINERALS),...colony.room.find(FIND_CREEPS),
+        ...colony.room.find(FIND_POWER_CREEPS),...colony.workers];
       const access = require('planning.grid').neighbors(incumbent.pos.y*50+incumbent.pos.x)
         .filter(i=>{
           const x=i%50, y=Math.floor(i/50);

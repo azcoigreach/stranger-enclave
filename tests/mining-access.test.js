@@ -386,3 +386,41 @@ test('a failed adjacent pickup releases only that claim for the next carrier',()
   assert.equal(far.calls[0].target.id,'output');
   assert.equal(jobs.get('pickup:output'),18);
 });
+
+test('the final step reuses the station claim and still issues both swap intents',()=>{
+  const {h,miner,haul,run}=setup();
+  const traffic=h.load('movement.yield'), reserve=traffic.reserve;
+  const owners=[];
+  traffic.reserve=(pos,owner)=>{
+    if (pos.getRangeTo(10,30)===0) owners.push(owner.name);
+    return reserve(pos,owner);
+  };
+  run();
+  assert.deepEqual(owners,[miner.name]);
+  assert.equal(traffic.denied(miner,haul.pos),false);
+  assert.equal(traffic.denied(haul,haul.pos),true);
+  assert.deepEqual(miner.calls,[{action:'step',direction:6}]);
+  assert.deepEqual(haul.calls,[{action:'step',direction:2}]);
+});
+
+for (const actor of ['hauler','visitor','power creep']) test('replacement leaves the last approach open beside a '+actor,()=>{
+  const {h,room,objects,miner,haul,at,add,run}=setup();
+  // Exactly two entrances beside (10,30), with (11,30) occupied for the first tick.
+  room.getTerrain=()=>({get:(x,y)=>Number(!(x===10 && y===30 || x===11 && y>=27 && y<=30))});
+  miner.pos=at(10,30); miner.ticksToLive=15;
+  const incoming=add('incoming','miner',11,27);
+  const kind=actor==='power creep' ? h.constants.FIND_POWER_CREEPS : h.constants.FIND_CREEPS;
+  if (actor==='hauler') haul.pos=at(11,30);
+  else {
+    delete h.Game.creeps[haul.name];
+    objects[kind]=[{id:'visitor',pos:at(11,30)}];
+  }
+  run();
+  assert.equal(incoming.calls.length,0,'only one unoccupied approach remains');
+  assert.equal(miner.calls[0].action,'harvest');
+  if (actor==='hauler') haul.pos=at(11,26);
+  else objects[kind]=[];
+  h.Game.time++; h.reset(); run();
+  assert.ok(incoming.calls.some(c=>c.action==='move' && c.target.getRangeTo(10,30)===0 && c.opts.range===1));
+  assert.equal(miner.calls[0].action,'harvest');
+});
