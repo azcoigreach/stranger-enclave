@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.146]
+
 - Allow scouts and authorized crews to travel through the surrounding highway ring and return to interior rooms. Retain highway observations, replan blocked crossings and keep claims, harvesting, construction and combat objectives inside the saved territory. Schema 2 needs no migration (#133).
+
+[PR #146](https://github.com/azcoigreach/stranger-enclave/pull/146)
 
 ## [0.2.124]
 
