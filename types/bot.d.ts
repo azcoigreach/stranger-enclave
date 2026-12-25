@@ -40,13 +40,16 @@ interface ColonyRecord {
   planning?: string;
   plannerCursor?: number;
   plannerSearchKey?: string;
-  routes?: Record<string, { tick: number; roundTrip: number; minerTravel: number; reachable: boolean }>;
+  routes?: Record<string, { tick: number; roundTrip: number; minerTravel: number; haulTravel?: number; reachable: boolean }>;
   staffing?: { minerWork: number; haulCarry: number; workerWork: number; requiredMinerWork: number; requiredHaulCarry: number; requiredWorkerWork: number };
   economy?: EconomyMetrics;
-  miningSources?: Record<string, {slots:number; assigned:number; waiting:number}>;
+  miningSources?: Record<string, {slots:number; assigned:number; waiting:number;
+    positions:Array<{x:number;y:number}>; state:string; pickup:boolean;
+    tick:number; work:number; haulers:number; blockedTicks:number; harvested:number;
+    stations:Array<{name:string;x:number;y:number;occupant?:string;blocked:number;action:string}>}>;
 }
-interface MiningAssignment { source: Source; pos: {x:number; y:number} }
-interface SourceDemand { slots: number; id: Id<Source>; work: number; carry: number; travel: number; reachable: boolean; income: number }
+interface MiningAssignment { next?:PathStep; source: Source; pos: {x:number; y:number} }
+interface SourceDemand { haulTravel:number; slots: number; id: Id<Source>; work: number; carry: number; travel: number; reachable: boolean; income: number }
 interface EconomyDemand { specialized: boolean; sources: SourceDemand[]; workerWork: number; income: number }
 interface SpawnRequest { industryDraw?:number; defenseRoom?:string; sponsor?:string; role: string; targetRoom?: string; sourceId?: Id<Source>; body: BodyPartConstant[]; priority: number; reason: string }
 interface EconomyWindow { ticks: number; harvested: number; upgradeEnergy: number; workSpent?:number; towerRefill?:number; busyTicks?:number; spawnTicks?:number; bySource: Record<string, number> }
@@ -126,6 +129,7 @@ interface CreepMemory { missionId?:string;
 }
 interface ColonySnapshot {
   upgraders?: Creep[];
+  miningPrepared?: boolean;
   mining?: Map<string, MiningAssignment>;
   demand?: EconomyDemand;
   room: Room;

@@ -23,6 +23,7 @@ function moveToWork(creep,target,options,transitOptions,staticOptions) {
     const index=path.findIndex(p=>p.x===creep.pos.x && p.y===creep.pos.y);
     const next=path[index+1];
     if(!next || creep.pos.getRangeTo(next.x,next.y)!==1)return ERR_NOT_FOUND;
+    if (yielding.denied(creep,next)) return ERR_NOT_FOUND;
     const occupants=[...creep.room.find(FIND_CREEPS),...creep.room.find(FIND_POWER_CREEPS),
       ...Object.values(Game.creeps).filter(c=>c.room.name===creep.room.name)];
     const blocker=occupants.find(c=>c!==creep && c.pos.x===next.x && c.pos.y===next.y);
@@ -65,6 +66,8 @@ function move(creep, target, range, block) {
     return ERR_NO_PATH;
   }
   if(yielding.held(creep)) return OK;
+  // Native range-zero paths can append the destination even at cost 255.
+  if (!range && yielding.denied(creep,target)) return ERR_BUSY;
   creep.memory.moveGoal={x:target.x,y:target.y,roomName:target.roomName,range,tick:Game.time};
   if(range<=1 && yielding.access(creep,target,range,snapshot.create(creep.room))) return OK;
   const last = creep.memory.motion;
@@ -87,11 +90,12 @@ function move(creep, target, range, block) {
         matrix.set(i, 0, 255); matrix.set(i, 49, 255);
         matrix.set(0, i, 255); matrix.set(49, i, 255);
       }
+      yielding.avoid(creep,matrix);
       if (carrier && !staticRoute) stations.blockStations(snapshot.create(creep.room), matrix, occupiedOnly);
       return matrix;
   };
   /** @type {MoveToOpts} */
-  const options = {range,maxRooms:1,maxOps:1500,reusePath:stuck>=2 || nearFormation ? 0 : 5,
+  const options = {range,maxRooms:1,maxOps:1500,reusePath:stuck>=2 || nearFormation || yielding.avoid(creep) ? 0 : 5,
     ignoreCreeps:!carrier && stuck<2,costCallback:costs};
   const result=(creep.memory.role==='engineer' || recoverUntil>=Game.time) ? moveToWork(creep,target,options,{...options,costCallback:(room,matrix)=>costs(room,matrix,true)},
     {...options,ignoreCreeps:true,costCallback:(room,matrix)=>costs(room,matrix,true,true)}) : creep.moveTo(target,options);

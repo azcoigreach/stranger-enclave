@@ -326,3 +326,23 @@ python3 tools/check-highway.py "$lab/dev" "$lab/candidate" "$lab/recall"
 ```
 
 The comparison runs the complete bot tick with the same seeded colony and scout. Both worlds request a runtime restart at tick 70. Only the separate recall scenario replaces the scout's assignment at tick 71 with an orphaned supply role. The checker compares observations to resolved positions, checks the return and reports CPU and serialized Memory. See [fixture scope and results](validation/2026-12-25-highway.md).
+
+### Local mining access (#139)
+
+Run `node --test tests/mining-access.test.js tests/mining-slots.test.js tests/throughput.test.js` for deterministic swaps, handoffs, pickup and staffing. The mock resolves reciprocal steps explicitly. Use the stock engine to verify real positions, harvest events, deliveries and replacement spending.
+
+Run from the candidate worktree with `server` set to the stock launcher directory. Choose unused loopback ports. The control runs the same fixture with unchanged #146 game modules.
+
+```sh
+lab=$(mktemp -d)
+git worktree add --detach "$lab/base" 960bdc8a348d5db72f74ad9da895ebb1ae6dc985
+cp tests/fixtures/mining-access.{py,js} "$lab/base/tests/fixtures/"
+python3 "$lab/base/tools/run-private-world.py" "$server" mining-access.py "$lab/dev-blocked" blocked 32170 3501
+python3 tools/run-private-world.py "$server" mining-access.py "$lab/fixed-blocked" blocked 32180 3501
+python3 "$lab/base/tools/run-private-world.py" "$server" mining-access.py "$lab/dev-healthy" healthy 32174 3501
+python3 tools/run-private-world.py "$server" mining-access.py "$lab/fixed-healthy" healthy 32184 3501
+python3 tools/run-private-world.py "$server" mining-access.py "$lab/reverse" reverse 32194 65
+python3 tools/check-mining-access.py "$lab"/{dev-blocked,fixed-blocked,dev-healthy,fixed-healthy,reverse}
+```
+
+The observer requests a VM restart after tick 400. The short reverse case changes the miner name to sort before the haulers. Keep the final sample to measure 3,500 resolved ticks. See [scope, measurements and limitations](validation/2026-12-25-mining-access.md).

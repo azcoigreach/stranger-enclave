@@ -184,6 +184,55 @@ function withdrawForDemand(creep, colony, block, reservations) {
   return true;
 }
 
+/** One adjacent carrier can wait beside a working miner if another exit is open.
+ * Leave narrow approaches to collectors and miners.
+ * @param {Creep} creep @param {ColonySnapshot} colony @param {Source} source
+ * @param {BlockBounds} block @param {Map<string,number>} reservations */
+function waitForOutput(creep,colony,source,block,reservations) {
+  const room=colony.room, terrain=room.getTerrain();
+  const mine=colony.workers.find(c=>c.memory.role==='miner' && c.memory.sourceId===source.id &&
+    c.memory.miningSpot && !c.spawning && c.pos.getRangeTo(c.memory.miningSpot.x,c.memory.miningSpot.y)===0);
+  const station=[...(colony.mining?.values() || [])].find(a=>a.source===source)?.pos;
+  const anchor=mine?.pos || (station && room.getPositionAt(station.x,station.y)) || source.pos;
+  if (!creep.pos.inRangeTo(anchor,4)) return movement.move(creep,anchor,3,block);
+  const traffic=require('movement.yield');
+  const occupied=new Set([...room.find(FIND_CREEPS),...room.find(FIND_POWER_CREEPS),...colony.workers,
+    ...room.find(FIND_DROPPED_RESOURCES),...colony.structures,...colony.sites,...colony.sources,
+    ...room.find(FIND_MINERALS),colony.controller].filter(o=>o!==creep).map(o=>o.pos.y*50+o.pos.x));
+  const ready='ready:'+source.id;
+  const standby=mine && !creep.store.energy && source.energy && !reservations.has(ready) && creep.pos.inRangeTo(anchor,1);
+  const walkable=(/** @type {number} */ x,/** @type {number} */ y)=>x>0 && x<49 && y>0 && y<49 &&
+    !(terrain.get(x,y)&TERRAIN_MASK_WALL) && !occupied.has(y*50+x) && !traffic.denied(creep,{x,y});
+  // Do not wait on a mine's only exit, even if the outer side is open.
+  const hasExit=standby && require('planning.grid').neighbors(anchor.y*50+anchor.x)
+    .some(i=>creep.pos.getRangeTo(i%50,Math.floor(i/50))>0 && walkable(i%50,Math.floor(i/50)));
+  /** @param {number} x @param {number} y */
+  function clear(x,y) {
+    if (!walkable(x,y) || reservations.has('wait:'+room.name+':'+(y*50+x)) ||
+        colony.sources.some(s=>s.pos.getRangeTo(x,y)<=1) || colony.controller.pos.getRangeTo(x,y)<=3 ||
+        colony.spawns.some(s=>s.pos.getRangeTo(x,y)<=1)) return false;
+    let open=0;
+    for (let dx=-1;dx<=1;dx++) for (let dy=-1;dy<=1;dy++) if ((dx||dy) && walkable(x+dx,y+dy)) open++;
+    return open>=5;
+  }
+  if ((hasExit || !creep.pos.inRangeTo(anchor,1)) && clear(creep.pos.x,creep.pos.y)) {
+    if (hasExit) reservations.set(ready,1);
+    return;
+  }
+  const choices=[];
+  for (let x=anchor.x-4;x<=anchor.x+4;x++) for (let y=anchor.y-4;y<=anchor.y+4;y++) {
+    const distance=creep.pos.getRangeTo(x,y), range=anchor.getRangeTo(x,y);
+    if (distance && range>=2 && clear(x,y)) choices.push({x,y,distance,range});
+  }
+  choices.sort((a,b)=>a.distance-b.distance || a.range-b.range || a.x-b.x || a.y-b.y);
+  for (const p of choices.slice(0,4)) {
+    const target=room.getPositionAt(p.x,p.y);
+    if (!target || movement.move(creep,target,0,block)===ERR_NO_PATH) continue;
+    reservations.set('wait:'+room.name+':'+(p.y*50+p.x),1);
+    return;
+  }
+}
+
 /** Source-assigned hauling. Per-tick reservations coordinate both pickup and delivery.
  * Carries energy to spawn/extensions, then towers to capacity, then low worker buffers and storage.
  * @param {Creep} creep @param {ColonySnapshot} colony @param {BlockBounds} block
@@ -208,6 +257,12 @@ function run(creep, colony, block, reservations) {
   if (!source) { creep.memory.task = 'HAUL_SOURCE_MISSING'; return; }
   if (!creep.memory.working) {
     const free = creep.store.getFreeCapacity(RESOURCE_ENERGY);
+    // A remote reservation for a small pile can starve a carrier already in reach.
+    /** @param {RoomPosition} pos @param {number} remaining */
+    const covered=(pos,remaining)=>!creep.pos.inRangeTo(pos,1) && colony.workers.some(c=>
+      c.memory.role==='hauler' && c.memory.sourceId===source.id && c.pos.inRangeTo(pos,1) &&
+      !c.store.energy && c.store.getFreeCapacity(RESOURCE_ENERGY)>=remaining && demand.canCarry(c) &&
+      !require('movement.yield').held(c) && !reservations.has('traffic:'+c.id));
     const drops = colony.room.find(FIND_DROPPED_RESOURCES)
       .filter(drop => drop.resourceType === RESOURCE_ENERGY && (drop.pos.inRangeTo(source, 2) || creep.pos.inRangeTo(drop, 1)))
       .map(drop => {
@@ -217,7 +272,7 @@ function run(creep, colony, block, reservations) {
         // Pickup has range one. Compare collectible energy per approach step plus the pickup tick.
         return {drop, key, reserved, amount, range, score: amount / Math.max(1, range)};
       })
-      .filter(job => job.amount > 0)
+      .filter(job => job.amount > 0 && !covered(job.drop.pos,job.drop.amount-job.reserved))
       .sort((a,b) => b.score - a.score || a.range - b.range || a.drop.id.localeCompare(b.drop.id));
     for (const job of drops) {
       creep.memory.task = 'HAUL_PICKUP';
@@ -227,7 +282,8 @@ function run(creep, colony, block, reservations) {
       return;
     }
     const container = colony.structures.find(s => s.structureType === STRUCTURE_CONTAINER &&
-      s.pos.inRangeTo(source, 2) && s.store.getUsedCapacity(RESOURCE_ENERGY) > (reservations.get(`pickup:${s.id}`) || 0));
+      s.pos.inRangeTo(source, 2) && s.store.getUsedCapacity(RESOURCE_ENERGY) > (reservations.get(`pickup:${s.id}`) || 0) &&
+      !covered(s.pos,s.store.getUsedCapacity(RESOURCE_ENERGY)-(reservations.get(`pickup:${s.id}`) || 0)));
     if (container && container.structureType === STRUCTURE_CONTAINER) {
       const amount = Math.min(creep.store.getFreeCapacity(RESOURCE_ENERGY),
         container.store.getUsedCapacity(RESOURCE_ENERGY) - (reservations.get(`pickup:${container.id}`) || 0));
@@ -241,8 +297,7 @@ function run(creep, colony, block, reservations) {
     if (energy > 0) creep.memory.working = true; // Deliver partial loads rather than wait on an empty source.
     else {
       creep.memory.task = 'WAIT_MINER_OUTPUT';
-      const miner = colony.workers.find(c => !c.spawning && c.memory.role === 'miner' && c.memory.sourceId === source.id);
-      movement.move(creep, miner ? miner.pos : source.pos, miner ? 1 : 2, block);
+      waitForOutput(creep,colony,source,block,reservations);
       return;
     }
   }
@@ -289,7 +344,13 @@ function deliver(creep, colony, block, reservations, bankFirst = false) {
       creep.pos.getRangeTo(a)-creep.pos.getRangeTo(b));
   }
   const target = targets.find(t => deliveryNeed(t, colony, plan.builders) > (reservations.get(t.id) || 0));
-  if (!target) { creep.memory.task = creep.memory.role === 'distributor' ? 'DISTRIBUTOR_WAIT_DEMAND' : 'WAIT_ENERGY_DEMAND'; return; }
+  if (!target) {
+    creep.memory.task = creep.memory.role === 'distributor' ? 'DISTRIBUTOR_WAIT_DEMAND' : 'WAIT_ENERGY_DEMAND';
+    const source=colony.sources.find(s=>s.id===creep.memory.sourceId);
+    if (creep.memory.role==='hauler' && source && creep.pos.inRangeTo(source,2))
+      waitForOutput(creep,colony,source,block,reservations);
+    return;
+  }
   const amount = Math.min(energy, deliveryNeed(target, colony, plan.builders) - (reservations.get(target.id) || 0));
   reservations.set(target.id, (reservations.get(target.id) || 0) + amount);
   creep.memory.task = target === colony.room.storage ? 'HAUL_STORAGE_DEPOSIT' :
