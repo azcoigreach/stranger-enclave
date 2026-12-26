@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Coordinate owned-room towers, emergency carrier runs and up to two accepted defenders per incident across sponsors. Inspect target healing, funded shots, reinforcements, spending and losses with `defenseReport()`. Existing schema 2 Memory remains compatible (#151).
+
 ## [0.2.150]
 
 - Stagger economic, survey and construction reviews with configurable CPU budgets and intervals. Inspect job timing, retries, refreshes and separate economic costs in `cpuReport()`. Preserve live spending checks and worker actions. Resume verified wall clearing beside sealed controllers without repeating exhausted sector searches. Compatible with schema 2 Memory (#148, #132).
