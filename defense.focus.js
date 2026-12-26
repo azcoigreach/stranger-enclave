@@ -26,7 +26,9 @@ function damage(tower,target){
 /** Only accepted transfers are credited, starting next tick. A tower exposed to
  * dismantling may break before its tank runs dry. @param {TowerFire} t */
 function end(t){
-  return Math.min(t.life,(t.shots?0:1)+Math.floor((t.energy+t.incoming)/TOWER_ENERGY_COST));
+  const start=t.shots?0:1;
+  const shots=Math.floor((t.energy+t.incoming)/TOWER_ENERGY_COST);
+  return shots&&t.life>start?Math.min(t.life,start+shots):0;
 }
 
 /** Piecewise constant fire between arrivals and exhaustion. Spend shots during

@@ -52,7 +52,10 @@ function wins(f,target,foes,team){
   const finish=focus.finish(f,target,eta,offense);
   if(!Number.isFinite(finish)||finish>target.ttl)return false;
   const support=team.find(m=>!threat.armedProfile(m.profile));
-  if(support&&(team.length!==2||support.profile.heal<foes.reduce((n,h)=>n+h.ranged,0)))return false;
+  if(support&&support.profile.heal<foes.reduce((n,h)=>n+h.ranged,0))return false;
+  // Direct fire can concentrate on any one fighter. Every melee attacker
+  // takes retaliation independently, so charge it against the same medic.
+  let retaliation=0,focused=0;
   for(const m of team){
     const p=m.profile;
     if(p.ttl<=finish+config.reserveTicks||m.request&&target.ttl<=eta+config.usefulTicks)return false;
@@ -63,14 +66,16 @@ function wins(f,target,foes,team){
       const approach=h.move?Math.min(finish,Math.ceil(finish*h.move/Math.max(1,h.weight*2))):0;
       return n+(d<=6+approach?h.ranged:0)+(d<=2+approach&&(melee||h.move&&finish-eta>2)?h.attack:0);
     },melee?target.attack:0); // Contact retaliation is additional to the hostile intent.
-    const heal=(melee?0:p.heal)+(support?.profile.heal||0);
     const exposure=Math.max(1,finish-eta)+(melee?2:0);
-    const loss=Math.max(0,incoming-heal);
     // A self-healer that can't keep up disengages immediately on damage.
     if(p.heal&&incoming>=p.heal&&exposure>1)return false;
     const margin=Math.min(p.effectiveHits,p.hits-p.maxHits*0.8);
-    if(loss*exposure>margin||incoming>=p.effectiveHits)return false;
+    if(margin<0||incoming>=p.effectiveHits)return false;
+    const sustained=(melee?0:p.heal)+margin/exposure;
+    const contact=Math.max(0,(melee?target.attack:0)-sustained);
+    retaliation+=contact;
+    focused=Math.max(focused,incoming-sustained-contact);
   }
-  return true;
+  return retaliation+focused<=(support?.profile.heal||0);
 }
 module.exports={choices,wins};

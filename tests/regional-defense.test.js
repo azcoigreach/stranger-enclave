@@ -370,3 +370,80 @@ test('new attack on a donor recalls its defender and prevents further exports',(
   assert.equal(s.rejected[r.room.name],'HOME_DEFENSE_FIRST');
   assert.equal(h.Memory.enclave.defense.rooms[r.room.name].assigned.length,1);
 });
+
+test('one medic supports two archers through focused fire and switches to the wounded one after reset',()=>{
+  const w=pair(),{h,home,name}=w;
+  for(const r of w.sponsors)r.spawn.spawning={name:'busy-'+r.room.name};
+  const body=[...parts(7,'move'),...parts(7,'ranged_attack')];
+  const left=defender(w,body,'left',home),right=defender(w,body,'right',home);
+  const medic=defender(w,['move','heal'],'medic',home);
+  left.pos=position(26,24,name);right.pos=position(26,26,name);medic.pos=position(26,25,name);
+  // Each archer deals 70. Together they beat 120 healing. A single enemy
+  // firing for 100 ticks would overwhelm either archer without the medic.
+  const state=w.update();
+  assert.deepEqual([...state.assigned].sort(),['left','medic','right']);
+  assert.equal(state.request,undefined);
+  for(const target of [right,left]){
+    for(const c of [left,right]){
+      c.hits=c.hitsMax-(c===target?10:0);c.body[0].hits=c===target?90:100;c.calls=[];
+    }
+    medic.calls=[];
+    const s=w.next();
+    assert.equal(s.rally,false);
+    for(const c of [left,medic,right])h.load('defense.roles').run(c,h.Memory.enclave);
+    for(const c of [left,right])assert.ok(c.calls.some(i=>i.action==='rangedAttack'&&i.target===w.a));
+    assert.deepEqual(medic.calls.filter(i=>i.action==='heal').map(i=>i.target.name),[target.name]);
+  }
+  // A separated fighter inside the staging radius must still close on the medic.
+  right.pos=position(20,25,name);
+  assert.equal(w.next().rally,true);
+  h.load('defense.roles').run(right,h.Memory.enclave);
+  assert.equal(right.memory.task,'DEFENSE_ASSEMBLE');
+  assert.deepEqual({...right.memory.moveGoal},{x:26,y:25,roomName:name,range:1,tick:h.Game.time});
+  w.a.body[0].type='ranged_attack';
+  assert.equal(w.next().reason,'PROTECT_ASSETS');
+});
+
+test('falloff fire enables a melee intercept at a threatened spawn only through funded arrival',()=>{
+  const w=pair(),{h,home,name,towers}=w;
+  for(const r of w.sponsors)r.spawn.spawning={name:'busy-'+r.room.name};
+  towers[0].pos=position(43,25,name);towers[0].store.energy=500;
+  // 150 tower damage against 120 healing needs 67 shots. A 12-ATTACK
+  // fighter can close in 45 ticks and finish while the tower still fires.
+  const c=defender(w,[...parts(12,'move'),...parts(12,'attack')],'interceptor',home);
+  c.pos=position(15,25,name);
+  const s=w.update();
+  assert.equal(s.focus.fire,150);assert.equal(s.focus.kill,null);
+  assert.deepEqual([...s.assigned],[c.name]);
+  h.load('defense.roles').run(c,h.Memory.enclave);
+  assert.ok(c.calls.some(i=>i.action==='path'));
+  towers[0].store.energy=450;
+  assert.equal(w.next().assigned.length,0);
+});
+
+test('empty and partial tower loads contribute no window until a shot can actually fire',()=>{
+  const w=pair(),focus=w.h.load('defense.focus');
+  const tower={id:'empty',shots:0,energy:0,incoming:0,life:10,damage:600};
+  assert.equal(focus.end(tower),0);
+  tower.energy=4;tower.incoming=5;
+  assert.equal(focus.end(tower),0);
+  tower.incoming=6;
+  assert.equal(focus.end(tower),2);
+  tower.life=1;
+  assert.equal(focus.end(tower),0);
+});
+
+test('a shared medic cannot spend the same healing on two simultaneous retaliations',()=>{
+  const w=pair(),{h,a}=w;
+  a.body.at(-1).type='attack';
+  const profile=h.load('defense.threat').profile,target=profile(a);
+  const member=(body,name)=>({profile:profile(defender(w,body,name)),eta:0});
+  const fighters=['left','right'].map(n=>member(['move','move','attack','attack'],n));
+  const medic=member([...parts(5,'move'),...parts(5,'heal')],'medic');
+  const wins=h.load('defense.force').wins;
+  const focus={heal:0,towers:[]};
+  // Each fighter alone takes 30 direct and 30 retaliation. A second fighter
+  // also draws 30 retaliation, which exceeds the medic's 60 and both margins.
+  assert.equal(wins(focus,target,[target],[fighters[0],medic]),true);
+  assert.equal(wins(focus,target,[target],[...fighters,medic]),false);
+});

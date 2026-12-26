@@ -76,7 +76,7 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user){
   const incoming=foes.reduce((sum,p)=>sum+p.ranged+p.attack,0);
   const intercept=!target.ranged||!target.move||target.move<target.weight*2||
     colony.structures.some(t=>t.structureType===STRUCTURE_RAMPART&&t.my&&pos.inRangeTo(t,1));
-  const towerUntil=Math.max(0,...f.towers.filter(t=>t.damage===TOWER_POWER_ATTACK&&f.danger>=4)
+  const towerUntil=Math.max(0,...f.towers.filter(t=>t.damage>0&&f.danger>=4)
     .map(t=>require('defense.focus').end(t)));
   const melee=intercept||towerUntil>0;
   /** @type {Member[]} */

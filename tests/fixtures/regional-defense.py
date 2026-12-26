@@ -14,9 +14,16 @@ one('storage')['store']['energy'] = 102198
 one('spawn')['spawning'] = dict(name='reserve',needTime=36,spawnTime=37)
 creep('reserve','hauler',['carry','move']*6,25,25,room)
 objs[-1]['spawning'] = True
-if variant == 'pair':
-    # No tower support. Two RCL6 neighbors can overcome 120 adjacent healing together.
-    one('tower').update(type='road', hits=5000, hitsMax=5000, nextDecayTime=1000)
+if variant in ('pair', 'trio', 'falloff'):
+    if variant == 'falloff':
+        one('tower').update(x=43,y=25,store={'energy':500})
+        creep('interceptor','defender',['move']*12+['attack']*12,18,25,room)
+    else:
+        one('tower').update(type='road', hits=5000, hitsMax=5000, nextDecayTime=1000)
+    if variant == 'trio':
+        for name,x in [('left',23),('right',25)]:
+            creep(name,'defender',['move']*7+['ranged_attack']*7,x,22,room)
+        creep('support','defender',['move','heal'],24,22,room)
     creep('raider','enemy',['tough']*9+['move']*10+['ranged_attack'],23,25,room,foe)
     creep('medic','enemy',['move']*10+['heal']*10,22,25,room,foe)
 else:

@@ -38,7 +38,9 @@ function run(creep,memory){
   }
   creep.memory.task=creep.room.name===name?'DEFENSE_ENGAGE':'DEFENSE_INTERCEPT';
   if(profile.heal&&!profile.attack){
-    const ally=incident.assigned.map(n=>Game.creeps[n]).find(c=>c&&c!==creep&&!c.spawning&&c.room.name===creep.room.name);
+    const ally=incident.assigned.map(n=>Game.creeps[n])
+      .filter(c=>c&&c!==creep&&!c.spawning&&c.room.name===creep.room.name&&threat.armed(c))
+      .sort((a,b)=>a.hits/a.hitsMax-b.hits/b.hitsMax||creep.pos.getRangeTo(a)-creep.pos.getRangeTo(b))[0];
     if(ally&&creep.hits===creep.hitsMax){
       if(creep.pos.inRangeTo(ally,1)&&(!profile.ranged||ally.hits<ally.hitsMax))creep.memory.lastAction=creep.heal(ally);
       else if(!profile.ranged&&creep.pos.inRangeTo(ally,3))creep.memory.lastAction=creep.rangedHeal(ally);
@@ -55,7 +57,13 @@ function run(creep,memory){
     creep.memory.lastAction=profile.ranged?creep.rangedAttack(target):creep.attack(target);
   if(coordinated&&incident.rally){
     creep.memory.task='DEFENSE_ASSEMBLE';
-    creep.memory.lastMove=movement.move(creep,target.pos,require('core.config').defense.stagingRange,memory,true);
+    const stage=require('core.config').defense.stagingRange;
+    // Fighters arriving from opposite sides can both be staged but too far
+    // apart to share a medic. Close the gap once the medic is staged too.
+    const medic=incident.assigned.map(n=>Game.creeps[n]).find(c=>c&&!c.spawning&&c.room.name===name&&
+      !threat.armed(c)&&c.getActiveBodyparts(HEAL)>0&&c.pos.inRangeTo(target,stage));
+    creep.memory.lastMove=medic&&creep.room.name===name&&creep.pos.inRangeTo(target,stage)
+      ?movement.move(creep,medic.pos,1,memory,true):movement.move(creep,target.pos,stage,memory,true);
     return;
   }
   const civilian=incident.mode==='escort'&&Object.values(Game.creeps).filter(c=>c.memory.evacuation&&c.room.name===name&&!c.spawning)

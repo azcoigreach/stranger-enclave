@@ -425,3 +425,5 @@ compare_defense peaceful 37428
 ```
 
 The checker requires ticks 1–1,500 without gaps, 13 rooms, cold starts at 1 and 31, and no console errors or bot alerts. Compare first damage, energy, arrivals, structure losses, hostiles, economic totals, CPU and Memory with the [recorded outcomes and limits](validation/2026-12-26-regional-defense.md). A disappearance at tick 1,041 is expiry. The fixture makes no connection to the active game.
+
+For the PR #152 review comparison, use `dc1c7e48a76d6e98cb49193bab9fcffbe0417ac2` as the baseline. Run the same launcher commands with the `trio` and `falloff` variants for 150 ticks per revision. The short runs use the same reset at tick 30. Inspect `samples.jsonl` for defender tasks, hostile hits, spending and damage to initial assets. The 1,500-tick checker above is for the full scenarios. Both short variants should start in `COMBINED_COVER`, spend zero spawn energy and eliminate both hostiles before tick 150.
