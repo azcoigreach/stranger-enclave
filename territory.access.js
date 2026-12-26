@@ -21,7 +21,7 @@ function observe(room,memory,info,structures,previous) {
   const signature=walls.map(w=>w.id).sort().join('/');
   if (previous?.signature===signature && previous.home===home) {
     info.wallAccess=previous;
-    if (previous.tick>=0 && Game.time-previous.tick<100) return;
+    if (previous.tick>=0 && Game.time-previous.tick<require('core.config').intervals.wallSurvey) return;
   }
   info.wallAccess ||= {home,signature,tick:-1,walls:walls.map(w=>({x:w.pos.x,y:w.pos.y})),blocked:[]};
   if (!runtime.optionalWorkAllowed()) return;

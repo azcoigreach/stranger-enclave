@@ -61,7 +61,7 @@ function owned(colony, record) {
   if (!candidates?.length || !colony.controller.my) return;
   const free = candidates.filter(c => !yielding.held(c) && !c.memory.evacuation);
   const adjacent = free.find(c => c.pos.inRangeTo(colony.controller, 1));
-  const approach = Game.time % 50 < 2 && !colony.hostiles.length &&
+  const approach = Game.time % require('core.config').intervals.signApproach < 2 && !colony.hostiles.length &&
     colony.controller.ticksToDowngrade >= config.downgradeUrgency;
   if (!adjacent && !approach) return;
   const text = colonyText(colony, record);

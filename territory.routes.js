@@ -58,7 +58,7 @@ function find(from,to,m,home,user,kind,blocked){
   const exclusions=Object.keys(blocked||{}).filter(edge=>(blocked?.[edge]||0)>Game.time).sort();
   const key=[m.block.minX,m.block.minY,from,to,home,user,kind,...exclusions].join('/');
   const saved=cache.get(key);
-  if(saved&&Game.time>=saved.tick&&Game.time-saved.tick<15&&saved.path.every(({room,exit},i)=>{
+  if(saved&&Game.time>=saved.tick&&Game.time-saved.tick<require('core.config').intervals.roomRoute&&saved.path.every(({room,exit},i)=>{
     const prev=i?saved.path[i-1].room:from;
     return Game.map.describeExits(prev)?.[exit]===room&&allowed(room,prev);
   }))return saved.path;

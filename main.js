@@ -34,7 +34,7 @@ module.exports.loop = function loop() {
   let memory;
   try { memory = memorySystem.initialize(); } catch (error) {
     // Memory may have an unknown schema: do not write into it just to report failure.
-    if (Game.time % config.reportInterval === 0) console.log(`[enclave:init] ${String(error)}`);
+    if (Game.time % config.intervals.report === 0) console.log(`[enclave:init] ${String(error)}`);
     return;
   }
   const rooms = Object.values(Game.rooms).sort((a, b) => a.name.localeCompare(b.name));
@@ -92,6 +92,9 @@ module.exports.loop = function loop() {
     runtime.guard(memory,'relief:'+c.name,()=>require('colony.relief').run(c,memory));
   for(const c of actors)if(!evacuated.has(c.name)&&c.memory.role==='claimer')
     runtime.guard(memory,'claim:'+c.name,()=>require('expansion.mission').run(c,memory));
+  // Home transfers from support and relief have settled. Index this roster
+  // only for the pre-spawn queries that cannot see later arrivals.
+  snapshot.indexHomes(actors);
   const deliveries = new Map();
   for (const colony of colonies) {
     const name = colony.room.name;
@@ -103,7 +106,7 @@ module.exports.loop = function loop() {
     };
     runtime.guard(memory, `layout:${name}`, () => layout.observe(colony, record));
     runtime.guard(memory, `economy-metrics:${name}`, () => economyMetrics.record(colony, record));
-    if(record.independence && (record.independence.importNeedPerTick===undefined || Game.time%ENERGY_REGEN_TIME===0))
+    if(record.independence && (record.independence.importNeedPerTick===undefined || cpu.slot('childIncome',name)))
       runtime.guard(memory,'child-income:'+name,()=>require('expansion.bootstrap').supportNeeds(colony,record));
     runtime.guard(memory, `budget:${name}`, () => budget.update(colony,record));
     runtime.guard(memory, 'growth:'+name, () => require('economy.growth').update(colony,record,memory));
@@ -117,11 +120,19 @@ module.exports.loop = function loop() {
     }
     runtime.guard(memory, `sign:${name}`, () => require('reporting.signs').owned(colony, record));
   }
+  // The engine can expose new spawns this tick. Rebuild before crew and
+  // industry reconciliation so reservations include newly accepted bodies.
+  snapshot.indexHomes(Object.values(Game.creeps));
   // Reserve approved crews before allocating or dispatching optional regional deliveries.
   for(const colony of colonies)runtime.guard(memory,`operations:${colony.room.name}`,()=>
     operations.update(colony,memory,memory.colonies[colony.room.name],deliveries));
+  const schedule=cpu.scheduler(memory);
+  const refresh=cpu.changes(memory,colonies);
   let regionalSupply = false;
-  runtime.guard(memory,'regional-supply',()=>{ regionalSupply = !!require('economy.growth').assign(colonies,memory); });
+  schedule.periodic('regional',undefined,()=>runtime.guard(memory,'regional-supply',()=>{
+    regionalSupply=!!require('economy.growth').assign(colonies,memory);
+  }),refresh);
+
   for (const colony of colonies) {
     runtime.guard(memory, 'industry:' + colony.room.name, () =>
       require('industry.local').run(colony,memory.colonies[colony.room.name],memory,evacuated));
@@ -129,7 +140,7 @@ module.exports.loop = function loop() {
   for(const creep of actors)if(!evacuated.has(creep.name)&&creep.memory.role==='reliefCarrier')
     runtime.guard(memory,'ground-supply:'+creep.name,()=>require('colony.relief').haul(creep,memory,deliveries));
   runtime.guard(memory, 'industry-terminals', () => require('industry.terminal').run(colonies,memory,deliveries));
-  runtime.guard(memory,'industry-market',()=>require('industry.market').run(colonies,memory,deliveries));
+  runtime.guard(memory,'industry-market',()=>require('industry.market').run(colonies,memory,deliveries,schedule));
   for (const colony of colonies) {
     runtime.guard(memory, 'industry-haul:' + colony.room.name, () =>
       require('industry.local').haul(colony,memory.colonies[colony.room.name],memory,evacuated,deliveries));
@@ -155,8 +166,6 @@ module.exports.loop = function loop() {
   }
   const spawns = colonies.reduce((sum, colony) => sum + colony.spawns.length, 0);
   if (!spawns) runtime.alert(memory, 'no-spawn', 'NO_SPAWN: bootstrap support is unavailable; setup/respawn is required if extinct');
-  const pending = memory.cpu?.deferred;
-  const schedule = cpu.scheduler(memory);
   for (const colony of colonies) {
     const name = colony.room.name, record = memory.colonies[name];
     schedule('visual:'+name, () => runtime.guard(memory, 'visual:'+name, () => require('planning.visual').draw(colony,record)));
@@ -167,13 +176,13 @@ module.exports.loop = function loop() {
       continue;
     }
     schedule('envelope:'+name, allowed => runtime.guard(memory, 'envelope:'+name, () => envelope.run(colony,record,allowed)));
-    const {x,y} = territory.coordinates(name);
-    if ((Game.time + Math.abs(x*31+y)) % config.planningInterval !== 0 && !pending?.['planning:'+name]) continue;
-    if (!schedule('planning:'+name, allowed =>
-      runtime.guard(memory, 'planning:'+name, () => planning.run(colony,record,allowed)))) record.planning='DEFERRED_CPU';
+    if (schedule.periodic('planning',name,allowed =>
+      runtime.guard(memory,'planning:'+name,()=>planning.run(colony,record,allowed)))===false)record.planning='DEFERRED_CPU';
   }
-  if (!memory.claimRanking || Game.time-memory.claimRanking.tick >= 50)
-    schedule('claim-ranking', () => runtime.guard(memory,'claim-ranking',()=>require('expansion.ranking').update(memory)));
+  const rerank=!memory.claimRanking ? 'INITIAL' : memory.claimRanking.tick < (memory.cpu?.last?.ranking ?? 0)
+    ? 'ROUTE_OPENED' : refresh;
+  schedule.periodic('ranking',undefined,()=>runtime.guard(memory,'claim-ranking',()=>
+    require('expansion.ranking').update(memory)),rerank);
   runtime.guard(memory, 'reporting', () => reporting.record(memory));
   runtime.guard(memory, 'pixels', () => require('economy.pixels').run(memory, colonies));
   runtime.guard(memory, 'economy-observation', () =>

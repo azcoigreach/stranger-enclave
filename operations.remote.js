@@ -12,7 +12,7 @@ const threat = require('defense.threat');
 
 /** @param {string} home @param {string} role @param {string} [target] @param {string} [sourceId] */
 function population(home,role,target,sourceId) {
-  return Object.values(Game.creeps).filter(c => c.memory.home === home && c.memory.role === role &&
+  return require('colony.snapshot').assigned(home).filter(c => c.memory.role === role &&
     (!target || c.memory.targetRoom === target) && (!sourceId || c.memory.sourceId === sourceId));
 }
 /** @param {Creep} creep @param {number} travel */
@@ -36,7 +36,7 @@ function routeDistance(anchor,op,source){
   if(!runtime.optionalWorkAllowed())return undefined;
   const target=new RoomPosition(source.x,source.y,op.room);
   if(prunedAt!==Game.time){
-    for(const [key,job] of deferredDetours)if(Game.time-job.since>=100)deferredDetours.delete(key);
+    for(const [key,job] of deferredDetours)if(Game.time-job.since>=config.intervals.remoteRoute)deferredDetours.delete(key);
     prunedAt=Game.time;
   }
   const key=anchor.pos.roomName+'/'+op.room+'/'+source.id;
@@ -59,7 +59,7 @@ function routeDistance(anchor,op,source){
  * @param {ColonySnapshot} colony @param {StructureStorage|StructureSpawn} anchor @param {RemoteOperation} op
  * @param {IntelRecord} info @param {IntelSource} source @param {ColonyRecord} rec @param {BotMemory} memory */
 function currentRoute(colony,anchor,op,info,source,rec,memory,refresh=true){
-  const due=refresh && Game.time-op.checked>=100;
+  const due=refresh && Game.time-op.checked>=config.intervals.remoteRoute;
   const distance=due ? routeDistance(anchor,op,source) : op.travel;
   if(distance===undefined)return;
   const checked=due ? Game.time : op.checked;
@@ -131,7 +131,7 @@ function update(colony,memory,record,reservations) {
     else if (!observation.sources || !observation.sources.some(s => s.id === op.sourceId && s.slots.length)) op.reason = 'SOURCE_UNAVAILABLE';
     else {
       const source=observation.sources.find(s=>s.id===op.sourceId);
-      if(source && anchor && (Game.time-op.checked>=100 || !op.delivered)){
+      if(source && anchor && (Game.time-op.checked>=config.intervals.remoteRoute || !op.delivered)){
         const route=currentRoute(colony,anchor,op,observation,source,record,memory);
         if(route && route!==op){
           Object.assign(op,route);
@@ -180,7 +180,7 @@ function update(colony,memory,record,reservations) {
     const excess=active.slice().sort((a,b)=>(a.netIncome??6)-(b.netIncome??6)||b.travel-a.travel)[0];
     excess.retiring=true;excess.reason='RETIRING_SURPLUS';state.capacityChanged=Game.time;
   }
-  for(let i=ops.length-1;i>=0;i--) if(ops[i].retiring && !Object.values(Game.creeps).some(c=>c.memory.home===home && c.memory.targetRoom===ops[i].room && c.memory.sourceId===ops[i].sourceId)) ops.splice(i,1);
+  for(let i=ops.length-1;i>=0;i--) if(ops[i].retiring && !require('colony.snapshot').assigned(home).some(c=>c.memory.targetRoom===ops[i].room && c.memory.sourceId===ops[i].sourceId)) ops.splice(i,1);
   state.remote=ops[0];
   if(ops.filter(op=>!op.retiring).length>=target) {state.capacityReason='TARGET_MET';return;}
   if(ops.length && Game.time-(state.capacityChanged||0)<config.remoteResizeInterval) return;
@@ -191,8 +191,9 @@ function update(colony,memory,record,reservations) {
   }
   if (!runtime.optionalWorkAllowed()) {state.reason=state.capacityReason='DEFERRED_CPU';return;}
   // Bound expensive path searches; keep failed surveys visible without retrying every tick.
-  if ((Game.time + home.length) % 25 !== 0) return;
-  const result=ranking.survey(colony,memory,ops);
+  const cpu=require('core.cpu');
+  if (!cpu.slot('remoteSurvey',home)) return;
+  const result=cpu.track('remoteSurvey:'+home,()=>ranking.survey(colony,memory,ops));
   if(!result){state.capacityReason='DEFERRED_CPU';return;}
   state.surveyedAt=Game.time;
   state.ranking=result.ranking;
@@ -248,13 +249,13 @@ function request(colony,memory,record) {
   if (surveyAllowed && survey.wants(home,memory)) {
     return {role:'scout',body:[MOVE],priority:10,reason:'BLOCK_SURVEY'};
   }
-  const missingBuildings = record.layout ? record.layout.buildings.filter(b =>
-    !colony.structures.some(s=>s.structureType===b.type && s.pos.x===b.x && s.pos.y===b.y) &&
-    colony.structures.filter(s=>s.structureType===b.type && (!('my' in s) || s.my)).length < (CONTROLLER_STRUCTURES[b.type][colony.controller.level] || 0)) : [];
   const ops=state && (state.remotes || (state.remote ? [state.remote] : [])) || [];
   const storage=colony.room.storage;
   if(!ops.length || colony.room.energyCapacityAvailable<750 || !colony.spawns.length) return null;
-  const roster=Object.values(Game.creeps).filter(c=>c.memory.home===home);
+  const missingBuildings = record.layout ? record.layout.buildings.filter(b =>
+    !colony.structures.some(s=>s.structureType===b.type && s.pos.x===b.x && s.pos.y===b.y) &&
+    colony.structures.filter(s=>s.structureType===b.type && (!('my' in s) || s.my)).length < (CONTROLLER_STRUCTURES[b.type][colony.controller.level] || 0)) : [];
+  const roster=require('colony.snapshot').assigned(home);
   const anchor=storage?.my ? storage : colony.spawns[0];
   const pledge=record.investment;
   const held=pledge && (ops.find(op=>op.sourceId===pledge.sourceId) || investment.surveyedPledge(record,memory));

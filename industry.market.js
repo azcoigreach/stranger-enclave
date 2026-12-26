@@ -250,15 +250,24 @@ function receipts(memory,state){
   state.lastReceiptTick=Game.time-1;
 }
 
-/** @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {Map<string,number>} reservations */
-function run(colonies,memory,reservations){
+/** @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {Map<string,number>} reservations
+ * @param {ReturnType<typeof import('core.cpu').scheduler>} [schedule] */
+function run(colonies,memory,reservations,schedule){
   if(!Game.market?.getHistory)return;
   const state=memory.market ||= {reason:'OBSERVING'};
   receipts(memory,state);
-  if(Game.time%100!==0 || !require('core.runtime').optionalWorkAllowed()){
-    if(state.bid)reconcileBid(state,memory,colonies);
-    return;
+  const evaluate=()=>evaluateMarket(colonies,memory,reservations,state);
+  if(schedule){
+    if(schedule.periodic('market',undefined,evaluate))return;
+  }else if(require('core.cpu').slot('market') && require('core.runtime').optionalWorkAllowed()){
+    evaluate();return;
   }
+  if(state.bid)reconcileBid(state,memory,colonies);
+}
+
+/** @param {ColonySnapshot[]} colonies @param {BotMemory} memory @param {Map<string,number>} reservations
+ * @param {NonNullable<BotMemory['market']>} state */
+function evaluateMarket(colonies,memory,reservations,state){
   const hubs=colonies.filter(c=>c.room.terminal?.isActive() && c.room.storage?.isActive() && !c.hostiles.length &&
     memory.colonies[c.room.name].growth);
   if(!hubs.length && !state.bid)return;

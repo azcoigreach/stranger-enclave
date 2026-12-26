@@ -18,7 +18,7 @@ function layout(colony) {
   if (saved && saved.checked === Game.time && saved.count === workers.length && require('colony.snapshot').active()) return saved;
   const structures = [...colony.structures, ...colony.sites];
   const key = workers.length + '|' + structures.map(s => `${s.id}:${s.structureType}:${keyOf(s.pos)}`).sort().join(',');
-  if (saved && saved.key === key && Game.time - saved.tick < 100) {
+  if (saved && saved.key === key && Game.time - saved.tick < require('core.config').intervals.stationGeometry) {
     saved.checked = Game.time;
     return saved;
   }

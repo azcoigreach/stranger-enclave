@@ -77,7 +77,7 @@ After generation, normal colony work continues while unused CPU refills the buck
 | `operations.roles.js` | Executes remote mining, hauling to storage, reservations, and retreat. Dispatches separately from home workers, with shared remote pickup/storage reservations. |
 | `colony.snapshot.js` | Produces tick-local game-object snapshots for owned rooms. Never persists objects. |
 | `economy.spawn.js` | Owns one spawn intent per room/tick, decision records, and name sequence. Protects two recovery generalists, counts pending roles and replacement lead time, and waits for affordable target bodies. |
-| `economy.demand.js` | Derives source WORK, route CARRY, and consumer WORK demand from runtime constants/capacity. Caches complete local routes for 100 ticks in colony memory. |
+| `economy.demand.js` | Derives source WORK, route CARRY, and consumer WORK demand from runtime constants/capacity. Caches complete local routes for 100 ticks with a stagger of up to 24 additional ticks on first success in colony memory. |
 | `economy.production.js` | Creates priority requests for mining, transport, then consumer deficits. Counts active/pending parts, limits simultaneous viable miners to usable slots, and excludes creeps approaching replacement deadlines. |
 | `economy.mining.js` | Surveys walkable, reachable source-adjacent slots; assigns exact tiles to miners and bootstrap gatherers. Working miners keep priority. Movable home workers can yield a claimed tile. Geometry cache holds plain positions; tick-local assignments coordinate traveling workers. |
 | `economy.miner.js` | Moves to its reserved tile and harvests. Reassigns through mining allocation when its source is full; waits near its source when no useful slot is free. Miners without CARRY drop energy for haulers. |
@@ -375,6 +375,8 @@ A funded ground load is debited on accepted withdrawal. Loaded cargo reduces the
 [Funding review matrix and private-engine comparisons](validation/2026-12-23-economic-obligations.md)
 
 ## CPU budget and diagnostics (#148)
+
+See the [interval reference, profiling commands and tuning guide](CPU_TUNING.md) and [paired scheduling results](validation/2026-12-25-schedules.md). Room assessments, workforce targets and mine pricing reuse derived inputs. Live cash, accepted orders, active missions, source coverage, worker actions and threat response stay on the tick path. Regional supply, market review and claim ranking share one strategic slot. The market reconciles receipts even if review waits. On a collision, `REGIONAL_SLOT` marks the retry.
 
 Use `cpuReport()` for a cheap read of the last loop sample, mean, target, bucket change, deferred jobs and most recent profile. It reads the existing 100 samples without invoking economic policy, pathfinding or a survey. The target is the smaller of shard allocation and 20 plus 10 per owned controller. The sample is finalized after observation. Engine serialization and later console commands remain outside it. A full bucket conceals unused CPU.
 

@@ -129,7 +129,7 @@ function update(memory){
     homes.sort((a,b)=>(distances.get(a)?.get(row.name) ?? Infinity)-(distances.get(b)?.get(row.name) ?? Infinity) || a.localeCompare(b));
     for(const home of homes){
       const check=assess(memory,home,row.name);
-      memory.claimDecision={home,target:row.name,...check,retry:Game.time+25,gcl:Game.gcl.level};
+      memory.claimDecision={home,target:row.name,...check,retry:Game.time+require('core.config').intervals.claimRetry,gcl:Game.gcl.level};
       if(check.reason!=='FUNDED')continue;
       memory.claimMission={id:home+'/'+row.name+'/'+Game.time,home,target:row.name,phase:'funded',started:Game.time,remaining:provision(),provisioned:provision(),spawnTicks:SPAWN_TICKS};
       for(const [name,amount] of Object.entries(check.bridges))

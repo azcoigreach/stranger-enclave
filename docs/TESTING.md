@@ -371,3 +371,30 @@ python3 tools/check-cpu.py "$lab/before" "$lab/after" "$lab/profile" "$lab/quiet
 For historical controls substitute `37257d3` and `960bdc8` as detached bases and compare the first 220 normal ticks. The 12-room seed has five remote crews, 85 remembered rooms and an unseen objective behind a highway. A hauler occupies the only walkable tile beside one source. The observer requests a reset after tick 600, introduces an attacker after tick 900 and a ranged attacker and healer after tick 1,000. GCL is deliberately below the seeded owned count. The exercise tests claim ranking and the cap, without authorizing a new claim.
 
 `trace` wraps selected functions in the disposable VM and records exclusive CPU and operation counts. `profile` uses the deployed-code profiler for the first 100 ticks. `quiet` skips the dedicated remote CPU timing calls only. `poll` times a serialized scout report and all room policy queries outside the loop every 100 ticks. It makes no external calls. Compare totals, gameplay, deferrals and bucket intervals with the [reference results](validation/2026-12-25-cpu.md). Investigate any gap or alert before comparing runs.
+
+### Processing schedules (#148)
+
+See [CPU tuning](CPU_TUNING.md) and [validation](validation/2026-12-25-schedules.md). Use a stock launcher path, fresh private directories and unused loopback ports. The base and topic must both run the topic fixture. No live connection is required.
+
+```sh
+npm run validate
+node --test tests/{cpu,scheduling,economic-passage}.test.js
+lab=$(mktemp -d)
+fixture="$PWD/tests/fixtures/cpu-world.py"
+git worktree add --detach "$lab/base" f57a40b3ea06a3eb4fade6c4788068b4dabb74cc
+compare_cpu() {
+  python3 "$lab/base/tools/run-private-world.py" "$server" "$fixture" "$lab/base-$1" "$1" "$2" "$3" &
+  baseline_pid=$!
+  python3 tools/run-private-world.py "$server" "$fixture" "$lab/topic-$1" "$1" "$(($2+2))" "$3"
+  wait "$baseline_pid"
+}
+compare_cpu normal-13 36930 1500
+python3 tools/check-cpu.py --paired "$lab/base-normal-13" "$lab/topic-normal-13"
+compare_cpu trace-13 36938 220
+compare_cpu profile-13 36942 105
+compare_cpu normal-20 36946 120
+compare_cpu normal-24 36950 120
+python3 tools/check-cpu.py "$lab"/{base,topic}-{trace-13,profile-13,normal-20,normal-24}
+```
+
+The 13-room variant adds a low-stock terminal receiver and a thirteenth colony. The larger variants add established rooms and their workforces. Unsuffixed variants retain the original 12-room population. The checker keeps the original full-run gates, requires matching room counts and duration, and checks actual internal receipts in the new full pair. It also reports median, per-room CPU, serialized length, sampled heap, section totals and per-category active room counts. The CPU wrapper excludes diagnostic calls after the loop. Short scale runs cover startup and initial supply. They end before the reset and combat events. Report any timing variance, dropped ticks or alerts.

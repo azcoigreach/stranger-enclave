@@ -155,7 +155,7 @@ function reconcile(colony,rec,memory){
     }else if(colony.hostiles.length || !info || Game.time-info.lastSeen>500 || !require('territory.intel').safe(info,room.controller?.owner?.username || '')){
       f.decision='ROUTE_INTERRUPTED';
     }else if(!op && f.decision==='ROUTE_INTERRUPTED'){f.decision='RECHECK_ROUTE';}
-    else if(op && op.reason==='ACTIVE' && (Game.time%25===0 || f.decision==='ROUTE_INTERRUPTED')){
+    else if(op && op.reason==='ACTIVE' && (require('core.cpu').slot('investment',room.name) || f.decision==='ROUTE_INTERRUPTED')){
       const q=quote(room,rec,memory,op);
       if(q.cost===0){op.startupPaid=true;delete rec.investment;}
       else if(q.constraint){
@@ -169,11 +169,11 @@ function reconcile(colony,rec,memory){
       }
     }
   }
-  if(Game.time%25!==0 && rec.replacementReserve!==undefined)return;
+  if(!require('core.cpu').slot('investment',room.name) && rec.replacementReserve!==undefined)return;
   /** @type {NonNullable<ColonyRecord['replacementProvisions']>} */
   const provisions={};
   let total=0;
-  const roster=Object.values(Game.creeps).filter(c=>c.memory.home===room.name);
+  const roster=require('colony.snapshot').assigned(room.name);
   for(const op of ops){
     if(!replacementEligible(rec,op,memory))continue;
     const plan=bodies.crew(room,op,memory.intel[op.room],rec,roster);

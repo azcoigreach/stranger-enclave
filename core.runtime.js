@@ -19,7 +19,7 @@ function startup() {
  */
 function alert(memory, key, message) {
   const previous = memory.alerts[key];
-  const emit = !previous || previous.message !== message || Game.time - previous.last >= 100;
+  const emit = !previous || previous.message !== message || Game.time - previous.last >= config.intervals.alert;
   memory.alerts[key] = {
     count: (previous ? previous.count : 0) + 1,
     last: emit ? Game.time : previous.last,
@@ -45,7 +45,7 @@ function guard(memory, key, action) {
 /** Optional systems must check immediately before work; critical work is never bucket-gated. */
 function optionalWorkAllowed() {
   return Game.cpu.bucket >= config.minimumBucket &&
-    Game.cpu.getUsed() < Math.min(Game.cpu.limit * config.optionalCpuFraction, Game.cpu.tickLimit - 5);
+    Game.cpu.getUsed() < Math.min(Game.cpu.limit * config.optionalCpuFraction, Game.cpu.tickLimit - config.emergencyCpu);
 }
 
 module.exports = { startup, alert, guard, optionalWorkAllowed };

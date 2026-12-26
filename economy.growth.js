@@ -43,8 +43,8 @@ function frontier(room,memory) {
  * when travelling. Remote and claim crews have separate funding.
  * @param {ColonySnapshot} colony */
 function replacementRate(colony){
-  const support=Object.values(Game.creeps).filter(c=>c.memory.home===colony.room.name &&
-    (c.memory.role==='industryHauler' || c.memory.role==='mineralMiner' || c.memory.role==='reliefCarrier'));
+  const support=require('colony.snapshot').assigned(colony.room.name).filter(c=>
+    c.memory.role==='industryHauler' || c.memory.role==='mineralMiner' || c.memory.role==='reliefCarrier');
   const crew=colony.workers.concat(support);
   return crew.reduce((sum,c)=>sum+c.body.reduce((cost,b)=>cost+BODYPART_COST[b.type],0),0)/CREEP_LIFE_TIME;
 }
@@ -112,7 +112,7 @@ function update(colony,record,memory) {
  * Run periodically after every colony has reported its economy.
  * @param {ColonySnapshot[]} colonies @param {BotMemory} memory */
 function assign(colonies,memory) {
-  if(Game.time%100!==0 || !require('core.runtime').optionalWorkAllowed())return;
+  if(!require('core.runtime').optionalWorkAllowed())return;
   const previous=new Map(colonies.map(({room})=>[room.name,memory.colonies[room.name].forwardReserve || 0]));
   for(const {room} of colonies){
     const record=memory.colonies[room.name];
