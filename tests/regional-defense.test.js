@@ -447,3 +447,56 @@ test('a shared medic cannot spend the same healing on two simultaneous retaliati
   assert.equal(wins(focus,target,[target],[fighters[0],medic]),true);
   assert.equal(wins(focus,target,[target],[...fighters,medic]),false);
 });
+
+test('defense reports detach nested incident and hostile data from Memory across resets',()=>{
+  const w=pair(),{h,name}=w;
+  w.update();
+  w.spawn(w.sponsors[0]); // One accepted body and one pending request.
+  for(const all of [false,true]){
+    if(all)h.reset();
+    h.load('reporting.console').install();
+    const read=()=>all?h.context.defenseReport().find(r=>r.room===name):h.context.defenseReport(name)[0];
+    const before=JSON.stringify(h.Memory),report=read(),original=JSON.stringify(report);
+    const assigned=report.assigned.pop();
+    assert.ok(assigned);
+    report.roster[0].body.length=0;
+    report.focus.towers[0].energy=999;
+    report.request.body.pop();
+    report.requests[0].priority=99;
+    report.requests.length=0;
+    report.rejected[name]='changed';
+    report.arrivals[assigned]=0;
+    report.hostiles[0].parts.ranged_attack=99;
+    assert.ok(JSON.stringify(h.Memory)===before,'editing a report changed live Memory');
+    assert.equal(JSON.stringify(read()),original);
+  }
+});
+
+test('tower cargo is reserved only for accepted movement or a successful transfer',()=>{
+  for(const result of ['ERR_BUSY','ERR_TIRED','ERR_NO_PATH','ERR_INVALID_TARGET','OK']){
+    const w=incident(),{h,home,name,towers}=w;
+    towers[0].store.energy=25;
+    const first=h.addWorker(home.room,'first',50),second=h.addWorker(home.room,'second',50);
+    first.memory.role=second.memory.role='distributor';
+    first.actionResults.transfer=h.constants.ERR_NOT_IN_RANGE;
+    first.moveTo=()=>h.constants[result];
+    const colony=w.snap(home),reservations=new Map([[towers[1].id,10]]);
+    const deliver=c=>h.load('economy.hauler').run(c,colony,h.Memory.enclave.block,reservations);
+    deliver(first);
+    assert.equal(first.calls[0].target,towers[1]);
+    assert.equal(first.memory.lastMove,h.constants[result]);
+    const accepted=result==='OK';
+    assert.equal(reservations.get(towers[1].id),accepted?60:10,result);
+    // A rejected move leaves the emptier tower first in line for the next carrier.
+    const target=towers[accepted?0:1];
+    second.pos=position(target.pos.x,target.pos.y+1,name);
+    second.actionResults.transfer=h.constants.ERR_NOT_ENOUGH_ENERGY;
+    deliver(second);
+    assert.equal(reservations.get(target.id),accepted?undefined:10);
+    assert.equal(second.memory.lastMove,undefined);
+    second.actionResults.transfer=h.constants.OK;
+    deliver(second);
+    assert.equal(second.calls.at(-1).target,target);
+    assert.equal(reservations.get(target.id),accepted?50:60);
+  }
+});

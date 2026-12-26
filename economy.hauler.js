@@ -400,7 +400,7 @@ function deliver(creep, colony, block, reservations, bankFirst = false) {
     (creep.memory.role === 'distributor' ? 'DISTRIBUTE_DELIVER' : 'HAUL_DELIVER');
   creep.memory.lastAction = creep.transfer(target, RESOURCE_ENERGY, amount);
   if (creep.memory.lastAction === OK || creep.memory.lastAction === ERR_NOT_IN_RANGE &&
-      movement.move(creep, target.pos, 1, block)!==ERR_NO_PATH)
+      movement.move(creep, target.pos, 1, block) === OK)
     reservations.set(target.id, (reservations.get(target.id) || 0) + amount);
 }
 module.exports = { run, deliver, defenseSupplies };

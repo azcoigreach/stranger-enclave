@@ -12,7 +12,7 @@ The old fast rejection called `bodyFor` before examining routes. It excluded mel
 
 ## Evidence by layer
 
-- `npm run validate` passed syntax and import checks for 83 modules, strict type checking, 784 tests and both isolated deterministic replays. The replay digest was `6def0c170d1759a7770323737c9f8e1373ef31c6990dc1d671d22b5c32f656c6`.
+- `npm run validate` passed syntax and import checks for 83 modules, strict type checking, 790 tests and deterministic replay. Both fixtures produced identical traces across two isolated processes with different time zones, ordering and reset behavior. The replay digest was `f659c4651b04d5e2f07ce895a5f6c09dc60cc469b81989ffd7fc4468bf5ee998`.
 - The optional engine 4.3.0 processor check passed seven scenarios on Node 22.22.1. The previous tool failed on both revisions because the first-spawn guard was represented by a weaponless bootstrap body. The mock now carries the requested body, and the tower observation matches the simulated maximum range. Without the guard the site was lost at tick 4. With the guard the spawn completed at tick 8. This check uses controlled positions and paths.
 - The whole-world comparison uses the same topic fixture for dev and game revision `603903887cf2708bdf36363c18284a62a9fd033f`. The table records the initial comparison. The review follow-up below measures the later game changes separately. Each run starts with a fresh stock Steam server database, engine 4.3.0, bundled Node 24.14.0, no gameplay mods, 13 seeded colonies, five mines, 260 CPU and 9,000 bucket. The seed uses zero GCL progress and an accelerated owned count. Every run has a forced VM restart after tick 30 and a cold sample at 31. The fixture uses the local launcher storage socket. The HTTP backend repeatedly restarted because a Steam client was unavailable. Engine runner, processors and storage continued. No player input, live deployment or state migration was used.
 
@@ -61,7 +61,7 @@ Harvest and carrier transfers are summed from owned-room events. Transfers inclu
 
 ## PR #152 review follow-up
 
-Three deterministic regressions failed on reviewed commit `dc1c7e4`. It excluded an existing medic with two archers, ignored 150 tower damage at range 20 for a melee intercept, and gave an empty tower a one-tick window. The revised code also tests switching patients after a reset, closing a gap between staged fighters, simultaneous melee retaliation, partial fuel, next-tick funding, tower destruction and support expiring on arrival. All 788 tests and both deterministic replays passed.
+Three deterministic regressions failed on reviewed commit `dc1c7e4`. It excluded an existing medic with two archers, ignored 150 tower damage at range 20 for a melee intercept, and gave an empty tower a one-tick window. The revised code also tests switching patients after a reset, closing a gap between staged fighters, simultaneous melee retaliation, partial fuel, next-tick funding, tower destruction and support expiring on arrival.
 
 The next two comparisons use 150 ticks per revision in the same private engine, with the pair scenario's enemies and a reset after tick 30. The trio starts with two 70-damage archers and a 12-healing medic. The falloff scenario starts with a 12-ATTACK fighter and a range-20 tower holding 500 energy.
 
@@ -75,6 +75,8 @@ The next two comparisons use 150 ticks per revision in the same private engine, 
 All four simultaneous runs completed without bot alerts or defender losses. Mean / p95 CPU changed from 98.99 / 142.70 to 95.84 / 151.15 for the trio and from 90.74 / 131.14 to 90.42 / 139.86 for falloff. The short windows and shared host limit comparisons.
 
 In a separate 165-tick run, moving the second archer from (25,22) to (19,22) forced it to assemble with the medic. The squad cleared the enemies at 103 and 149 without purchases or asset damage. A 200-tick rerun of the original towerless pair still spent 3,900 and cleared at 144 and 171. These short runs test combat outcomes against stationary opponents. Use the longer runs above for economic context.
+
+Two further deterministic regressions failed on `a691a20`. Editing a returned defense report changed live Memory, and a busy distributor increased an existing tower reservation from 10 to 60 energy. The console now copies the complete report on demand. The tests mutate nested incident and hostile fields before and after a reset. They also check that rejected moves and transfers leave existing reservations intact, so another distributor can still supply the emptier tower. An accepted move or transfer reserves the delivery.
 
 ## Review and operations
 

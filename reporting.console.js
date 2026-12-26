@@ -70,7 +70,7 @@ function explain(name) {
  * @param {string} [name] */
 function defenseReport(name){
   const m=Memory.enclave,rooms=m?.defense?.rooms||{};
-  return (name?[name]:Object.keys(rooms).sort()).map(room=>{
+  const reports=(name?[name]:Object.keys(rooms).sort()).map(room=>{
     const s=rooms[room];
     if(!s)return {room,reason:'NO_INCIDENT'};
     const info=m?.intel[room];
@@ -82,6 +82,8 @@ function defenseReport(name){
           state:c?.spawning||!c?'pending':c.room.name===room?'local':'traveling'};
       }),next:s.mode==='clear'?'NEW_CONTACT':Game.time+1};
   });
+  // Detach every nested Memory field, including future incident and intel fields.
+  return /** @type {typeof reports} */ (JSON.parse(JSON.stringify(reports)));
 }
 function install() {
   global.defenseReport=defenseReport;
