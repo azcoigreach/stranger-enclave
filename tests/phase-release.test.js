@@ -1,0 +1,27 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {phaseTag,developmentSeries}=require('../tools/phase-release');
+const phase={number:1,title:'Phase 1 · 0.2 · CPU stabilization and diagnostics',state:'closed',open_issues:0,closed_issues:5};
+test('phase closure produces one two-part public tag and retains the PR build',()=>{
+  assert.equal(phaseTag('0.2.152',phase),'v0.2');
+  assert.equal(phaseTag('0.3.172',{...phase,number:2,title:'Phase 2 · 0.3 · Persistent tasks'}),'v0.3');
+  for(const change of [{state:'open'},{open_issues:1},{closed_issues:0},{number:2},{title:'Phase 2 · 0.3 · Wrong'}])
+    assert.throws(()=>phaseTag('0.2.152',{...phase,...change}));
+  assert.throws(()=>phaseTag('0.2',phase));
+});
+test('only a published phase advances the dev series, once',()=>{
+  const current='0.2.152', released={tag_name:'v0.2',draft:false,prerelease:false};
+  for(const r of [{...released,draft:true},{...released,prerelease:true},{...released,tag_name:'v0.2.0'}])
+    assert.equal(developmentSeries(current,[r]),'0.2');
+  assert.equal(developmentSeries(current,[released]),'0.3');
+  assert.equal(developmentSeries('0.3.183',[released]),'0.3');
+});
+test('publication requires manual main validation and refuses tag drift before retry',()=>{
+  const yaml=require('node:fs').readFileSync('.github/workflows/release.yml','utf8');
+  assert.doesNotMatch(yaml,/^  push:/m);
+  assert.match(yaml,/workflow_dispatch:/);
+  assert.match(yaml,/needs: validate/);
+  assert.match(yaml,/refs\/heads\/main/);
+  assert.match(yaml,/node tools\/phase-release.js/);
+  assert.ok(yaml.indexOf('git rev-list')>=0 && yaml.indexOf('git rev-list')<yaml.indexOf('gh release view'));
+});

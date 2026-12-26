@@ -138,7 +138,11 @@ Use rolling bounded aggregates. Distinguish measured delivery from estimates and
 
 Provide status(), roomReport(name), territoryReport(), operationReport(id), and explain(name). Add room/map visuals for construction plans, threatened routes, and territory status. Operational overrides are optional troubleshooting tools; ordinary operation must not require them. Every pause has a reason and a measurable resume condition.
 
-## Implementation sequence and acceptance gates
+## Current delivery phases
+
+Use the [seven release milestones](RELEASING.md#phase-releases) for ordering, issue scope and version changes. The older capability table below preserves historical design targets. Its numbers are independent of the GitHub phases. Advanced expeditions, industry and offensive campaigns stay outside these seven release gates.
+
+## Historical implementation sequence and acceptance gates
 
 | Milestone | Deliverables | Exit evidence |
 | --- | --- | --- |

@@ -77,11 +77,17 @@ function run(args) {
   if (!branch || /^(dev|main|release\/.*)$/.test(branch)) throw new Error('Stamp from a topic worktree.');
   const pr = JSON.parse(exec('gh', 'pr', 'view', '--json', 'number,title,url,state,headRefName,baseRefName'));
   if (pr.state !== 'OPEN' || pr.headRefName !== branch) throw new Error('Expected an open PR for the checked-out branch.');
-  const series = args[0];
+  let series = args[0];
   if (args.length > 1) throw new Error('Usage: npm run pr:stamp -- [MAJOR.MINOR]');
   const base = JSON.parse(exec('gh', 'api', `repos/{owner}/{repo}/contents/package.json?ref=${encodeURIComponent(pr.baseRefName)}`));
   const baseVersion = JSON.parse(Buffer.from(base.content, 'base64').toString()).version;
   const current = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
+  if (pr.baseRefName === 'dev') {
+    const pages = JSON.parse(exec('gh','api','--paginate','--slurp','repos/{owner}/{repo}/releases?per_page=100'));
+    const next = require('./phase-release').developmentSeries(baseVersion,pages.flat());
+    if (series && series !== next) throw new Error('Expected dev series ' + next);
+    series = next;
+  }
   checkBuild(`${series ?? current.split('.').slice(0,2).join('.')}.${pr.number}`, pr.number, baseVersion);
   console.log(`Stamped ${stamp(root, pr, series)} for ${pr.url}`);
 }

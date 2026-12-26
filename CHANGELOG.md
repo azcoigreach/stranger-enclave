@@ -1,8 +1,10 @@
 # Changelog
 
-Changes are tracked by GitHub issue and summarized here for each release. Versions use MAJOR.MINOR.PR; the runtime source of truth is `version.js`. A version is released only when its tag and GitHub Release are published.
+Changes are tracked by GitHub issue and summarized here for each release. Versions use MAJOR.MINOR.PR; the runtime source of truth is `version.js`. Each completed phase publishes one MAJOR.MINOR tag and GitHub Release.
 
 ## [Unreleased]
+
+- Separate public phase releases from internal PR builds and advance the next dev series after publication (#154).
 
 ## [0.2.152]
 
