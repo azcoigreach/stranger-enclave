@@ -91,6 +91,67 @@ for(const spec of cases){
   }
   results.push({scenario:'two TOUGH parts and an unboosted tail',comparisons:total});
 }
+// Fixed positions under continuous area fire. A rejected formation gets no
+// combat orders. Accepted pairs must hold for the entire 100-tick fight.
+const squad=require('../tests/fixtures/defense-medic');
+for(const mode of ['exposed','rampart','boosted heal']){
+  const w=squad(),{fighter,medic,h,home,name,target}=w;
+  fighter.pos=position(21,20,name);medic.pos=position(21,21,name);
+  const archer=creep('archer',['move','ranged_attack'],'friendly',21,20);
+  const support=creep('medic',['move','heal'],'friendly',21,21);
+  const foe=creep('enemy',target.body.map(p=>p.type),'enemy');
+  const wall={_id:'wall',type:'rampart',user:'friendly',hits:5000,x:21,y:21};
+  const s=scope([archer,support,foe,...(mode==='rampart'?[wall]:[])]);
+  if(mode==='boosted heal')support.body[1].boost='XLHO2';
+  if(mode==='rampart')home.objects[h.constants.FIND_STRUCTURES].push({
+    id:wall._id,structureType:wall.type,my:true,hits:wall.hits,pos:medic.pos});
+  let self=0,ally=0,released;
+  while(s.roomObjects.enemy&&s.gameTime<=100){
+    begin(s);
+    h.Game.time=s.gameTime;
+    if(s.gameTime===31)w.reset();
+    for(const [actor,raw] of [[fighter,archer],[medic,support],[target,foe]]){
+      actor.body=raw.body;actor.hits=raw.hits;actor.calls=[];
+    }
+    if(mode==='rampart')home.objects[h.constants.FIND_STRUCTURES].find(t=>t.id==='wall').hits=wall.hits;
+    const plan=w.plan();
+    intent('creeps/rangedMassAttack')(foe,{},s);
+    if(mode==='exposed'){
+      assert.equal(plan.reason,'PROTECT_ASSETS');
+      resolve(s);
+      assert.equal(archer.hits,190);assert.equal(support.hits,190);
+      break;
+    }
+    assert.equal(plan.reason,'COMBINED_COVER',mode+' tick '+s.gameTime);
+    for(const actor of [fighter,medic])h.load('defense.roles').run(actor,h.Memory.enclave);
+    const heals=medic.calls.filter(c=>c.action==='heal');
+    assert.ok(heals.length<=1);
+    if(plan.assigned.includes(medic.name)){
+      assert.equal(heals.length,1);
+    }else{
+      // The archer can close alone once the remaining hits fit its margin.
+      released??=s.gameTime;
+      assert.ok(foe.hits<=40&&heals.every(c=>c.target===medic));
+    }
+    if(heals.length){
+      if(heals[0].target===medic)self++;else ally++;
+      intent('creeps/heal')(support,{id:heals[0].target.id},s);
+    }
+    assert.ok(fighter.calls.some(c=>c.action==='rangedAttack'&&c.target===target));
+    intent('creeps/rangedAttack')(archer,{id:'enemy'},s);
+    resolve(s);
+    assert.ok(archer.hits>=160&&support.hits>=160);
+  }
+  if(mode!=='exposed'){
+    assert.equal(s.roomObjects.enemy,undefined);
+    assert.ok(released>=97&&released<=100);
+    assert.ok(ally>0);
+    if(mode==='boosted heal')assert.ok(self>0);
+    else assert.equal(self,0);
+  }
+  results.push({scenario:'medic under mass fire',mode,accepted:mode!=='exposed',self,ally,released,
+    archerHits:archer.hits,medicHits:support.hits});
+}
 // Tower decision uses the bot's actual observation/dispatcher; damage/energy are
 // resolved by the installed engine, including falloff and creep body attrition.
 {

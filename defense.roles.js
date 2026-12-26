@@ -9,8 +9,10 @@ function run(creep,memory){
   if(creep.spawning||!territory.operational(creep.room.name,memory.block))return;
   const name=creep.memory.defenseRoom,incident=name&&territory.contains(name,memory.block)&&memory.defense?.rooms[name];
   const profile=threat.profile(creep);
-  if(profile.heal>0&&creep.hits<creep.hitsMax)creep.memory.lastAction=creep.heal(creep);
-  if(threat.needsRecovery(creep,profile,memory.intel[creep.room.name]?.hostiles||[])){
+  const supporting=incident&&incident.coordinated&&memory.defense?.tick===Game.time&&
+    incident.assigned.includes(creep.name)&&threat.medic(creep);
+  if(!supporting&&profile.heal>0&&creep.hits<creep.hitsMax)creep.memory.lastAction=creep.heal(creep);
+  if(!supporting&&threat.needsRecovery(creep,profile,memory.intel[creep.room.name]?.hostiles||[])){
     creep.memory.task='DEFENSE_RECOVER';
     const enemies=creep.room.find(FIND_HOSTILE_CREEPS);
     const shot=territory.contains(creep.room.name,memory.block)&&profile.ranged && threat.targets(enemies,creep.room).find(c=>creep.pos.inRangeTo(c,3));
@@ -41,7 +43,9 @@ function run(creep,memory){
     const ally=incident.assigned.map(n=>Game.creeps[n])
       .filter(c=>c&&c!==creep&&!c.spawning&&c.room.name===creep.room.name&&threat.armed(c))
       .sort((a,b)=>a.hits/a.hitsMax-b.hits/b.hitsMax||creep.pos.getRangeTo(a)-creep.pos.getRangeTo(b))[0];
-    if(ally&&creep.hits===creep.hitsMax){
+    if(supporting&&creep.hits<creep.hitsMax&&(!ally||!creep.pos.inRangeTo(ally,1)||
+      creep.hits/creep.hitsMax<=ally.hits/ally.hitsMax))creep.memory.lastAction=creep.heal(creep);
+    else if(ally&&(supporting||creep.hits===creep.hitsMax)){
       if(creep.pos.inRangeTo(ally,1)&&(!profile.ranged||ally.hits<ally.hitsMax))creep.memory.lastAction=creep.heal(ally);
       else if(!profile.ranged&&creep.pos.inRangeTo(ally,3))creep.memory.lastAction=creep.rangedHeal(ally);
     }

@@ -128,8 +128,10 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user,deadline){
     if(!guard&&(assigned&&assigned!==name&&home!==name&&memory.defense?.rooms[assigned]?.mode!=='clear'||
       home!==name&&memory.defense?.rooms[home]?.lastThreat===Game.time))continue;
     const profile=threat.profile(c);
-    if(threat.needsRecovery(c,profile,memory.intel[c.room.name]?.hostiles||[])||
-       !profile.move||!profile.attack&&!profile.ranged&&!profile.heal)continue;
+    const medic=threat.medic(c);
+    if(!profile.move||!profile.attack&&!profile.ranged&&!profile.heal)continue;
+    if(medic?profile.hits<profile.maxHits*0.8:
+      threat.needsRecovery(c,profile,memory.intel[c.room.name]?.hostiles||[]))continue;
     const range=profile.attack&&!profile.ranged?1:3;
     if(profile.ttl<=config.reserveTicks)continue;
     const distance=travel(c.pos,pos,range,memory,user,false);
@@ -137,7 +139,9 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user,deadline){
     const eta=Math.ceil((distance*Math.max(profile.move,profile.weight*2)+profile.fatigue)/profile.move);
     if(eta>=Math.min(profile.ttl-config.reserveTicks,target.ttl)||range===1&&distance>0&&!intercept&&eta>=towerUntil)continue;
     arrivals[c.name]=eta;
-    existing.push({name:c.name,creep:c,guard,profile,eta});
+    const cover=medic&&c.room.name===name?colony.structures.find(t=>
+      t.structureType===STRUCTURE_RAMPART&&t.my&&c.pos.inRangeTo(t,0))?.hits:undefined;
+    existing.push({name:c.name,creep:c,guard,profile,eta,cover,local:c.room.name===name});
   }
   existing.sort((a,b)=>a.eta-b.eta||String(a.name).localeCompare(String(b.name)));
   /** @param {Member[]} team */
@@ -165,6 +169,19 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user,deadline){
   if(existing.length>1&&viable(existing))return accept(existing);
   // A distant or weak reserve must not invalidate a viable pair already nearby.
   const pool=existing.slice(0,config.maxSponsors);
+  // Evaluate one shared medic at a time. An exposed spare must not prevent
+  // an otherwise viable group of fighters from using a safer medic.
+  if(existing.length>2){
+    const fighters=existing.filter(m=>threat.armedProfile(m.profile));
+    if(fighters.length>=2&&fighters.length<existing.length){
+      if(viable(fighters))return accept(fighters);
+      if(existing.length>fighters.length+1)for(const medic of pool){
+        if(threat.armedProfile(medic.profile))continue;
+        const group=[...fighters,medic];
+        if(viable(group))return accept(group);
+      }
+    }
+  }
   for(let i=0;i<pool.length;i++)for(let j=0;j<i;j++){
     if(viable([pool[i],pool[j]]))return accept([pool[i],pool[j]]);
   }

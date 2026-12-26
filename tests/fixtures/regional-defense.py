@@ -14,13 +14,13 @@ one('storage')['store']['energy'] = 102198
 one('spawn')['spawning'] = dict(name='reserve',needTime=36,spawnTime=37)
 creep('reserve','hauler',['carry','move']*6,25,25,room)
 objs[-1]['spawning'] = True
-if variant in ('pair', 'trio', 'falloff'):
+if variant in ('pair', 'trio', 'medic-focus', 'falloff'):
     if variant == 'falloff':
         one('tower').update(x=43,y=25,store={'energy':500})
         creep('interceptor','defender',['move']*12+['attack']*12,18,25,room)
     else:
         one('tower').update(type='road', hits=5000, hitsMax=5000, nextDecayTime=1000)
-    if variant == 'trio':
+    if variant in ('trio','medic-focus'):
         for name,x in [('left',23),('right',25)]:
             creep(name,'defender',['move']*7+['ranged_attack']*7,x,22,room)
         creep('support','defender',['move','heal'],24,22,room)
@@ -40,7 +40,8 @@ module.exports.loop=()=>{
   const a=Game.creeps.raider,h=Game.creeps.medic;
   if(h)h.heal(a&&h.pos.isNearTo(a)&&a.hits<a.hitsMax?a:h);
   if(!a)return;
-  const victim=a.pos.findClosestByRange(FIND_HOSTILE_CREEPS,{filter:c=>c.getActiveBodyparts(RANGED_ATTACK)});
+  const focusMedic=""" + ("Game.time%10<5" if variant=='medic-focus' else "false") + """;
+  const victim=a.pos.findClosestByRange(FIND_HOSTILE_CREEPS,{filter:c=>c.getActiveBodyparts(focusMedic?HEAL:RANGED_ATTACK)});
   const asset=a.pos.findClosestByRange(FIND_HOSTILE_STRUCTURES,{filter:s=>['tower','spawn'].includes(s.structureType)});
   if(asset)a.dismantle(asset);
   if(victim&&a.pos.inRangeTo(victim,3))a.rangedAttack(victim);

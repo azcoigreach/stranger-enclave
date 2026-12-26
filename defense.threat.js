@@ -73,6 +73,11 @@ function holds(own,profiles,travel){
   const fight=Math.ceil(foe.hits/(damage-foe.heal))+10;
   return own.ttl>travel+fight+25 && own.effectiveHits*0.65>Math.max(0,foe.damage*(own.ranged?1:2)-own.heal)*(fight+3);
 }
+/** A disarmed fighter must still retreat even if it retains HEAL.
+ * @param {Creep} c */
+function medic(c){
+  return c.getActiveBodyparts(HEAL)>0&&!c.body.some(part=>part.type===ATTACK||part.type===RANGED_ATTACK);
+}
 /** Recover until fully healed once close-range damage overwhelms self-healing.
  * Only the current room's observed weapons can put a fighter under fire.
  * @param {Creep} creep @param {CombatProfile} own @param {CombatProfile[]} local */
@@ -112,4 +117,4 @@ function bodyFor(energy,profiles,travel){
 }
 /** @param {BodyPartConstant[]} body */
 function cost(body){return body.reduce((sum,p)=>sum+BODYPART_COST[p],0);}
-module.exports={armed,armedProfile,profile,strength,targets,holds,needsRecovery,bodyFor,cost};
+module.exports={medic,armed,armedProfile,profile,strength,targets,holds,needsRecovery,bodyFor,cost};

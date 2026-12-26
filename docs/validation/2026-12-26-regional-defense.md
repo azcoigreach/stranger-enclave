@@ -12,8 +12,8 @@ The old fast rejection called `bodyFor` before examining routes. It excluded mel
 
 ## Evidence by layer
 
-- `npm run validate` passed syntax and import checks for 83 modules, strict type checking, 814 tests and deterministic replay. Both fixtures produced identical traces across two isolated processes with different time zones, ordering and reset behavior. The replay digest was `f659c4651b04d5e2f07ce895a5f6c09dc60cc469b81989ffd7fc4468bf5ee998`.
-- The optional engine 4.3.0 processor check passed 25 checks on Node 22.22.1, including the original seven scenarios, 17 volley traces and one parameter sweep. The previous tool failed on both revisions because the first-spawn guard was represented by a weaponless bootstrap body. The mock now carries the requested body, and the tower observation matches the simulated maximum range. Without the guard the site was lost at tick 4. With the guard the spawn completed at tick 8. This check uses controlled positions and paths.
+- `npm run validate` passed syntax and import checks for 83 modules, strict type checking, 824 tests and deterministic replay. Both fixtures produced identical traces across two isolated processes with different time zones, ordering and reset behavior. The replay digest was `f659c4651b04d5e2f07ce895a5f6c09dc60cc469b81989ffd7fc4468bf5ee998`.
+- The optional engine 4.3.0 processor check passed 28 checks on Node 22.22.1, including the original seven scenarios, 17 volley traces, one parameter sweep and three medic scenarios. The previous tool failed on both revisions because the first-spawn guard was represented by a weaponless bootstrap body. The mock now carries the requested body, and the tower observation matches the simulated maximum range. Without the guard the site was lost at tick 4. With the guard the spawn completed at tick 8. This check uses controlled positions and paths.
 - The whole-world comparison uses the same topic fixture for dev and game revision `603903887cf2708bdf36363c18284a62a9fd033f`. The table records the initial comparison. The review follow-up below measures the later game changes separately. Each run starts with a fresh stock Steam server database, engine 4.3.0, bundled Node 24.14.0, no gameplay mods, 13 seeded colonies, five mines, 260 CPU and 9,000 bucket. The seed uses zero GCL progress and an accelerated owned count. Every run has a forced VM restart after tick 30 and a cold sample at 31. The fixture uses the local launcher storage socket. The HTTP backend repeatedly restarted because a Steam client was unavailable. Engine runner, processors and storage continued. No player input, live deployment or state migration was used.
 
 ## Native combat outcomes
@@ -109,6 +109,25 @@ Four disposable 13-room runs of the revised code covered the original unboosted 
 | Falloff | 150 | 40 / 90 | 0 | 390 | 86.26 / 127.33 / 172.51 |
 
 The forecast assumes fixed positions, current external healing in range and overlapping mobile fire once assembled. It recomputes from live observations each tick. The legacy aggregate `strength()` used outside owned-room focus remains a conservative estimate. These checks do not measure official CPU or predict changes to enemy movement and tactics.
+
+## Medic survivability
+
+On `92ee08c`, the first six deterministic regressions reproduced both unsafe approvals and lost cover. The previous gate compared total hostile ranged damage to medic healing and skipped the medic in the survival loop. It missed adjacent melee and simultaneous area damage, counted distant ranged weapons against protected positions, and lost an otherwise viable formation when a wounded medic went into recovery.
+
+The revised planner checks a dedicated medic's remaining hits, active HEAL, armor, exposure while waiting, useful life, hostile reach and cover. A medic must withstand a volley spent helping someone else without losing credited HEAL or crossing the recovery floor. Only a settled medic on its own rampart gets cover, and the rampart must outlast incoming damage, dismantling and decay. Melee and ranged attacks can split between medic and fighter. Ranged mass damage and simultaneous retaliation consume the same healing budget. The role selects one patient per tick. A disarmed fighter still withdraws.
+
+Three native 4.3.0 processor cases used an adjacent attacker with one RANGED_ATTACK, a 200-hit archer and a 200-hit medic. The exposed pair took 10 damage each from one mass attack, beyond its shared 12 healing. The planner rejected it. With a 5,000-hit rampart protecting the medic, the pair won in 100 ticks and the archer could finish alone at tick 97. With XLHO2 and no rampart, the medic used 50 self-heals and 49 ally heals over the 100 ticks. The archer could finish alone at tick 98. Both accepted pairs stayed at or above 80% hits, including after the bot reset.
+
+The private `medic-focus` fixture switches enemy aim between the medic and archers every five ticks. In both runs the friendly medic had 190 of 200 hits on tick 2. The reviewed team retreated. The revised team held its positions and the medic never fell below 190. The same fixture and scripted opponents ran on both revisions, with a VM restart after tick 30.
+
+| Scenario | Ticks | Raider / enemy medic removed | Defender energy | Damage to assets | Mean / p95 / peak CPU |
+| --- | ---: | --- | ---: | ---: | --- |
+| Alternating fire, reviewed | 165 | Both alive at 165 | 0 | 1,160 | 100.55 / 151.53 / 238.84 |
+| Alternating fire, revised | 165 | 95 / 141 | 0 | 0 | 96.46 / 152.12 / 188.23 |
+| Trio control, revised | 165 | 95 / 141 | 0 | 0 | 101.11 / 151.45 / 436.82 |
+| Towerless pair, revised | 200 | 144 / 171 | 3,900 | 1,090 | 95.10 / 150.50 / 225.73 |
+
+All four runs recorded consecutive ticks, no bot alerts or defender losses and a minimum bucket of 9,000. The trio control peaked at 436.82 CPU on tick 113. The short runs shared a host and do not establish a sustained CPU change. Planning estimates simultaneous damage at the observed formation and checks direct threats that can close. It rechecks every tick. Enemy movement, terrain, changes in targeting and the timing of individual heal actions can still change the outcome.
 
 ## Review and operations
 
