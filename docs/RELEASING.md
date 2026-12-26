@@ -33,7 +33,7 @@ Integrate normal PRs into `dev`. Cut `release/<version>` from validated dev and 
 ## Publication and recovery
 
 1. Record acceptance evidence against each issue, including the approved live CPU comparison for #148. Review the promotion PR and summarize the complete phase in its build notes. Confirm the selected build on main.
-2. After all work has been verified, close the matching milestone. Run **Publish release** manually on main and select its number. Ordinary pushes do not publish. The workflow checks the main revision, closed milestone number, title series and remaining issue count. Keep milestone numbers and title prefixes stable.
+2. After all work has been verified, close the matching milestone. Run **Publish release** manually on main and select its number. Ordinary pushes do not publish. The workflow checks the main revision, closed milestone number, title series and remaining issue count. It also queries open items directly in case the summary lags. Keep milestone numbers and title prefixes stable.
 3. Verify the immutable two-part tag, build and commit in the notes, ZIP and checksum. Retry only on the same revision. A conflicting tag must stop publication. Never move it. If a published release needs correction, prepare a new minor through review.
 4. Back-merge through a reviewed dev PR. Its new PR number becomes the patch in the next series. Check changelog, package and runtime before merging. Release publication never deploys to Screeps.
 

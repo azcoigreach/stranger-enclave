@@ -25,3 +25,8 @@ test('publication requires manual main validation and refuses tag drift before r
   assert.match(yaml,/node tools\/phase-release.js/);
   assert.ok(yaml.indexOf('git rev-list')>=0 && yaml.indexOf('git rev-list')<yaml.indexOf('gh release view'));
 });
+test('the release gate checks actual open work even when the milestone count lags',()=>{
+  const yaml=require('node:fs').readFileSync('.github/workflows/release.yml','utf8');
+  assert.match(yaml,/issues\?milestone=\$PHASE&state=open&per_page=1/);
+  assert.ok(yaml.indexOf('issues?milestone=')<yaml.indexOf('gh release create'));
+});
