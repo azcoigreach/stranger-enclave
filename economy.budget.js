@@ -2,6 +2,29 @@
 const config=require('core.config');
 const funding=require('economy.funding');
 const policy=require('defense.policy');
+const cpu=require('core.cpu');
+/** @type {(name:string,key:string,fn:()=>{missing:number,repair:number,upkeep:number},change:string)=>ReturnType<typeof geometry>} */
+const assessment=cpu.derived('assessment');
+/** @type {(name:string,key:string,fn:()=>number[],change:string)=>number[]} */
+const profitability=cpu.derived('profitability');
+
+/** Only the static part of the bill. Sites in progress, damage, emergency
+ * repairs, liquid stocks and funding commitments are priced on every tick.
+ * @param {ColonySnapshot} colony @param {BuildingPosition[]} planned
+ * @param {AnyStructure[]} barriers @param {number} hits */
+function geometry(colony,planned,barriers,hits){
+  const built=new Set(barriers.map(s=>s.structureType+'/'+s.pos.x+'/'+s.pos.y));
+  const gates=new Set(colony.structures.filter(s=>s.structureType===STRUCTURE_RAMPART && s.my).map(s=>s.pos.y*50+s.pos.x));
+  let missing=0,repair=0;
+  for(const p of planned){
+    const rampart=p.type===STRUCTURE_RAMPART;
+    if(rampart)gates.add(p.y*50+p.x);
+    if(built.has(p.type+'/'+p.x+'/'+p.y))continue;
+    repair+=Math.min(hits,rampart ? RAMPART_HITS_MAX[colony.controller.level]||0 : WALL_HITS_MAX)*REPAIR_COST;
+    if(!colony.sites.some(s=>s.structureType===p.type&&s.pos.x===p.x&&s.pos.y===p.y))missing++;
+  }
+  return {missing,repair,upkeep:gates.size*RAMPART_DECAY_AMOUNT/RAMPART_DECAY_TIME*REPAIR_COST};
+}
 /** @param {Pick<RemoteOperation,"travel"|"carry"|"reserve"|"reservationShare">} op */
 function costBreakdown(op){
   // Travel reduces the productive lifetime available to repay each replacement.
@@ -40,22 +63,24 @@ function update(colony,record){
   const fortificationHits=policy.target(level,record);
   const barriers=colony.structures.filter(s=>(s.structureType===STRUCTURE_WALL || s.structureType===STRUCTURE_RAMPART && s.my) && policy.goal(colony,record,s)>0);
   const planned=policy.plan(record)?.tiles || [];
-  const built=new Set(barriers.map(s=>s.structureType+'/'+s.pos.x+'/'+s.pos.y));
-  const missing=planned.filter(p=>!built.has(p.type+'/'+p.x+'/'+p.y));
-  const missingGoal=(/** @type {BuildingPosition} */ p)=>Math.min(fortificationHits,p.type===STRUCTURE_RAMPART ? RAMPART_HITS_MAX[level]||0 : WALL_HITS_MAX);
-  const fortificationEnergy=barriers.reduce((sum,s)=>sum+Math.max(0,policy.goal(colony,record,s)-s.hits)*REPAIR_COST,0)+
-    missing.reduce((sum,p)=>sum+missingGoal(p)*REPAIR_COST,0);
-  const constructionEnergy=colony.sites.reduce((sum,s)=>sum+Math.max(0,s.progressTotal-s.progress),0)+
-    missing.filter(p=>!colony.sites.some(s=>s.structureType===p.type && s.pos.x===p.x && s.pos.y===p.y)).length;
+  const name=colony.room.name;
+  // Compare positions, not just counts. A replacement can move a gate.
+  let key=level+'/'+fortificationHits;
+  for(const p of planned)key+='p'+p.type+'/'+(50*p.y+p.x);
+  for(const s of barriers)key+='b'+s.structureType+'/'+(50*s.pos.y+s.pos.x);
+  for(const s of colony.sites)key+='s'+s.structureType+'/'+(50*s.pos.y+s.pos.x);
+  for(const s of colony.structures)if(s.structureType===STRUCTURE_RAMPART && s.my)key+='r'+(50*s.pos.y+s.pos.x);
+  const projected=assessment(name,key,()=>geometry(colony,planned,barriers,fortificationHits),'PERIMETER_OR_SITE');
+  const fortificationEnergy=barriers.reduce((sum,s)=>sum+Math.max(0,policy.goal(colony,record,s)-s.hits)*REPAIR_COST,0)+projected.repair;
+  const constructionEnergy=colony.sites.reduce((sum,s)=>sum+Math.max(0,s.progressTotal-s.progress),0)+projected.missing;
   const industryBacklog=colony.sites.reduce((sum,s)=>sum+
     (funding.industryTypes.some(type=>type===s.structureType) ? Math.max(0,s.progressTotal-s.progress) : 0),0);
-  const gatePositions=new Set([...colony.structures.filter(s=>s.structureType===STRUCTURE_RAMPART && s.my).map(s=>`${s.pos.x},${s.pos.y}`),
-    ...planned.filter(p=>p.type===STRUCTURE_RAMPART).map(p=>`${p.x},${p.y}`)]);
-  const rampartUpkeep=gatePositions.size*RAMPART_DECAY_AMOUNT/RAMPART_DECAY_TIME*REPAIR_COST;
+  const rampartUpkeep=projected.upkeep;
   // Long-term wall HP is not a demand to fill storage with the entire repair bill.
   const reserveTarget=Math.max(config.defenseReserveTarget[level]||config.reserveTarget,2*reserveFloor)+Math.min(50000,constructionEnergy);
-  if(!record.recoverySample || Game.time-record.recoverySample.tick>=100){
-    const rates=funding.observe(Memory.enclave?.observation,colony.room.name,record.recoverySample);
+  if(!record.recoverySample || Game.time-record.recoverySample.tick>=config.intervals.recovery && cpu.slot('recovery',name)){
+    const rates=cpu.track('recovery:'+name,()=>funding.observe(Memory.enclave?.observation,name,record.recoverySample),
+      record.recoverySample?undefined:'INITIAL',cpu.next('recovery',name,Game.time+config.intervals.recovery));
     record.recoverySample={tick:Game.time,rates};
   }
   const project=Math.max(industryBacklog,funding.project(record));
@@ -75,10 +100,21 @@ function update(colony,record){
   const replacement=colony.workers.filter(c=>c.memory.role!=='engineer').reduce((sum,c)=>sum+c.body.reduce((n,b)=>n+BODYPART_COST[b.type],0)/CREEP_LIFE_TIME,0);
   const localNetIncome=Math.max(0,income-replacement);
   const ops=record.expansion && (record.expansion.remotes || (record.expansion.remote ? [record.expansion.remote] : [])) || [];
-  for(const op of ops){
-    const peers=ops.filter(other=>other.room===op.room && !other.retiring && other.reason==='ACTIVE' && other.reserve!==false);
-    op.reservationShare=1/Math.max(1,peers.length);
-    op.netIncome=remoteNet(op);
+  if(ops.length){
+    const inputs=ops.map(o=>[o.room,o.sourceId,o.travel,o.carry,o.reserve!==false,o.grossIncome??10,
+      o.deliverySample?.rate??-1,!!o.retiring,o.reason==='ACTIVE'].join('/')).join('|');
+    const prices=profitability(name,inputs,()=>{
+      const peers=new Map();
+      for(const o of ops)if(!o.retiring && o.reason==='ACTIVE' && o.reserve!==false)
+        peers.set(o.room,(peers.get(o.room)||0)+1);
+      const result=[];
+      for(const op of ops){
+        const reservationShare=1/(peers.get(op.room)||1);
+        result.push(reservationShare,remoteNet({...op,reservationShare}));
+      }
+      return result;
+    },'ROUTE_OR_DELIVERY');
+    ops.forEach((op,i)=>{op.reservationShare=prices[2*i];op.netIncome=prices[2*i+1];});
   }
   const productive=ops.filter(op=>!op.retiring && op.reason==='ACTIVE');
   const activeRemoteIncome=colony.hostiles.length ? 0 : productive.reduce((sum,op)=>sum+(op.deliverySample && op.deliverySample.rate>=0 ? op.netIncome||0 : 0),0);

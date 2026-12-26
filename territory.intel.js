@@ -53,7 +53,7 @@ function observe(room, memory) {
   }
   require('territory.access').observe(room,memory,info,structures,previous?.wallAccess);
   require('operations.keeper').observe(room,info,memory.block);
-  if(controller && !controller.my && (!info.claimSurvey || Game.time-info.claimSurvey.tick>=500) &&
+  if(controller && !controller.my && (!info.claimSurvey || Game.time-info.claimSurvey.tick>=require('core.config').intervals.claimSurvey) &&
     require('core.runtime').optionalWorkAllowed())
     info.claimSurvey={tick:Game.time,site:require('expansion.ranking').survey(room,info)};
   require('operations.campaign').observe(room,info);

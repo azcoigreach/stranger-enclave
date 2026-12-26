@@ -69,7 +69,7 @@ function initialize(record) {
 }
 /** @param {Room} room */
 function crew(room) {
-  return Object.values(Game.creeps).filter(c => c.memory.home === room.name &&
+  return require('colony.snapshot').assigned(room.name).filter(c =>
     (c.memory.role === 'industryHauler' || c.memory.role === 'mineralMiner'));
 }
 /** @param {Creep} creep */

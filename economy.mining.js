@@ -19,7 +19,7 @@ function slots(colony) {
   const key = [...structures.map(s => `${s.id}:${s.structureType}:${tile(s.pos)}:${'my' in s && s.my}`),
     ...colony.sources.map(s => `${s.id}:${tile(s.pos)}`), ...origins.map(p => tile(p))].sort().join('|');
   const saved = cache.get(colony.room.name);
-  if (saved && saved.key === key && Game.time - saved.tick < 100) {
+  if (saved && saved.key === key && Game.time - saved.tick < require('core.config').intervals.miningGeometry) {
     if(require('colony.snapshot').active())colony.miningSlots=saved.slots;
     return saved.slots;
   }

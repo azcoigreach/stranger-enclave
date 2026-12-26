@@ -1,6 +1,6 @@
 'use strict';
 let cold=true,counts,times,depth=0;
-const variant='SCENARIO_VARIANT';
+const variant='SCENARIO_VARIANT'.split('-')[0];
 function setup(){
   const m=require('core.memory').initialize();
   for(let a=1;a<=9;a++)for(let b=a<=5?0:1;b<=9;b++){
@@ -74,6 +74,9 @@ module.exports.loop=function(){
     JSON.stringify(Object.keys(m.colonies).map(n=>roomReport(n).policy));
     poll={scouts:scouts-before,policies:Game.cpu.getUsed()-scouts};
   }
+  // Report execution distribution outside the loop timer in diagnostic runs.
+  const jobs=variant==='trace' && typeof cpuReport==='function'?Object.entries(cpuReport()?.schedule||{})
+    .filter(([,row])=>row.last===Game.time).map(([key])=>key):undefined;
   const actors=Object.values(Game.creeps),rooms=Object.values(Game.rooms).filter(r=>r.controller?.my);
   const events=rooms.flatMap(r=>r.getEventLog()),harvest=new Set(events.filter(e=>e.event===EVENT_HARVEST).map(e=>e.data.targetId));
   const carriers=new Set(actors.filter(c=>['hauler','remoteHauler','distributor'].includes(c.memory.role)).map(c=>c.id));
@@ -85,8 +88,10 @@ module.exports.loop=function(){
     c.ticksToLive===(c.getActiveBodyparts(CLAIM)?CREEP_CLAIM_LIFE_TIME:CREEP_LIFE_TIME)-1);
   const s=Game.rooms.W7N6.find(FIND_SOURCES).find(s=>s.pos.x===10);
   console.log('OBS '+JSON.stringify({t:Game.time,cold,cpu,limit:Game.cpu.limit,bucket:Game.cpu.bucket,chars:JSON.stringify(Memory).length,
+    heap:Game.cpu.getHeapStatistics?.().used_heap_size,
+    imports:Object.values(m.colonies).reduce((n,c)=>n+(c.tradeFlows?.energyIn||0)+(c.tradeFlows?.groundIn||0),0),
     born:replacements.map(c=>c.memory.role),medianAge:ages[Math.floor(ages.length/2)],refreshed:ages.filter(a=>a<Game.time).length,
-    counts,times,poll,creeps:actors.length,rooms:rooms.length,alerts:Object.keys(m.alerts),harvest:sum(EVENT_HARVEST),build:sum(EVENT_BUILD),
+    counts,times,poll,jobs,creeps:actors.length,rooms:rooms.length,alerts:Object.keys(m.alerts),harvest:sum(EVENT_HARVEST),build:sum(EVENT_BUILD),
     downtime:rooms.flatMap(r=>r.find(FIND_SOURCES)).filter(s=>s.energy&&!harvest.has(s.id)).length,blocked:harvest.has(s.id),
     delivered:events.filter(e=>e.event===EVENT_TRANSFER&&carriers.has(e.objectId)).reduce((n,e)=>n+e.data.amount,0),
     remote:Object.values(m.colonies).flatMap(c=>c.expansion?.remotes||[]).reduce((n,o)=>n+o.delivered,0),

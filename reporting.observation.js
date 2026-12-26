@@ -3,7 +3,7 @@
 const {operations} = require('operations.ranking');
 const {importTarget} = require('economy.growth');
 const version = require('version');
-const SAMPLE_INTERVAL = 11;
+const SAMPLE_INTERVAL = require('core.config').intervals.crewSample;
 const WINDOW = 1500;
 // Keep the completed tick's reservation map available to read-only console queries.
 /** @type {{tick:number, map:ReadonlyMap<string,number>}|undefined} */

@@ -7,6 +7,7 @@ let tick = -1;
 /** @type {Map<string,ColonySnapshot>} */
 const facts = new Map();
 function begin() {
+  homes.clear();
   local.clear();
   facts.clear();
   const actors = Object.values(Game.creeps);
@@ -47,4 +48,23 @@ function create(room) {
 
 // Only use inside the current game loop. Recheck changed worker roles on creation.
 function active() { return tick === Game.time; }
-module.exports = { begin, present, create, active };
+/** Support actors may change homes before spawning. Rebuild again
+ * after spawning so later reconciliation sees newly accepted bodies.
+ * @type {Map<string,Creep[]>} */
+const homes=new Map();
+/** @param {Creep[]} actors */
+function indexHomes(actors){
+  homes.clear();
+  for(const c of actors){
+    const home=c.memory.home;
+    if(!home)continue;
+    const group=homes.get(home);
+    if(group)group.push(c);
+    else homes.set(home,[c]);
+  }
+}
+/** @param {string} name */
+function assigned(name){
+  return active() && homes.size ? homes.get(name)||[] : Object.values(Game.creeps).filter(c=>c.memory.home===name);
+}
+module.exports = { indexHomes, assigned, begin, present, create, active };

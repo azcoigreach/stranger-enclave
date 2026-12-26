@@ -67,7 +67,7 @@ function request(colony,memory,record) {
   const unit=[WORK,CARRY,MOVE], cost=600;
   if (!spawn || !bank?.my || !budget || home.energyAvailable<cost ||
       bank.store.energy<growth.target(record)+cost || (budget.measuredSpawnLoad || 0)>=require('core.config').maxSpawnUtilization ||
-      colony.hostiles.length || !runtime.optionalWorkAllowed() || Game.time%25!==0) return null;
+      colony.hostiles.length || !runtime.optionalWorkAllowed() || !require('core.cpu').slot('relief',home.name)) return null;
   const username=colony.controller.owner?.username || '';
   for (const name of Object.values(Game.map.describeExits(home.name) || {}).sort()) {
     const room=Game.rooms[name], child=memory.colonies[name], previous=child?.relief;

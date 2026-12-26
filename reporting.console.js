@@ -83,7 +83,7 @@ function install() {
 function record(memory) {
   memory.samples.push({ tick: Game.time, cpu: Game.cpu.getUsed(), bucket: Game.cpu.bucket });
   if (memory.samples.length > config.cpuSampleWindow) memory.samples.splice(0, memory.samples.length - config.cpuSampleWindow);
-  if (Game.time % config.reportInterval === 0) {
+  if (Game.time % config.intervals.report === 0) {
     const colonies = Object.entries(memory.colonies).map(([name, room]) =>
       `${name} RCL${room.level} ${room.workers}${room.desired === undefined ? '' : '/' + room.desired} creeps ${room.energy}/${room.capacity} energy ${room.reason}`);
     console.log(`[enclave] ${colonies.join(' | ') || 'No owned colonies in configured block'}`);

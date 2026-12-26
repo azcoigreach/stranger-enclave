@@ -15,6 +15,16 @@ function ownedStorage(colony) {
  * Prefer a staffed source, then carrying capacity. Snapshot name order breaks ties.
  * @param {ColonySnapshot} colony @param {Creep} creep */
 function suppliesStorage(colony, creep) {
+  if(colony.bankCarrier===undefined){
+    const selected=chooseCarrier(colony);
+    if(!require('colony.snapshot').active())return selected===creep;
+    colony.bankCarrier=selected || null;
+  }
+  return colony.bankCarrier===creep;
+}
+/** All selection inputs are fixed during this colony's worker phase.
+ * @param {ColonySnapshot} colony */
+function chooseCarrier(colony) {
   if (!ownedStorage(colony) || colony.hostiles.length || colony.controller.ticksToDowngrade < config.downgradeUrgency ||
       !colony.workers.some(c => c.memory.role === 'distributor' && demand.canCarry(c))) return false;
   const recoveryCost = BODYPART_COST[WORK] + BODYPART_COST[CARRY] + BODYPART_COST[MOVE];
@@ -26,7 +36,7 @@ function suppliesStorage(colony, creep) {
   const carriers = demand.sourceHaulers(colony);
   carriers.sort((a, b) => Number(mined.has(b.memory.sourceId)) - Number(mined.has(a.memory.sourceId)) ||
     b.getActiveBodyparts(CARRY) - a.getActiveBodyparts(CARRY));
-  return carriers.length > 1 && carriers[0] === creep;
+  return carriers.length > 1 && carriers[0];
 }
 
 /** Consumer refill hysteresis leaves time to bank cargo between worker deliveries.

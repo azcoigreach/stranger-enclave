@@ -2,12 +2,28 @@
 
 /** Server-independent tuning. Home and territory are discovered once and stored in memory. */
 module.exports = Object.freeze({
-  reportInterval: 100,
-  planningInterval: 25,
+  // CPU units per tick. The soft target never exceeds the shard allocation.
+  baseCpu: 20,
+  cpuPerRoom: 10,
+  emergencyCpu: 5,
+  overdueCpu: 5,
+  maxDeferral: 25, // ticks before the oldest waiting job can borrow CPU
+  profileLimit: 100,
   cpuSampleWindow: 100,
   pixelCpuFraction: 0.30,
   minimumBucket: 1000,
   optionalCpuFraction: 0.7,
+  // Processing periods in game ticks. Deadlines, safety cutoffs, freshness
+  // and economic measurement horizons are independent of this table.
+  intervals: Object.freeze({
+    assessment: 10, recovery: 100, workforce: 10, profitability: 100,
+    regional: 100, market: 100, ranking: 250, claimRetry: 25, childIncome: 300,
+    planning: 25, passage: 10, wallSurvey: 100, wallProposal: 25,
+    remoteSurvey: 25, investment: 25, relief: 25, remoteRoute: 100,
+    demandRoute: 100, miningGeometry: 100, stationGeometry: 100,
+    survey: 25, claimSurvey: 500, roomRoute: 15, surveyPaths: 151,
+    signApproach: 50, crewSample: 11, report: 100, alert: 100,
+  }),
   maxWorkerUnits: 3,
   downgradeUrgency: 3000,
   storageWorkerRefillTicks: 15,

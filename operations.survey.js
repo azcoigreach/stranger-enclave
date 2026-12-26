@@ -191,7 +191,7 @@ let cached;
 /** @param {BotMemory} m */
 function schedule(m){
   const key=[m.block.minX,m.block.minY,m.home].join('/')+'/'+(m.campaign?.recon||'')+'/'+Object.keys(m.colonies).length;
-  if(!cached||cached.key!==key||Game.time<cached.tick||Game.time-cached.tick>=25)
+  if(!cached||cached.key!==key||Game.time<cached.tick||Game.time-cached.tick>=require('core.config').intervals.survey)
     cached={key,tick:Game.time,value:plan(m)};
   return cached.value;
 }

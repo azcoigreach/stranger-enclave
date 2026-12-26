@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.150]
+
+- Stagger economic, survey and construction reviews with configurable CPU budgets and intervals. Inspect job timing, retries, refreshes and separate economic costs in `cpuReport()`. Preserve live spending checks and worker actions. Resume verified wall clearing beside sealed controllers without repeating exhausted sector searches. Compatible with schema 2 Memory (#148, #132).
+
+[PR #150](https://github.com/azcoigreach/stranger-enclave/pull/150)
+
 ## [0.2.149]
 
 - Reduce repeated defense searches, creep scans and survey lookups. Add a room-scaled CPU budget for optional planning, retry delayed jobs, and expose cpuReport() and bounded profiling. Existing schema 2 Memory remains compatible (#148).

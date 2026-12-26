@@ -16,6 +16,15 @@ function structureOrder(colony) {
  * still use one builder, and a downgrade emergency releases everyone to upgrade.
  * @param {ColonySnapshot} colony */
 function assignment(colony) {
+  // Evacuation replaces the roster before workers run. Never reuse a
+  // pre-evacuation assignment after that transition.
+  if(colony.construction?.roster===colony.workers)return colony.construction.plan;
+  const plan=allocate(colony);
+  if(require('colony.snapshot').active())colony.construction={roster:colony.workers,plan};
+  return plan;
+}
+/** @param {ColonySnapshot} colony */
+function allocate(colony) {
   const workers = colony.workers.filter(c => !c.spawning && c.memory.role === 'bootstrap');
   const order = structureOrder(colony);
   const focused = colony.controller.level >= 3 && colony.sites.some(s => order.some(t => t === s.structureType));

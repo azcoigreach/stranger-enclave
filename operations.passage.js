@@ -1,4 +1,5 @@
 'use strict';
+const cpu=require('core.cpu');
 const runtime=require('core.runtime');
 const territory=require('territory.policy');
 const routes=require('territory.routes');
@@ -62,6 +63,22 @@ function search(m,g,from,to,range,strength,excluded,opened,occupied=false){
   const path=result.path,barriers=path.flatMap(p=>{const wall=walls.get(key(p));return wall?[wall]:[];});
   return {result,barriers};
 }
+/** Prove an ordinary approach impossible without searching the whole sector.
+ * Count only natural walls and currently visible constructed walls. Any gap,
+ * including a temporarily occupied one, requires the ordinary search.
+ * @param {PassageGoal} g */
+function sealed(g){
+  const room=Game.rooms[g.room],p=room?.controller?.pos;
+  if(g.kind!=='access'||g.range!==1||!p||p.x!==g.x||p.y!==g.y)return false;
+  const terrain=room.getTerrain(),structures=room.find(FIND_STRUCTURES);
+  for(let x=p.x-1;x<=p.x+1;x++)for(let y=p.y-1;y<=p.y+1;y++){
+    if(x===p.x&&y===p.y)continue;
+    if(x<0||y<0||x>49||y>49)return false;
+    if(!(terrain.get(x,y)&TERRAIN_MASK_WALL) &&
+       !structures.some(s=>s.structureType===STRUCTURE_WALL&&s.pos.x===x&&s.pos.y===y))return false;
+  }
+  return true;
+}
 /** Retry with all entrances and safe transit rooms available. The capped native tile
  * cost orders candidate corridors. Score up to four complete alternatives with
  * actual wall hits and the independently searched return leg.
@@ -71,15 +88,15 @@ function plan(m,g,origin,strength,committedWalls){
   const target=new RoomPosition(g.x,g.y,g.room),empty=new Set();
   if(!routes.destination(g.room,m)||!routes.destination(g.home,m)||!permitted(m,g.home,g.home)||!permitted(m,g.room,g.home)||!Game.rooms[g.room]||
     m.intel[g.room]?.lastSeen!==Game.time||!runtime.optionalWorkAllowed())return {reason:'DEFERRED'};
-  const direct=search(m,g,origin,target,g.range,0,empty).result;
-  if(!direct.incomplete){
+  const direct=sealed(g)?undefined:search(m,g,origin,target,g.range,0,empty).result;
+  if(direct && !direct.incomplete){
     if(g.kind!=='access' && direct.path.some(p=>m.intel[p.roomName]?.lastSeen!==Game.time))return {reason:'DEFERRED'};
     const end=direct.path[direct.path.length-1];
     const back=g.kind==='mine'&&end?search(m,g,end,origin,1,0,empty).result:undefined;
     if(back?.incomplete)return {reason:'DEFERRED'};
     return {reason:'OPEN',distance:Math.max(direct.cost,direct.path.length)};
   }
-  if(direct.ops>=limit||!strength)return {reason:'DEFERRED'};
+  if(direct && direct.ops>=limit||!strength)return {reason:'DEFERRED'};
   const storage=Game.rooms[g.home]?.storage;
   // Reuse the verified opening across pathfinder tie breaks, replacements and resets.
   // Removing a necessary wall, observing an ordinary route or losing access triggers reassessment.
@@ -164,7 +181,7 @@ function update(m){
   if(!m.passage && runtime.optionalWorkAllowed()){
     for(const room of Object.values(Game.rooms)){
       const info=m.intel[room.name], access=info?.wallAccess;
-      if(!access?.blocked.length || info.lastSeen!==Game.time || (Game.time-access.tick)%25!==0)continue;
+      if(!access?.blocked.length || info.lastSeen!==Game.time || (Game.time-access.tick)%require('core.config').intervals.wallProposal!==0)continue;
       for(const goal of access.blocked){
         propose(m,goal);
         if(m.passage)break;
@@ -217,15 +234,30 @@ function update(m){
     }
     return;
   }
-  const result=plan(m,g,store.pos,c?power(c):5*DISMANTLE_POWER,g.kind==='access'?j.walls:undefined);
+  // Only reuse an approach for a worker already standing at a single
+  // verified opening. Re-prove the local blockage and authorization each tick.
+  const adjacent=c && !c.spawning && wall && wall.structureType===STRUCTURE_WALL &&
+    c.pos.isNearTo(wall) && wall.pos.roomName===g.room && j.walls?.length===1 && j.walls[0]===wall.id &&
+    Math.max(Math.abs(wall.pos.x-g.x),Math.abs(wall.pos.y-g.y))===1 &&
+    m.intel[g.room]?.lastSeen===Game.time && removable(wall,Game.rooms[g.room],m) && power(c)>0 && sealed(g);
+  const verified=j.verified;
+  const reuse=adjacent && verified && verified.wall===wall.id && verified.worker===j.worker &&
+    Game.time-verified.tick<require('core.config').intervals.passage;
+  const result=reuse ? {reason:/** @type {const} */('WALL'),wall,walls:[wall.id],ticks:j.expected} :
+    cpu.track('passage',()=>plan(m,g,store.pos,c?power(c):5*DISMANTLE_POWER,g.kind==='access'?j.walls:undefined));
+  if(!reuse){
+    delete j.verified;
+    if(c && adjacent && result.reason==='WALL' && result.wall.id===wall.id)
+      j.verified={tick:Game.time,wall:wall.id,worker:c.name};
+  }
   if(result.reason==='OPEN'){
     if(j.wall&&!wall)j.opened++;
     if(c){c.memory.passageReturn=true;if(c.memory.role==='passageWorker')c.memory.role='engineer';}
     m.lastPassage={...j,reason:'OPEN',finished:Game.time};delete m.passage;
     require('operations.ranking').invalidate(store.id);
-    for(const op of require('operations.ranking').operations(m.colonies[g.home]))if(op.room===g.room)op.checked=Game.time-100;
+    for(const op of require('operations.ranking').operations(m.colonies[g.home]))if(op.room===g.room)op.checked=Game.time-require('core.config').intervals.remoteRoute;
     require('operations.survey').reopened(g.room,m);
-    if(m.claimRanking)m.claimRanking.tick=Game.time-500;
+    if(m.claimRanking)m.claimRanking.tick=Game.time-require('core.config').intervals.ranking;
     if(m.claimDecision?.target===g.room&&m.claimDecision.reason==='ROUTE_OR_SURVEY')m.claimDecision.retry=Game.time;
     return;
   }

@@ -37,7 +37,7 @@ function survey(colony, memory, ops) {
   const home = colony.room.name;
   const key = anchor.id;
   let cache = pending.get(key);
-  if (!cache || Game.time-cache.tick>150) {
+  if (!cache || Game.time-cache.tick>=config.intervals.surveyPaths) {
     cache = {tick:Game.time, distances:new Map()};
     pending.set(key,cache);
   }

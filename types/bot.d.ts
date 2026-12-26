@@ -40,7 +40,8 @@ interface ColonyRecord {
   planning?: string;
   plannerCursor?: number;
   plannerSearchKey?: string;
-  routes?: Record<string, { tick: number; roundTrip: number; minerTravel: number; haulTravel?: number; reachable: boolean }>;
+  routeOrigins?:string;
+  routes?: Record<string, { tick: number; next?:number; roundTrip: number; minerTravel: number; haulTravel?: number; reachable: boolean }>;
   staffing?: { minerWork: number; haulCarry: number; workerWork: number; requiredMinerWork: number; requiredHaulCarry: number; requiredWorkerWork: number };
   economy?: EconomyMetrics;
   miningSources?: Record<string, {slots:number; assigned:number; waiting:number;
@@ -131,6 +132,8 @@ interface LocalPickup {
   target: Resource | StructureContainer; key: string; amount: number; range: number;
 }
 interface ColonySnapshot {
+  bankCarrier?:Creep|null;
+  construction?:{roster:Creep[];plan:{workers:Creep[];builders:Set<string>;urgent:boolean;focused:boolean;order:StructureConstant[]}};
   barriers?: {plan:PerimeterPlan;keys:Set<string>};
   linkPair?: {plan:ColonyRecord['links'];hub?:StructureLink;controller?:StructureLink};
   miningSlots?: Map<string, Array<{x:number,y:number}>>;
@@ -203,11 +206,12 @@ interface DefenseIncident {
 }
 
 interface CpuProfile {
+  jobs?:Record<string,{count:number;cpu:number}>;
   from:number; to:number; ticks:number; remaining:number;
   shared:Record<string,number>; rooms:Record<string,Record<string,number>>;
   total:number; overhead:number; unattributed:number;
 }
 interface BotMemory {
   profileTicks?:number;
-  cpu?: {target:number; deferred:Record<string,{since:number;reason:string}>; profile?:CpuProfile};
+  cpu?: {target:number; deferred:Record<string,{since:number;reason:string;force?:string}>; last?:Record<string,number>; scope?:string;mission?:string;changed?:number;pending?:string; profile?:CpuProfile};
 }

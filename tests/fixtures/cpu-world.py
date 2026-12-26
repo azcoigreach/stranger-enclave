@@ -1,8 +1,13 @@
-"""Twelve established colonies, five mines and one highway-only survey target."""
+"""Established colonies at four scales, five mines and one highway-only survey target."""
 owner = next(o['user'] for o in objs if o['type']=='spawn')
 objs.clear()
 homes = dict(zip(['W7N6','W8N6','W9N6','W9N5','W9N4','W8N4','W7N4','W6N4','W5N4','W4N4','W3N4','W3N1'],
                  [6,6,6,5,4,4,5,4,3,4,4,3]))
+# Keep the original 12-room regression available. Add a low-stock regional receiver.
+scale = int(variant.split('-')[-1]) if '-' in variant else 12
+assert scale in (12, 13, 20, 24)
+extra = ['W6N6','W5N6','W4N6','W3N6','W2N6','W2N5','W2N4','W2N3','W3N3','W4N3','W5N3','W6N3']
+homes.update(dict.fromkeys(extra[:scale-12], 4))
 mines = ['W7N7','W8N7','W9N7','W9N3','W8N3']
 rooms = [(a,b) for a in range(1,10) for b in range(1,10)] + [(a,0) for a in range(1,6)]
 room_terrain = {}
@@ -32,7 +37,7 @@ for a,b in rooms:
     for i in range(10*(level-2)):
         structure('extension',12+2*(i%10),8+2*(i//10),50,1000)
     if level>=4:
-        obj('storage',25,24,room,user=owner,hits=10000,hitsMax=10000,storeCapacity=1000000,store={'energy':180000})
+        obj('storage',25,24,room,user=owner,hits=10000,hitsMax=10000,storeCapacity=1000000,store={'energy':5000 if scale>12 and room=='W8N6' else 180000})
     if level==6:
         obj('terminal',26,24,room,user=owner,hits=3000,hitsMax=3000,storeCapacity=300000,store={'energy':5000})
     def worker(name,role,body,x,y):

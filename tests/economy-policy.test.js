@@ -331,6 +331,8 @@ test('ground capacity excludes full stores, blocked approaches and same-tick res
 
 test('ground demand of 999 remains potential and reaching 1000 makes the assigned load actionable', () => {
   const {h,m,room,record,policy,name,donor}=supplyFixture();
+  // Test both funding thresholds on this donor's staggered relief turn.
+  h.Game.time=h.load('core.cpu').next('relief',name,h.Game.time);
   record.groundHub=name;
   donor.room.energyAvailable=600;
   const colony={room:donor.room,controller:donor.controller,spawns:[donor.spawn],hostiles:[]};

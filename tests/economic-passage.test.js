@@ -188,3 +188,39 @@ test('an access project keeps its verified opening across replacements and stops
   w.objects.splice(w.objects.indexOf(walls[2]),1);
   assert.equal(plan().reason,'OPEN');
 });
+
+test('a sealed controller avoids an exhausted sector search but an open neighbor cancels demolition',()=>{
+  const w=scenario(),{h,home,remote,name,objects}=w;
+  const g={...w.goal,kind:'access',x:5,y:3,id:'controller/'+name};
+  remote.controller.pos=position(5,3,name);
+  remote.room.getTerrain=()=>({get:(x,y)=>x>=5 && x<=6 && y>=2 && y<=4 ? 1 : 0});
+  const walls=[w.wall(4,2),w.wall(4,3),w.wall(4,4)];
+  const worker=h.addWorker(remote.room,'crew');
+  Object.assign(worker.memory,{home:g.home,role:'passageWorker'});
+  worker.pos=position(3,3,name);
+  worker.pos.isNearTo=target=>worker.pos.inRangeTo(target,1);
+  const hits=[];
+  worker.dismantle=s=>hits.push(s.id);
+  const m=h.Memory.enclave,passage=h.load('operations.passage');
+  m.passage={goal:g,started:1,worker:'crew',wall:walls[1].id,walls:[walls[1].id],expected:100,spent:750,opened:0};
+  let searches=0;
+  h.context.PathFinder.search=(start,target,opts)=>{
+    searches++;
+    const grid=opts.roomCallback(name);
+    if(target.pos.x===4)return {path:[],cost:3,ops:3,incomplete:false};
+    const path=walls.find(s=>grid.get(s.pos.x,s.pos.y)!==255);
+    return path?{path:[path.pos],cost:4,ops:4,incomplete:false}:{path:[],cost:0,ops:30000,incomplete:true};
+  };
+  const act=()=>{h.Game.time++;w.observe();passage.update(m);};
+  act();act();act();
+  assert.deepEqual(hits,['4,3','4,3','4,3']);
+  assert.ok(searches<=2);
+  home.room.storage.store.energy=0;act();
+  assert.equal(hits.length,3);
+  home.room.storage.store.energy=80000;
+  walls[1].effects=[{}];act();assert.equal(hits.length,3);
+  walls[1].effects=[];
+  objects.splice(objects.indexOf(walls[0]),1);act();
+  assert.equal(hits.length,3);
+  assert.equal(m.lastPassage.reason,'OPEN');
+});
