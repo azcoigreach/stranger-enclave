@@ -308,3 +308,65 @@ test('a second tower saves its shot when the first already covers the kill',()=>
   w.update();
   assert.deepEqual(w.fire,[e.id]);
 });
+
+test('healthy support follows and heals the adjacent fighter while it fires',()=>{
+  const w=pair(),{h,home,name,a}=w;
+  // No affordable reinforcements. A 130-damage archer needs a medic to
+  // withstand 10 damage per tick for 200 ticks through 120 healing.
+  for(const r of w.sponsors)r.spawn.spawning={name:'other-'+r.room.name};
+  const archer=defender(w,[...parts(13,'move'),...parts(13,'ranged_attack')],'archer',home);
+  const medic=defender(w,['move','heal'],'medic',home);
+  archer.pos=position(26,25,name);medic.pos=position(27,25,name);
+  h.context.PathFinder.search=()=>({path:[position(26,24,name)],incomplete:false,cost:2});
+  archer.hits-=10;archer.body[0].hits-=10;
+  const state=w.update();
+  assert.equal(state.reason,'COMBINED_COVER');
+  assert.equal(state.rally,false);
+  for(const actor of [archer,medic])h.load('defense.roles').run(actor,h.Memory.enclave);
+  assert.ok(archer.calls.some(i=>i.action==='rangedAttack'&&i.target===a));
+  assert.ok(medic.calls.some(i=>i.action==='heal'&&i.target===archer));
+  assert.equal(medic.calls.some(i=>i.action==='attack'),false);
+  delete h.Game.creeps.medic;
+  assert.equal(w.next().reason,'PROTECT_ASSETS');
+});
+
+test('owned defense can use 25 ranged parts and never routes against an impossible heal ceiling',()=>{
+  const w=pair(),{h,b}=w;
+  const builds=h.load('defense.force').choices(5000,10,false);
+  assert.ok(builds.some(c=>c.profile.ranged===250&&c.body.length===50));
+  b.body=parts(25,'heal').map(type=>({type,hits:100}));
+  defender(w,['move','ranged_attack'],'small',w.sponsors[0]);
+  let searches=0;
+  h.context.PathFinder.search=()=>{searches++;return {incomplete:true,path:[]};};
+  for(let tick=0;tick<5;tick++){
+    assert.equal(w.update().reason,'PROTECT_ASSETS');h.Game.time++;
+  }
+  assert.equal(searches,0);
+});
+
+test('military cutoff and arbitration do not charge a request taken by a critical miner',()=>{
+  const w=pair(),{h,sponsors}=w;
+  const s=w.update(),r=sponsors[0];
+  h.load('economy.production').request=()=>({role:'miner',priority:2,body:['work','move'],reason:'SOURCE_WORK_DEFICIT'});
+  h.load('economy.spawn').run(w.snap(r),h.Memory.enclave,h.Memory.enclave.colonies[r.room.name]);
+  assert.equal(r.spawn.calls.at(-1).opts.memory.role,'miner');
+  assert.equal(s.rejected[r.room.name],'SOURCE_WORK_DEFICIT');
+  assert.equal(s.spent,0);assert.equal(s.spawned,0);
+  h.Game.time+=1501;
+  const expired=w.next();
+  assert.equal(expired.reason,'INCIDENT_BUDGET_EXHAUSTED');
+  assert.equal(expired.request,undefined);
+});
+
+test('new attack on a donor recalls its defender and prevents further exports',()=>{
+  const w=pair(),{h,sponsors}=w;
+  const r=sponsors[0],c=defender(w,[...parts(10,'move'),...parts(9,'ranged_attack'),'heal'],'near',r);
+  c.memory.home=r.room.name;
+  assert.ok(w.update().assigned.includes(c.name));
+  enemy(w,r,['ranged_attack','move'],{id:'intruder',pos:position(23,24,r.room.name)});
+  const s=w.next();
+  assert.ok(!s.assigned.includes(c.name));
+  assert.equal(c.memory.defenseRoom,r.room.name);
+  assert.equal(s.rejected[r.room.name],'HOME_DEFENSE_FIRST');
+  assert.equal(h.Memory.enclave.defense.rooms[r.room.name].assigned.length,1);
+});

@@ -36,7 +36,7 @@ function resolve(s){
 // Tower decision uses the bot's actual observation/dispatcher; damage/energy are
 // resolved by the installed engine, including falloff and creep body attrition.
 {
-  const w=world();enemy(w,w.home);w.home.objects[1].push({id:'tower',my:true,isActive:()=>true,structureType:'tower',pos:position(25,25,w.home.room.name),store:{getUsedCapacity:()=>1000}});
+  const w=world();enemy(w,w.home,undefined,{pos:position(45,45,w.home.room.name)});w.home.objects[1].push({id:'tower',my:true,isActive:()=>true,structureType:'tower',pos:position(25,25,w.home.room.name),store:{getUsedCapacity:()=>1000}});
   w.update();assert.equal(w.h.Memory.enclave.defense.rooms[w.home.room.name].mode,'tower');
   const foe=creep('foe',['attack','move'],'2',45,45),tower={_id:'tower',type:'tower',user:'friendly',x:25,y:25,store:{energy:1000},actionLog:{}};
   const s=scope([foe,tower]);let ticks=0;
@@ -105,6 +105,9 @@ for(const protectedSite of [false,true]){
   const pioneer=creep('builder',['work','carry','move'],'friendly',19,20);
   pioneer.store.energy=50;
   const actor=h.addWorker(remote.room,'guard');
+  // Use the actual posted guard's active parts for the bot's attack check.
+  // addWorker defaults to a generalist with no ranged weapon.
+  Object.assign(actor,{body:guard.body,hits:guard.hits,hitsMax:guard.hitsMax});
   Object.assign(actor.memory,{role:request.role,targetRoom:room});
   actor.pos=position(guard.x,guard.y,room);
   const observed=enemy(w,remote,['move'],{owner:{username:'visitor'}});
