@@ -19,6 +19,7 @@ function run(colony,memory,deliveries,handled){
     c.pos.inRangeTo(h,h.getActiveBodyparts(RANGED_ATTACK)?3:1));
   const recovery=room.energyAvailable<SPAWN_ENERGY_CAPACITY&&colony.spawns.some(s=>!s.spawning);
   for(const t of towers.slice(0,recovery?1:config.reliefCarriers)){
+    if(recovery&&t.store.energy>=config.recoveryShots*TOWER_ENERGY_COST)break;
     const options=carriers.filter(c=>!handled.has(c.name)&&!inDanger(c)&&(c.store.energy||bank));
     const distance=(/** @type {Creep} */ c)=>!c.store.energy&&bank?
       c.pos.getRangeTo(bank)+bank.pos.getRangeTo(t)+1:c.pos.getRangeTo(t);

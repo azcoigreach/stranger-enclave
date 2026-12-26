@@ -8,15 +8,27 @@ const territory=require('territory.policy');
 
 /** Cached paths are estimates for stationary spawns only. Recheck transit,
  * visible obstructions and permissions. Moving fighters always route afresh.
- * @type {Map<string,{tick:number,travel:number,path:RoomPosition[]}>} */
+ * @type {Map<string,{tick:number,travel:number,path:RoomPosition[],blocked?:string}>} */
 const routes=new Map();
+
+/** Only failed searches use a short backoff. Retry earlier on changed
+ * corridor safety, exits, vision or visible construction/destruction.
+ * @param {BotMemory} memory @param {string} user */
+function accessibility(memory,user){
+  return Object.keys(Game.rooms).sort().map(n=>{
+    const room=Game.rooms[n];
+    return [n,movement.safeTransit(n,memory,user),Game.map.getRoomStatus?.(n)?.status,
+      ...Object.values(Game.map.describeExits(n)||{}),room.find(FIND_STRUCTURES).length].join('/');
+  }).join('|');
+}
 /** @param {RoomPosition} from @param {RoomPosition} to @param {number} range
  * @param {BotMemory} memory @param {string} user @param {boolean} spawn */
 function travel(from,to,range,memory,user,spawn){
   if(from.roomName===to.roomName&&from.inRangeTo(to,range))return 0;
   const key=[from.roomName,from.x,from.y,to.roomName,to.x,to.y,range,user].join('/');
-  const old=spawn&&routes.get(key);
-  if(old&&Game.time-old.tick<config.routeTicks){
+  const old=spawn?routes.get(key):undefined;
+  if(old?.blocked!==undefined&&Game.time-old.tick<config.blockedRetry&&old.blocked===accessibility(memory,user))return Infinity;
+  if(old&&old.blocked===undefined&&Game.time-old.tick<config.routeTicks){
     const names=new Set(old.path.map(p=>p.roomName));
     let previous=from.roomName;
     for(const n of names){
@@ -31,11 +43,10 @@ function travel(from,to,range,memory,user,spawn){
         old.path.some(p=>p.roomName===n&&p.x===s.pos.x&&p.y===s.pos.y))))return old.travel;
   }
   const path=movement.path(from,to,range,memory,user,true);
-  if(!path)return Infinity;
-  const travel=Math.max(path.path.length,Math.ceil(path.cost/2));
+  const travel=path?Math.max(path.path.length,Math.ceil(path.cost/2)):Infinity;
   if(spawn){
     if(routes.size>=config.cacheSize)routes.clear();
-    routes.set(key,{tick:Game.time,travel,path:path.path});
+    routes.set(key,{tick:Game.time,travel,path:path?.path||[],blocked:path?undefined:accessibility(memory,user)});
   }
   return travel;
 }
@@ -51,7 +62,8 @@ function rejection(source,target,busy,memory){
   if(viable+pending<2)return 'WORKFORCE_RECOVERY';
   const record=memory.colonies[home];
   if(record&&demand.specialized(source)&&!require('colony.snapshot').assigned(home).some(c=>c.memory.evacuation?.room===home)){
-    const local=require('economy.production').request(source,demand.plan(source,record));
+    const preview={...source};
+    const local=require('economy.production').request(preview,demand.plan(preview,record));
     if(local&&(local.priority<=2.5||source.controller.ticksToDowngrade<5000))return 'CRITICAL_REPLACEMENT';
   }
 }
@@ -62,9 +74,11 @@ function rejection(source,target,busy,memory){
 function plan(colony,colonies,memory,busy,s,f,target,foes,user){
   const name=colony.room.name,pos=new RoomPosition(target.x,target.y,name);
   const incoming=foes.reduce((sum,p)=>sum+p.ranged+p.attack,0);
-  const melee=!target.ranged||!target.move||target.move<target.weight*2||
-    f.towers.some(t=>t.shots&&t.damage===TOWER_POWER_ATTACK&&f.danger>=4)||
+  const intercept=!target.ranged||!target.move||target.move<target.weight*2||
     colony.structures.some(t=>t.structureType===STRUCTURE_RAMPART&&t.my&&pos.inRangeTo(t,1));
+  const towerUntil=Math.max(0,...f.towers.filter(t=>t.damage===TOWER_POWER_ATTACK&&f.danger>=4)
+    .map(t=>require('defense.focus').end(t)));
+  const melee=intercept||towerUntil>0;
   /** @type {Member[]} */
   const existing=[];
   const viable=(/** @type {Member[]} */ team)=>force.wins(f,target,foes,team);
@@ -73,6 +87,24 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user){
   /** @type {Record<string,number>} */
   const arrivals=s.arrivals={};
   if(f.protected){s.reason='TARGET_PROTECTED';return;}
+  // Eliminate overwhelming healing before routing even a reusable defender.
+  // Count spawn capacity optimistically here. The real budget, path, lifetime
+  // and survival checks below can only reduce these upper bounds.
+  const actors=Object.values(Game.creeps);
+  if(!s.spawned&&f.heal&&f.towers.every(t=>!t.shots&&!t.incoming)){
+    const upper=actors.reduce((n,c)=>{
+      if(!['defender','spawnGuard'].includes(c.memory.role||''))return n;
+      const p=threat.profile(c);
+      return n+Math.max(p.ranged,p.attack);
+    },0);
+    const potential=colonies.map(c=>Math.max(0,...force.choices(c.room.energyAvailable,incoming,melee)
+      .map(b=>Math.max(b.profile.ranged,b.profile.attack)))).sort((a,b)=>b-a)
+      .slice(0,Math.max(0,config.maxSpawns-s.spawned)).reduce((n,v)=>n+v,upper);
+    if(f.heal>=potential){
+      for(const source of colonies)rejected[source.room.name]='INSUFFICIENT_FIREPOWER';
+      s.reason='PROTECT_ASSETS';return;
+    }
+  }
   for(const entry of s.roster){
     if(entry.lost)continue;
     const c=Game.creeps[entry.name];
@@ -83,16 +115,16 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user){
       body:(entry.body||[]).map(type=>({type,hits:100})),pos:spawn.pos}));
     if(profile.attack&&!melee)continue;
     const eta=(spawn.spawning?.remainingTime??entry.readyAt-Game.time)+travel(spawn.pos,pos,profile.attack?1:3,memory,user,true);
-    if(!Number.isFinite(eta))continue;
+    if(!Number.isFinite(eta)||profile.attack&&!intercept&&eta>=towerUntil)continue;
     arrivals[entry.name]=eta;
     existing.push({name:entry.name,profile,eta});
   }
-  for(const c of Object.values(Game.creeps)){
+  for(const c of actors){
     const guard=c.memory.role==='spawnGuard'&&c.memory.targetRoom===name&&c.room.name===name;
     if(!guard&&c.memory.role!=='defender'||c.spawning||busy.has(c.name))continue;
     const home=c.memory.home||'',assigned=c.memory.defenseRoom;
-    if(!guard&&(assigned&&assigned!==name&&memory.defense?.rooms[assigned]?.mode!=='clear'||
-      home!==name&&memory.intel[home]?.hostiles?.some(threat.armedProfile)))continue;
+    if(!guard&&(assigned&&assigned!==name&&home!==name&&memory.defense?.rooms[assigned]?.mode!=='clear'||
+      home!==name&&memory.defense?.rooms[home]?.lastThreat===Game.time))continue;
     const profile=threat.profile(c);
     if(threat.needsRecovery(c,profile,memory.intel[c.room.name]?.hostiles||[])||
        !profile.move||!profile.attack&&!profile.ranged&&!profile.heal)continue;
@@ -101,7 +133,7 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user){
     const distance=travel(c.pos,pos,range,memory,user,false);
     if((guard||range===1&&!melee)&&distance>0)continue;
     const eta=Math.ceil((distance*Math.max(profile.move,profile.weight*2)+profile.fatigue)/profile.move);
-    if(eta>=Math.min(profile.ttl-config.reserveTicks,target.ttl))continue;
+    if(eta>=Math.min(profile.ttl-config.reserveTicks,target.ttl)||range===1&&distance>0&&!intercept&&eta>=towerUntil)continue;
     arrivals[c.name]=eta;
     existing.push({name:c.name,creep:c,guard,profile,eta});
   }
@@ -153,7 +185,9 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user){
   // Rotate overflow through the bounded shortlist rather than permanently
   // excluding stronger or differently connected rooms.
   if(sources.length>config.maxSponsors){
-    const extra=sources.splice(config.maxSponsors-1);
+    const extra=sources.splice(config.maxSponsors-slots);
+    const peak=(/** @type {typeof extra[number]} */ r)=>Math.max(...r.builds.map(b=>b.profile.attack+b.profile.ranged));
+    extra.sort((a,b)=>peak(b)-peak(a)||a.lower-b.lower);
     const index=Math.floor((Game.time-s.since)/config.routeTicks)%extra.length;
     sources.push(...extra.slice(index),...extra.slice(0,index));
   }
@@ -165,19 +199,21 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user){
   }
   /** @type {Member[][]} */
   const groups=[];
+  let searched=0;
   for(const {home,spawn,builds,lower} of sources){
-    if(groups.length>=config.maxSponsors){rejected[home]='SEARCH_LIMIT';continue;}
+    if(searched>=config.maxSponsors){rejected[home]='SEARCH_LIMIT';continue;}
     if(lower+config.usefulTicks>=target.ttl){rejected[home]='TOO_LATE';continue;}
     const earliest=lower+Math.min(...builds.map(b=>b.body.length*CREEP_SPAWN_TIME));
     if(!Number.isFinite(require('defense.focus').finish(f,target,earliest,ceiling))){
       rejected[home]='INSUFFICIENT_FIREPOWER';continue;
     }
+    searched++;
     const times=new Map();
     const members=builds.flatMap(({body,profile})=>{
       const range=profile.attack?1:3;
       if(!times.has(range))times.set(range,travel(spawn.pos,pos,range,memory,user,true));
       const eta=times.get(range)+body.length*CREEP_SPAWN_TIME;
-      if(eta+config.usefulTicks>=target.ttl)return [];
+      if(eta+config.usefulTicks>=target.ttl||profile.attack&&!intercept&&eta>=towerUntil)return [];
       const request={role:'defender',body,priority:2.5,reason:'ROOM_DEFENSE',targetRoom:name,defenseRoom:name,sponsor:home,eta};
       return [{profile,eta,request}];
     });

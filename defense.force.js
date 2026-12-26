@@ -52,7 +52,7 @@ function wins(f,target,foes,team){
   const finish=focus.finish(f,target,eta,offense);
   if(!Number.isFinite(finish)||finish>target.ttl)return false;
   const support=team.find(m=>!threat.armedProfile(m.profile));
-  if(support&&team.filter(m=>threat.armedProfile(m.profile)).length!==1)return false;
+  if(support&&(team.length!==2||support.profile.heal<foes.reduce((n,h)=>n+h.ranged,0)))return false;
   for(const m of team){
     const p=m.profile;
     if(p.ttl<=finish+config.reserveTicks||m.request&&target.ttl<=eta+config.usefulTicks)return false;
@@ -62,7 +62,7 @@ function wins(f,target,foes,team){
       const d=Math.max(Math.abs(target.x-h.x),Math.abs(target.y-h.y));
       const approach=h.move?Math.min(finish,Math.ceil(finish*h.move/Math.max(1,h.weight*2))):0;
       return n+(d<=6+approach?h.ranged:0)+(d<=2+approach&&(melee||h.move&&finish-eta>2)?h.attack:0);
-    },0);
+    },melee?target.attack:0); // Contact retaliation is additional to the hostile intent.
     const heal=(melee?0:p.heal)+(support?.profile.heal||0);
     const exposure=Math.max(1,finish-eta)+(melee?2:0);
     const loss=Math.max(0,incoming-heal);

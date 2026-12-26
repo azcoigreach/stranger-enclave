@@ -247,3 +247,64 @@ test('endangered miners seek cover while a rampart protects workers on its tile'
   home.objects[1].push({structureType:'rampart',my:true,pos:c.pos});
   assert.equal(h.load('defense.civilian').run(c,h.Memory.enclave),false);
 });
+
+test('a dry tower gets emergency energy without starving an idle recovery spawn',()=>{
+  const w=incident(),{h,home,towers}=w;
+  home.spawn.spawning=null;home.spawn.store.energy=home.room.energyAvailable=0;
+  const d=h.addWorker(home.room,'recovery',100);
+  d.memory.role='distributor';
+  const reservations=new Map([[towers[1].id,150]]);
+  h.load('economy.hauler').run(d,w.snap(home),h.Memory.enclave.block,reservations);
+  assert.equal(d.calls[0].target.id,home.spawn.id);
+});
+
+test('unreachable sponsors share the search limit, including failed attempts',()=>{
+  const w=pair(),{h,sponsors}=w;
+  for(const name of ['E41S17','E43S17','E44S17','E44S18'])sponsors.push(h.addRoom(name,{level:6}));
+  for(const r of sponsors.slice(2)){
+    staff(h,r);r.room.energyAvailable=r.room.energyCapacityAvailable=2300;
+  }
+  let routes=0;
+  h.context.PathFinder.search=()=>{routes++;return {incomplete:true,path:[]};};
+  assert.equal(w.update().request,undefined);
+  assert.ok(routes>0&&routes<=h.load('core.config').defense.maxSponsors,String(routes));
+});
+
+test('a failed route is retried early after a corridor structure disappears',()=>{
+  const w=pair(),{h}=w;
+  let calls=0;
+  h.context.PathFinder.search=()=>{calls++;return {incomplete:true,path:[]};};
+  assert.equal(w.update().request,undefined);
+  const initial=calls;
+  h.Game.time++;w.update();assert.equal(calls,initial);
+  h.Game.time++;w.home.objects[1].pop();
+  h.context.PathFinder.search=(from,goal)=>({incomplete:false,path:[goal.pos],cost:80});
+  assert.equal(w.update().requests.length,2);
+});
+
+test('critical transport preempts one sponsor while an alternative funds its place',()=>{
+  const w=pair(),{h,sponsors}=w;
+  staff(h,sponsors[2]);h.Memory.enclave.colonies[sponsors[2].room.name]={};
+  delete h.Game.creeps['hauler-'+sponsors[0].objects[2][0].id];
+  const s=w.update();
+  assert.equal(s.rejected[sponsors[0].room.name],'CRITICAL_REPLACEMENT');
+  assert.deepEqual(s.requests.map(r=>r.sponsor).sort().join(','),sponsors.slice(1,3).map(r=>r.room.name).sort().join(','));
+});
+
+test('a destroyed spawn still receives help and expiring tower support cannot justify a melee chase',()=>{
+  const w=pair(),{h,towers,a,home}=w;
+  delete h.Game.spawns[home.spawn.name];
+  home.objects[1]=home.objects[1].filter(s=>s!==home.spawn);
+  towers[0].store.energy=10;towers[0].pos=position(a.pos.x,a.pos.y+1,w.name);
+  const s=w.update();
+  assert.equal(s.requests.length,2);
+  assert.ok(s.requests.every(r=>!r.body.includes('attack')));
+});
+
+test('a second tower saves its shot when the first already covers the kill',()=>{
+  const w=incident();
+  w.towers[1].store.energy=100;
+  const e=enemy(w,w.home,['attack','move'],{pos:position(42,19,w.name)});
+  w.update();
+  assert.deepEqual(w.fire,[e.id]);
+});

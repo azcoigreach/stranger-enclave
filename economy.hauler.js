@@ -97,6 +97,10 @@ function defenseSupplies(colony,reservations) {
   }
   lowTowers.sort((a,b)=>a.store.energy+(reservations.get(a.id)||0)-b.store.energy-(reservations.get(b.id)||0)||
     a.id.localeCompare(b.id));
+  if(colony.room.energyAvailable<SPAWN_ENERGY_CAPACITY&&colony.spawns.some(s=>!s.spawning)){
+    const split=lowTowers.findIndex(t=>t.store.energy+(reservations.get(t.id)||0)>=config.defense.recoveryShots*TOWER_ENERGY_COST);
+    if(split>=0)return [...lowTowers.slice(0,split),...spawning,...lowTowers.slice(split),...topOff];
+  }
   return [...lowTowers,...spawning,...topOff];
 }
 

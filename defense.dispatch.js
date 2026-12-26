@@ -38,14 +38,20 @@ function update(colonies,memory){
       .filter(o=>o.room===n&&!o.retiring).reduce((v,o)=>v+(o.deliverySample?.rate||o.netIncome||0),0),0);
     return owned(b)-owned(a)||income(b)-income(a)||a.localeCompare(b);
   });
+  // Clear the prior tick's proposals before enumerating sponsors. A fault in
+  // one room cannot reissue stale requests from rooms still awaiting review.
+  for(const name of rooms){
+    delete state.rooms[name].request;delete state.rooms[name].requests;
+  }
+  delete state.guardRequest;
   for(const name of rooms){
     const s=state.rooms[name],info=memory.intel[name],profiles=info?.hostiles||[];
     const owned=Game.rooms[name]?.controller?.my;
     const waiting=owned?'hold':'escort', waitingReason=owned?'HOLD_UNTIL_COVERED':'WITHDRAW_UNTIL_COVERED';
     if(s.mode==='clear')continue;
     const last=s.focus?.id;
-    delete s.focus;delete s.requests;delete s.rejected;delete s.arrivals;delete s.coordinated;delete s.rally;
-    s.age=Game.time-s.lastThreat;s.assigned=[];s.fallbacks=[];delete s.request;delete s.eta;delete s.contactIn;
+    delete s.focus;delete s.rejected;delete s.arrivals;delete s.coordinated;delete s.rally;
+    s.age=Game.time-s.lastThreat;s.assigned=[];s.fallbacks=[];delete s.eta;delete s.contactIn;
     for(const entry of s.roster){
       if(entry.lost)continue;
       const creep=Game.creeps[entry.name],pending=Object.values(Game.spawns).some(p=>p.spawning?.name===entry.name);
