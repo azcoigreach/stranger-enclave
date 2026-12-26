@@ -7,6 +7,7 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 ## [0.2.152]
 
 - Coordinate owned-room towers, emergency carrier runs and up to two accepted defenders per incident across sponsors. Inspect target healing, funded shots, reinforcements, spending and losses with `defenseReport()`. Existing schema 2 Memory remains compatible (#151).
+- Account for partial and restored boosted TOUGH, healing and rounding when estimating combined attacks and deciding when towers can stop firing (#151).
 
 [PR #152](https://github.com/azcoigreach/stranger-enclave/pull/152)
 

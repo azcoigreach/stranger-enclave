@@ -1,17 +1,22 @@
 'use strict';
 
-/** Active capabilities only. Boosted TOUGH is conservatively applied to incoming
- * healing too; no unobserved reinforcements or tower refills are assumed.
+/** Only active parts contribute now. Keep damage ratios and self-heal by
+ * body position even for broken parts that a subsequent heal can restore.
  * @param {Creep} creep @returns {CombatProfile} */
 function profile(creep) {
   /** @type {Record<string,number>} */ const parts={};
   /** @type {Record<string,number>} */ const boosts={};
   let attack=0,ranged=0,heal=0,dismantle=0,move=0,effectiveHits=0,reduction=1,weight=0;
-  for(const part of creep.body){
+  /** @type {number[] | undefined} */ let armor;
+  /** @type {number[] | undefined} */ let healAt;
+  for(let i=0;i<creep.body.length;i++){
+    const part=creep.body[i];
+    const effects=part.boost ? /** @type {Record<string,number>} */ ((/** @type {Record<string,Record<string,Record<string,number>>>} */ (BOOSTS))[part.type]?.[part.boost]||{}) : {};
+    if(effects.damage)(armor||=Array(creep.body.length).fill(1))[i]=effects.damage;
+    if(part.type===HEAL)(healAt||=Array(creep.body.length).fill(0))[i]=HEAL_POWER*(effects.heal||1);
     if(part.hits<=0)continue;
     parts[part.type]=(parts[part.type]||0)+1;
     if(part.boost)boosts[part.boost]=(boosts[part.boost]||0)+1;
-    const effects=part.boost ? /** @type {Record<string,number>} */ ((/** @type {Record<string,Record<string,Record<string,number>>>} */ (BOOSTS))[part.type]?.[part.boost]||{}) : {};
     if(part.type===ATTACK)attack+=ATTACK_POWER*(effects.attack||1);
     if(part.type===RANGED_ATTACK)ranged+=RANGED_ATTACK_POWER*(effects.rangedAttack||1);
     if(part.type===HEAL)heal+=HEAL_POWER*(effects.heal||1);
@@ -19,9 +24,10 @@ function profile(creep) {
     if(part.type===MOVE)move+=2*(effects.fatigue||1);else weight++;
     const damage=effects.damage||1;reduction=Math.min(reduction,damage);effectiveHits+=part.hits/damage;
   }
+  if(healAt)for(let i=healAt.length-2;i>=0;i--)healAt[i]+=healAt[i+1];
   const owner=creep.owner?.username||'';
   return {id:creep.id,owner,kind:owner==='Invader'?'invader':owner==='Source Keeper'?'keeper':'player',
-    x:creep.pos.x,y:creep.pos.y,parts,boosts,attack,ranged,heal,dismantle,move,weight,reduction,effectiveHits,
+    x:creep.pos.x,y:creep.pos.y,parts,boosts,attack,ranged,heal,dismantle,move,weight,reduction,effectiveHits,armor,healAt,
     maxHits:creep.hitsMax??creep.body.length*100,hits:creep.hits??creep.body.reduce((n,p)=>n+p.hits,0),ttl:creep.ticksToLive??CREEP_LIFE_TIME,fatigue:creep.fatigue||0};
 }
 /** @param {Creep} creep */

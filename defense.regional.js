@@ -70,8 +70,9 @@ function rejection(source,target,busy,memory){
 
 /** @param {ColonySnapshot} colony @param {ColonySnapshot[]} colonies @param {BotMemory} memory
  * @param {Set<string>} busy @param {DefenseIncident} s @param {DefenseFocus} f @param {CombatProfile} target
- * @param {CombatProfile[]} foes @param {string} user */
-function plan(colony,colonies,memory,busy,s,f,target,foes,user){
+ * @param {CombatProfile[]} foes @param {string} user
+ * @param {number} [deadline] Compare a local intercept against a funded tower kill. */
+function plan(colony,colonies,memory,busy,s,f,target,foes,user,deadline){
   const name=colony.room.name,pos=new RoomPosition(target.x,target.y,name);
   const incoming=foes.reduce((sum,p)=>sum+p.ranged+p.attack,0);
   const intercept=!target.ranged||!target.move||target.move<target.weight*2||
@@ -81,7 +82,7 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user){
   const melee=intercept||towerUntil>0;
   /** @type {Member[]} */
   const existing=[];
-  const viable=(/** @type {Member[]} */ team)=>force.wins(f,target,foes,team);
+  const viable=(/** @type {Member[]} */ team)=>force.wins(f,target,foes,team,deadline);
   /** @type {Record<string,string>} */
   const rejected=s.rejected={};
   /** @type {Record<string,number>} */
@@ -105,7 +106,7 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user){
       s.reason='PROTECT_ASSETS';return;
     }
   }
-  for(const entry of s.roster){
+  for(const entry of deadline===undefined?s.roster:[]){
     if(entry.lost)continue;
     const c=Game.creeps[entry.name];
     if(c&&!c.spawning)continue;
@@ -120,6 +121,7 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user){
     existing.push({name:entry.name,profile,eta});
   }
   for(const c of actors){
+    if(deadline!==undefined&&c.room.name!==name)continue;
     const guard=c.memory.role==='spawnGuard'&&c.memory.targetRoom===name&&c.room.name===name;
     if(!guard&&c.memory.role!=='defender'||c.spawning||busy.has(c.name))continue;
     const home=c.memory.home||'',assigned=c.memory.defenseRoom;
@@ -166,6 +168,7 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user){
   for(let i=0;i<pool.length;i++)for(let j=0;j<i;j++){
     if(viable([pool[i],pool[j]]))return accept([pool[i],pool[j]]);
   }
+  if(deadline!==undefined)return;
   s.reason='PROTECT_ASSETS';
   if(s.spawned>=config.maxSpawns||Game.time-s.since>CREEP_LIFE_TIME){s.reason='INCIDENT_BUDGET_EXHAUSTED';return;}
   if(target.ttl<=config.usefulTicks){s.reason='TOO_LATE_TO_REINFORCE';return;}

@@ -42,15 +42,41 @@ function choices(energy,incoming,melee){
   return builds;
 }
 
+/** Minimum steady external healing to stay above the recovery floor.
+ * Plain bodies use a linear budget. A boosted defender can lose its armor
+ * during combat, so test its actual exposure before crediting mitigation.
+ * @param {CombatProfile} p @param {number} raw @param {number} ticks
+ * @param {number} self @param {number} available */
+function needed(p,raw,ticks,self,available){
+  const floor=p.maxHits*0.8;
+  if(!p.armor)return Math.max(0,raw-self-(p.hits-floor)/ticks);
+  if(!raw)return 0;
+  let lo=0,hi=available+1;
+  while(lo<hi){
+    const aid=Math.floor((lo+hi)/2);
+    let hits=p.hits;
+    for(let t=0;t<ticks;t++){
+      const next=focus.afterVolley(p,hits,raw,self+aid);
+      if(next>=hits)break;
+      hits=next;
+      if(hits<floor)break;
+    }
+    if(hits<floor)lo=aid+1;
+    else hi=aid;
+  }
+  return lo;
+}
+
 /** Credit only overlapping fire. Check the most exposed member against
  * concentrated fire, including melee closing time and the recovery threshold.
- * @param {DefenseFocus} f @param {CombatProfile} target @param {CombatProfile[]} foes @param {Member[]} team */
-function wins(f,target,foes,team){
+ * @param {DefenseFocus} f @param {CombatProfile} target @param {CombatProfile[]} foes @param {Member[]} team
+ * @param {number} [deadline] */
+function wins(f,target,foes,team,deadline=Infinity){
   const eta=Math.max(0,...team.map(m=>m.eta));
   const offense=team.reduce((n,m)=>n+(m.profile.ranged||m.profile.attack),0);
   if(!offense)return false;
   const finish=focus.finish(f,target,eta,offense);
-  if(!Number.isFinite(finish)||finish>target.ttl)return false;
+  if(!Number.isFinite(finish)||finish>target.ttl||finish>=deadline)return false;
   const support=team.find(m=>!threat.armedProfile(m.profile));
   if(support&&support.profile.heal<foes.reduce((n,h)=>n+h.ranged,0))return false;
   // Direct fire can concentrate on any one fighter. Every melee attacker
@@ -67,14 +93,13 @@ function wins(f,target,foes,team){
       return n+(d<=6+approach?h.ranged:0)+(d<=2+approach&&(melee||h.move&&finish-eta>2)?h.attack:0);
     },melee?target.attack:0); // Contact retaliation is additional to the hostile intent.
     const exposure=Math.max(1,finish-eta)+(melee?2:0);
-    // A self-healer that can't keep up disengages immediately on damage.
-    if(p.heal&&incoming>=p.heal&&exposure>1)return false;
-    const margin=Math.min(p.effectiveHits,p.hits-p.maxHits*0.8);
-    if(margin<0||incoming>=p.effectiveHits)return false;
-    const sustained=(melee?0:p.heal)+margin/exposure;
-    const contact=Math.max(0,(melee?target.attack:0)-sustained);
+    const self=melee?0:p.heal,available=support?.profile.heal||0;
+    if(p.hits<p.maxHits*0.8)return false;
+    // A self-healer that takes net damage under overwhelming fire disengages.
+    if(p.heal&&incoming>=p.heal&&exposure>1&&focus.afterVolley(p,p.hits,incoming,self)<p.hits)return false;
+    const contact=melee?needed(p,target.attack,exposure,self,available):0;
     retaliation+=contact;
-    focused=Math.max(focused,incoming-sustained-contact);
+    focused=Math.max(focused,needed(p,incoming,exposure,self,available)-contact);
   }
   return retaliation+focused<=(support?.profile.heal||0);
 }

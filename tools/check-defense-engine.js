@@ -33,6 +33,64 @@ function resolve(s){
   movement.check();for(const c of Object.values(s.roomObjects))if(c.type==='creep')intent('creeps/tick')(c,s);
   s.gameTime++;
 }
+// Feed the bot's accepted tower volley into the stock processors. Mobile
+// attacks and healing are scripted to isolate damage, rounding and part loss.
+const {cases,parts,encounter}=require('../tests/fixtures/defense-volleys');
+for(const spec of cases){
+  const {h,target,volley}=encounter(spec);
+  const foe=creep('foe',spec.body,'enemy');
+  foe.body=parts(spec);
+  foe.hits=target.hits;
+  const towers=spec.ranges.map((d,i)=>({_id:'tower'+i,type:'tower',user:'friendly',
+    x:20+d,y:20+i,store:{energy:1000},actionLog:{}}));
+  const fighter=creep('fighter',Array(spec.mobile||1).fill('ranged_attack'),'friendly',20,22);
+  const support=creep('support',Array(spec.heals||1).fill('heal'),'enemy',20,19);
+  const s=scope([foe,...towers,fighter,support]),trace=[];
+  for(const [tick,expected] of spec.trace.entries()){
+    begin(s);
+    target.body=foe.body;target.hits=foe.hits;
+    h.Game.time=s.gameTime;
+    const {p,focus,fired}=volley();
+    const eta=Math.max(0,(spec.eta||0)-tick);
+    const model=h.load('defense.focus');
+    assert.equal(model.finish(focus,p,eta,(spec.mobile||0)*C.RANGED_ATTACK_POWER),spec.trace.length-tick,spec.name);
+    assert.equal(fired.length,expected===0?spec.shots??towers.length:towers.length,spec.name);
+    for(const shot of fired)intent('towers/attack')(s.roomObjects[shot.id],{id:'foe'},s);
+    if(spec.mobile&&!eta)intent('creeps/rangedAttack')(fighter,{id:'foe'},s);
+    if(spec.heals)intent('creeps/heal')(support,{id:'foe'},s);
+    if(spec.body.includes('heal'))intent('creeps/heal')(foe,{id:'foe'},s);
+    const raw=foe._damageToApply||0;
+    const forecast=model.afterVolley(p,p.hits,raw,focus.heal);
+    resolve(s);
+    const hits=s.roomObjects.foe?.hits||0;
+    assert.equal(hits,expected,spec.name);
+    assert.equal(hits,Math.max(0,forecast),spec.name);
+    trace.push(hits);
+  }
+  assert.equal(s.roomObjects.foe,undefined,spec.name);
+  results.push({scenario:spec.name,trace,energySpent:towers.reduce((n,t)=>n+1000-t.store.energy,0)});
+}
+// Isolate the native creep tick after intents have accumulated. Check both
+// boost positions, partial HP, damage boundaries and same-tick healing.
+{
+  const {h}=world();
+  const model=h.load('defense.focus'),threat=h.load('defense.threat');
+  let total=0;
+  for(const a of [undefined,'GO','GHO2','XGHO2'])for(const b of [undefined,'GO','GHO2','XGHO2']){
+    for(const hp of [0,1,12,33,50,89,90,91,99,100])for(const raw of [10,50,100,150,180,210,240,300,450,600,750,900])for(const heal of [0,12,48]){
+      const c=creep('foe',['tough','tough','attack'],'enemy');
+      Object.assign(c.body[0],{hits:hp,boost:a});c.body[1].boost=b;
+      c.hits=hp+200;
+      const p=threat.profile({...c,pos:{x:20,y:20}});
+      const expected=Math.max(0,model.afterVolley(p,c.hits,raw,heal));
+      const s=scope([c]);begin(s);
+      c._damageToApply=raw;c._healToApply=heal;resolve(s);
+      assert.equal(s.roomObjects.foe?.hits||0,expected,JSON.stringify([a,b,hp,raw,heal]));
+      total++;
+    }
+  }
+  results.push({scenario:'two TOUGH parts and an unboosted tail',comparisons:total});
+}
 // Tower decision uses the bot's actual observation/dispatcher; damage/energy are
 // resolved by the installed engine, including falloff and creep body attrition.
 {

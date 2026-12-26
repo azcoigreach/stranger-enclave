@@ -12,8 +12,8 @@ The old fast rejection called `bodyFor` before examining routes. It excluded mel
 
 ## Evidence by layer
 
-- `npm run validate` passed syntax and import checks for 83 modules, strict type checking, 790 tests and deterministic replay. Both fixtures produced identical traces across two isolated processes with different time zones, ordering and reset behavior. The replay digest was `f659c4651b04d5e2f07ce895a5f6c09dc60cc469b81989ffd7fc4468bf5ee998`.
-- The optional engine 4.3.0 processor check passed seven scenarios on Node 22.22.1. The previous tool failed on both revisions because the first-spawn guard was represented by a weaponless bootstrap body. The mock now carries the requested body, and the tower observation matches the simulated maximum range. Without the guard the site was lost at tick 4. With the guard the spawn completed at tick 8. This check uses controlled positions and paths.
+- `npm run validate` passed syntax and import checks for 83 modules, strict type checking, 814 tests and deterministic replay. Both fixtures produced identical traces across two isolated processes with different time zones, ordering and reset behavior. The replay digest was `f659c4651b04d5e2f07ce895a5f6c09dc60cc469b81989ffd7fc4468bf5ee998`.
+- The optional engine 4.3.0 processor check passed 25 checks on Node 22.22.1, including the original seven scenarios, 17 volley traces and one parameter sweep. The previous tool failed on both revisions because the first-spawn guard was represented by a weaponless bootstrap body. The mock now carries the requested body, and the tower observation matches the simulated maximum range. Without the guard the site was lost at tick 4. With the guard the spawn completed at tick 8. This check uses controlled positions and paths.
 - The whole-world comparison uses the same topic fixture for dev and game revision `603903887cf2708bdf36363c18284a62a9fd033f`. The table records the initial comparison. The review follow-up below measures the later game changes separately. Each run starts with a fresh stock Steam server database, engine 4.3.0, bundled Node 24.14.0, no gameplay mods, 13 seeded colonies, five mines, 260 CPU and 9,000 bucket. The seed uses zero GCL progress and an accelerated owned count. Every run has a forced VM restart after tick 30 and a cold sample at 31. The fixture uses the local launcher storage socket. The HTTP backend repeatedly restarted because a Steam client was unavailable. Engine runner, processors and storage continued. No player input, live deployment or state migration was used.
 
 ## Native combat outcomes
@@ -77,6 +77,38 @@ All four simultaneous runs completed without bot alerts or defender losses. Mean
 In a separate 165-tick run, moving the second archer from (25,22) to (19,22) forced it to assemble with the medic. The squad cleared the enemies at 103 and 149 without purchases or asset damage. A 200-tick rerun of the original towerless pair still spent 3,900 and cleared at 144 and 171. These short runs test combat outcomes against stationary opponents. Use the longer runs above for economic context.
 
 Two further deterministic regressions failed on `a691a20`. Editing a returned defense report changed live Memory, and a busy distributor increased an existing tower reservation from 10 to 60 energy. The console now copies the complete report on demand. The tests mutate nested incident and hostile fields before and after a reset. They also check that rejected moves and transfers leave existing reservations intact, so another distributor can still supply the emptier tower. An accepted move or transfer reserves the delivery.
+
+## Boosted TOUGH and volley resolution
+
+On `f66190a`, nine of the initial 19 deterministic checks failed using the existing forecast and firing interfaces. The raw power values were in the correct units. For a part with remaining hits `h` and damage multiplier `r`, its raw capacity is `h / r`. A front XGHO2 part with 90 hits followed by 300 ordinary hits has `90 / 0.3 + 300 = 600` effective hits. A 600-damage shot kills it without healing. Multiplying the same shot by 0.3 again would predict only 180 against that 600.
+
+The errors came from treating fractional capacity as an exact kill threshold, scaling all future healing by the strongest live boost, and overlooking parts lost or restored in later ticks. There was also a range-17 rounding error. The previous falloff expression floored 239.99999999999994 to 239 where the tower processor returns 240.
+
+The check uses the installed engine 4.3.0 sources. `towers/attack.js` and `creeps/rangedAttack.js` send raw attacks through `_damage.js`. In `creeps/tick.js`, the processor walks the body from the front. For each live part it consumes the smaller of remaining raw power and `h / r`, saving that amount times `1 - r`. It rounds the sum saved once. Actual hits become `min(maxHits, hits - raw + round(saved) + healing)` before the death check. `creeps/_recalc-body.js` fills surviving hits from the back.
+
+The bot retains effective hits for comparison and reporting. Tower cutoff and arrival estimates use actual hits and this shared volley calculation. Only accepted tower shots count toward cutoff. The forecast includes mobile damage from its arrival tick and stops crediting a defeated healer on subsequent targets. Reusable boosted defenders are checked against the 80% recovery threshold over their exposure. An earlier trial revealed that correctly forecasting the loss of a medic's HEAL parts could sideline a faster local intercept. The planner now compares that intercept with the medic kill time before committing to tower-only fire.
+
+The optional processor check drives 17 combat traces from the bot's tower intents plus scripted ranged attacks and heals. It checks the predicted kill tick, actual hits every tick and the last tower needed. A separate sweep passed all 5,760 combinations of two TOUGH boost positions, ten front-part hit values, twelve raw damage amounts and three healing amounts. This sweep injects accumulated intents at the native creep tick, independently of the tower and movement APIs.
+
+| Processor case | Observed outcome |
+| --- | --- |
+| TOUGH, MOVE, ATTACK under 150 raw fire | Unboosted dies in 2 shots. GO, GHO2 and XGHO2 die in 3, 3 and 4 shots respectively. |
+| 90 XGHO2 hits and 300 ordinary hits | One 600 shot kills. With 12 healing it leaves 12 hits. At 91 front hits without healing, two shots are required. |
+| Full XGHO2 plus ATTACK under 12 healing | Three 150 shots save 233 damage and leave `200 - 450 + 233 + 12 = -5` hits. The fourth tower holds fire. |
+| 12 GO hits, full XGHO2 and ATTACK | Fractional capacity is about 450.476. Three 150 shots kill after the single rounding step. |
+| Destroyed XGHO2 ahead of ATTACK | A medic restores 12 hits before 150 mobile damage arrives. The trace is 112, 2, then death. |
+| 18 XGHO2 hits and ATTACK | A lone 150 shot falls short. Adding 10 ranged damage in the same tick kills. |
+
+Four disposable 13-room runs of the revised code covered the original unboosted scenarios with a forced reset after tick 30. All had consecutive samples, no alerts and no defender losses. These short reruns check combat continuity. The boost-specific evidence comes from the isolated processor comparisons.
+
+| Scenario | Ticks | Raider / medic removal | Defender energy | Asset damage | Mean / p95 / peak CPU |
+| --- | ---: | --- | ---: | ---: | --- |
+| Raid | 120 | 10 / 40 | 0 | 1,830 | 86.49 / 142.10 / 172.28 |
+| Towerless pair | 210 | 144 / 171 | 3,900 | 1,090 | 84.88 / 136.80 / 178.09 |
+| Trio | 170 | 95 / 141 | 0 | 0 | 86.78 / 135.08 / 182.95 |
+| Falloff | 150 | 40 / 90 | 0 | 390 | 86.26 / 127.33 / 172.51 |
+
+The forecast assumes fixed positions, current external healing in range and overlapping mobile fire once assembled. It recomputes from live observations each tick. The legacy aggregate `strength()` used outside owned-room focus remains a conservative estimate. These checks do not measure official CPU or predict changes to enemy movement and tactics.
 
 ## Review and operations
 

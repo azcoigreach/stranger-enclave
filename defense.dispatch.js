@@ -95,6 +95,17 @@ function update(colonies,memory){
       const {focus,p}=assessment.ranked[0];
       s.focus=focus;
       if(focus.kill!==null){
+        // A healer can now be killable as its HEAL parts break. Don't spend
+        // that whole window on it if local cover can stop the attack sooner.
+        const danger=!focus.danger&&focus.kill>1&&assessment.ranked.find(r=>
+          r.focus.danger>=4&&!r.focus.protected&&r.focus.kill===null&&r.focus.fire>0);
+        if(danger){
+          const trial={...s,assigned:[],focus:danger.focus};
+          const deadline=focus.kill;
+          cpu.measure('defenseCoordination',()=>require('defense.regional').plan(
+            colony,colonies,memory,busy,trial,danger.focus,danger.p,profiles,username,deadline));
+          if(trial.coordinated){Object.assign(s,trial);continue;}
+        }
         s.mode='tower';s.reason=assessment.holds?'TOWERS_SUFFICIENT':'FOCUS_EXPOSED_TARGET';continue;
       }
       cpu.measure('defenseCoordination',()=>require('defense.regional').plan(colony,colonies,memory,busy,s,focus,p,profiles,username));
