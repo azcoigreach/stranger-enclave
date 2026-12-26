@@ -68,7 +68,11 @@ function run(colony, memory, record) {
     body = request.body;
   } else if (viable + pending >= 2 && combat) {request=combat;body=request.body;}
   else if (viable + pending >= desired) { record.reason = 'WORKFORCE_READY'; return; }
-  const spawn = colony.spawns.find(s => !s.spawning);
+  if(combat?.defenseRoom&&request!==combat){
+    const incident=memory.defense?.rooms[combat.defenseRoom];
+    if(incident?.rejected)incident.rejected[colony.room.name]=request?.reason||'WORKFORCE_RECOVERY';
+  }
+  const spawn = colony.spawns.find(s => !s.spawning&&s.isActive?.()!==false);
   if (!spawn) { record.reason = 'SPAWN_BUSY'; return; }
   if (!body.length) { record.reason = 'WAITING_FOR_200_ENERGY'; return; }
   const cost = body.reduce((sum, part) => sum + BODYPART_COST[part], 0);
@@ -102,7 +106,11 @@ function run(colony, memory, record) {
       p.spent+=cost;c.spent+=cost;record.campaignReserve=Math.max(0,(record.campaignReserve||0)-cost);}
   }
   if(result===OK&&role.startsWith('keeper')&&memory.keeper)require('operations.keeper').spawned(memory.keeper,role,name,cost);
-  if(result===OK&&request?.role==='defender')defense.spawned(request,name,memory);
+  if(request?.role==='defender'){
+    const incident=memory.defense?.rooms[request.defenseRoom||''];
+    if(result===OK)defense.spawned(request,name,memory);
+    else if(incident?.rejected)incident.rejected[colony.room.name]='SPAWN_ERROR_'+result;
+  }
   if (result === OK && request && request.targetRoom && record.expansion && record.expansion.remote) {
     const state=record.expansion;
     const op=(state.remotes || (state.remote ? [state.remote] : [])).find(o=>o.room===request.targetRoom && o.sourceId===request.sourceId);

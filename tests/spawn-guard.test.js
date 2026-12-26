@@ -73,6 +73,7 @@ test('a lost site retains its post, while loss of ownership or an armed raid red
   assert.equal(c.memory.task,'GUARD_FIRST_SPAWN');assert.equal(c.calls.length,0);
   enemy(w,remote,['attack','move']);
   c.ticksToLive=10;
+  require('./defense-fixture').staff(h,w.home);
   assert.equal(w.update()?.role,'defender');
   remote.controller.my=false;
   h.load('defense.guard').run(c,h.Memory.enclave);

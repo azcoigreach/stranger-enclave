@@ -55,12 +55,15 @@ module.exports.loop = function loop() {
       }
     });
   }
-  for(const colony of colonies)runtime.guard(memory, `defense:${colony.room.name}`,()=>defense.run(colony));
+  const deliveries = new Map(), evacuated=new Set();
+  for(const colony of colonies)if(colony.hostiles.length)
+    runtime.guard(memory,'defense-supply:'+colony.room.name,()=>require('defense.supply').run(colony,memory,deliveries,evacuated));
   runtime.guard(memory, 'defense-dispatch', () => require('defense.dispatch').update(colonies,memory));
+  for(const colony of colonies)runtime.guard(memory, `defense:${colony.room.name}`,()=>defense.run(colony));
   if(memory.survey)runtime.guard(memory,'survey-leases',()=>require('operations.survey').clean(memory));
-  const evacuated=new Set();
+
   for(const creep of ordered) {
-    runtime.guard(memory, `evacuation:${creep.name}`,()=>{if(require('defense.civilian').run(creep,memory)){evacuated.add(creep.name);require('movement.yield').hold(creep);}});
+    runtime.guard(memory, `evacuation:${creep.name}`,()=>{if(!evacuated.has(creep.name)&&require('defense.civilian').run(creep,memory)){evacuated.add(creep.name);require('movement.yield').hold(creep);}});
   }
   for(const creep of ordered){
     if(creep.memory.role==='spawnGuard'){
@@ -95,7 +98,7 @@ module.exports.loop = function loop() {
   // Home transfers from support and relief have settled. Index this roster
   // only for the pre-spawn queries that cannot see later arrivals.
   snapshot.indexHomes(actors);
-  const deliveries = new Map();
+
   for (const colony of colonies) {
     const name = colony.room.name;
     const previous = memory.colonies[name];

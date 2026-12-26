@@ -44,7 +44,7 @@ test('existing viable defenders are reused; short lifetime and destroyed combat 
 });
 
 test('simultaneous home and remote threats keep reinforcements at home',()=>{
-  const w=world();enemy(w,w.home);enemy(w,w.remote);w.update();const m=w.h.Memory.enclave;
+  const w=world();require('./defense-fixture').staff(w.h,w.home);enemy(w,w.home);enemy(w,w.remote);w.update();const m=w.h.Memory.enclave;
   assert.ok(m.defense.rooms[w.home.room.name].request);
   assert.equal(m.defense.rooms[w.remote.room.name].request,undefined);
   assert.equal(m.defense.rooms[w.remote.room.name].reason,'HOME_DEFENSE_FIRST');
@@ -100,11 +100,11 @@ test('new threats require enough remaining enemy life to justify spawning',()=>{
 
 test('tower bank, ownership, hostile ramparts and healing prevent a false tower-only decision',()=>{
   const w=world();enemy(w,w.home,['heal','heal','heal','heal','heal','heal','heal','heal','heal','heal','heal','heal','heal','ranged_attack','move']);
-  const tower={id:'tower',my:true,isActive:()=>true,structureType:'tower',pos:position(25,25,w.home.room.name),store:store(1000,1000)};
+  const tower={id:'tower',my:true,isActive:()=>true,structureType:'tower',pos:position(40,40,w.home.room.name),store:store(1000,1000)};
   w.home.objects[1].push(tower);w.update();assert.notEqual(w.h.Memory.enclave.defense.rooms[w.home.room.name].mode,'tower');
   enemy(w,w.home);tower.store.energy=10;w.h.Game.time++;w.update();assert.notEqual(w.h.Memory.enclave.defense.rooms[w.home.room.name].mode,'tower');
   tower.store.energy=1000;tower.my=false;w.h.Game.time++;w.update();assert.notEqual(w.h.Memory.enclave.defense.rooms[w.home.room.name].mode,'tower');
-  tower.my=true;w.home.objects[1].push({structureType:'rampart',my:false,pos:position(19,19,w.home.room.name)});w.h.Game.time++;w.update();assert.notEqual(w.h.Memory.enclave.defense.rooms[w.home.room.name].mode,'tower');
+  tower.my=true;w.home.objects[1].push({structureType:'rampart',my:false,pos:position(20,20,w.home.room.name)});w.h.Game.time++;w.update();assert.notEqual(w.h.Memory.enclave.defense.rooms[w.home.room.name].mode,'tower');
 });
 
 test('a blocked home route never sends civilians through forbidden rooms',()=>{

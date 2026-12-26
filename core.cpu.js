@@ -53,7 +53,8 @@ function section(key) {
   if (name === 'mining-access') return 'mining';
   if (name === 'spawn') return 'spawning';
   if (name === 'controller-traffic' || name === 'site-access') return 'movement';
-  if (['defense','defense-dispatch','defender','evacuation','spawn-guard'].includes(name)) return 'defense';
+  if (name==='defense-dispatch')return 'defenseDispatch';
+  if (['defense','defender','evacuation','spawn-guard'].includes(name)) return 'defense';
   if (['layout','perimeter-migration','envelope','planning'].includes(name)) return 'planning';
   if (['visual','sign','reporting','pixels'].includes(name)) return 'reporting';
   // Keep distinct guard labels for budget, growth, funding, keeper, industry,

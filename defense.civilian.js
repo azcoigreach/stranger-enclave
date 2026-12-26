@@ -25,7 +25,13 @@ function run(creep,memory){
   let evacuation=creep.memory.evacuation;
   // Release home workers held by an older policy, including after a deployment/reset.
   if(work===home && creep.room.name===home && creep.room.controller?.my){
-    delete creep.memory.evacuation;return false;
+    delete creep.memory.evacuation;
+    if(memory.intel[here]?.hostiles?.some(p=>p.attack&&creep.pos.getRangeTo(p.x,p.y)<=1||
+      p.ranged&&creep.pos.getRangeTo(p.x,p.y)<=3)&&!creep.room.find(FIND_STRUCTURES).some(s=>
+      s.structureType===STRUCTURE_RAMPART&&s.my&&creep.pos.inRangeTo(s,0))){
+      creep.memory.task='DEFENSE_TAKE_COVER';flee(creep,memory);return true;
+    }
+    return false;
   }
   if(!evacuation && !remoteIncident)return false;
   if(!evacuation)evacuation=creep.memory.evacuation={room:work,incident:work};

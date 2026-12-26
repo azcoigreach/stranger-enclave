@@ -398,3 +398,36 @@ python3 tools/check-cpu.py "$lab"/{base,topic}-{trace-13,profile-13,normal-20,no
 ```
 
 The 13-room variant adds a low-stock terminal receiver and a thirteenth colony. The larger variants add established rooms and their workforces. Unsuffixed variants retain the original 12-room population. The checker keeps the original full-run gates, requires matching room counts and duration, and checks actual internal receipts in the new full pair. It also reports median, per-room CPU, serialized length, sampled heap, section totals and per-category active room counts. The CPU wrapper excludes diagnostic calls after the loop. Short scale runs cover startup and initial supply. They end before the reset and combat events. Report any timing variance, dropped ticks or alerts.
+
+### Coordinated owned-room defense (#151)
+
+The deterministic fixture in `tests/regional-defense.test.js` reproduces the production positions, tower stores, active bodies and neighboring energy pools. It checks actual mocked attack, transfer, withdrawal, spawn and movement calls, limited spending, reset recovery and the console snapshot. The legacy maximum-falloff case now places the tower at range 20, and the protected-target case places the rampart on its target. The old range-five and adjacent-rampart placements no longer establish those conditions. Two sponsorship fixtures now include recovery workers, miners and carriers so they represent economically eligible sponsors.
+
+Run outside the synchronized checkout. Set `server` to the standalone Screeps server directory. Use unused loopback ports and a new directory for each launch. Both revisions must load the topic fixture by absolute path.
+
+```sh
+npm run validate
+node --test tests/{regional-defense,mobile-defense,spawn-guard,storage-buffer,cpu}.test.js
+node tools/check-defense-engine.js "$server/package/node_modules/@screeps/engine"
+lab=$(mktemp -d)
+fixture="$PWD/tests/fixtures/regional-defense.py"
+git worktree add --detach "$lab/base" dca71c81e72e40e7190d67dea0aab176a5bb41fa
+compare_defense() {
+  python3 "$lab/base/tools/run-private-world.py" "$server" "$fixture" "$lab/base-$1" "$1" "$2" 1500 &
+  baseline_pid=$!
+  python3 tools/run-private-world.py "$server" "$fixture" "$lab/topic-$1" "$1" "$(($2+2))" 1500
+  wait "$baseline_pid"
+  python3 tools/check-regional-defense.py "$lab/base-$1" "$lab/topic-$1"
+}
+compare_defense raid 37420
+compare_defense pair 37424
+compare_defense peaceful 37428
+```
+
+The checker requires ticks 1–1,500 without gaps, 13 rooms, cold starts at 1 and 31, and no console errors or bot alerts. Compare first damage, energy, arrivals, structure losses, hostiles, economic totals, CPU and Memory with the [recorded outcomes and limits](validation/2026-12-26-regional-defense.md). A disappearance at tick 1,041 is expiry. The fixture makes no connection to the active game.
+
+For the PR #152 review comparison, use `dc1c7e48a76d6e98cb49193bab9fcffbe0417ac2` as the baseline. Run the same launcher commands with the `trio` and `falloff` variants for 150 ticks per revision. The short runs use the same reset at tick 30. Inspect `samples.jsonl` for defender tasks, hostile hits, spending and damage to initial assets. The 1,500-tick checker above is for the full scenarios. Both short variants should start in `COMBINED_COVER`, spend zero spawn energy and eliminate both hostiles before tick 150.
+
+Run `node --test tests/defense-volleys.test.js` for the deterministic combat traces. The optional `node tools/check-defense-engine.js "$server/package/node_modules/@screeps/engine"` command above checks the same traces against the installed tower, attack, heal and creep tick processors. It also compares 5,760 single-tick combinations against the creep tick processor using already accumulated raw damage and healing. The shared fixture is `tests/fixtures/defense-volleys.js`. Preserve the per-tick hit and shot expectations unless a processor comparison demonstrates a change.
+
+For medic survivability, run `node --test tests/defense-medic.test.js` and the optional engine command above. Use the same launcher with the topic fixture and variant `medic-focus` for 165 ticks on `92ee08c` and the revised branch. Check the medic's hits, the archers' tasks and the incident reason at tick 2 and across the reset. Compare hostile removals and asset damage with the [recorded results](validation/2026-12-26-regional-defense.md#medic-survivability).
