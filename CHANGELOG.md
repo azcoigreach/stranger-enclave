@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.167]
+
 - Separate public phase releases from internal PR builds and advance the next dev series after publication (#154).
+
+[PR #167](https://github.com/azcoigreach/stranger-enclave/pull/167)
 
 ## [0.2.152]
 
