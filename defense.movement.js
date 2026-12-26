@@ -122,4 +122,4 @@ function disengage(creep,enemies,post){
     .map(c=>({pos:c.pos,range:c.getActiveBodyparts(RANGED_ATTACK)>0?5:3}));
   return flee(creep,goals,post,true);
 }
-module.exports={safe,path,move,username,flee,disengage};
+module.exports={safe,safeTransit,path,move,username,flee,disengage};

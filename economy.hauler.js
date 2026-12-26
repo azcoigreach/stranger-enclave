@@ -92,9 +92,11 @@ function defenseSupplies(colony,reservations) {
     const incoming=reservations.get(s.id)||0;
     if(!s.my || s.isActive?.()===false || s.store.getFreeCapacity(RESOURCE_ENERGY)<=incoming)continue;
     if(s.structureType!==STRUCTURE_TOWER)spawning.push(s);
-    else if(s.store.getUsedCapacity(RESOURCE_ENERGY)+incoming<500)lowTowers.push(s);
+    else if(s.store.getUsedCapacity(RESOURCE_ENERGY)+incoming<config.defense.refillShots*TOWER_ENERGY_COST)lowTowers.push(s);
     else topOff.push(s);
   }
+  lowTowers.sort((a,b)=>a.store.energy+(reservations.get(a.id)||0)-b.store.energy-(reservations.get(b.id)||0)||
+    a.id.localeCompare(b.id));
   return [...lowTowers,...spawning,...topOff];
 }
 
@@ -390,10 +392,11 @@ function deliver(creep, colony, block, reservations, bankFirst = false) {
     return;
   }
   const amount = Math.min(energy, deliveryNeed(target, colony, plan.builders) - (reservations.get(target.id) || 0));
-  reservations.set(target.id, (reservations.get(target.id) || 0) + amount);
   creep.memory.task = target === colony.room.storage ? 'HAUL_STORAGE_DEPOSIT' :
     (creep.memory.role === 'distributor' ? 'DISTRIBUTE_DELIVER' : 'HAUL_DELIVER');
   creep.memory.lastAction = creep.transfer(target, RESOURCE_ENERGY, amount);
-  if (creep.memory.lastAction === ERR_NOT_IN_RANGE) movement.move(creep, target.pos, 1, block);
+  if (creep.memory.lastAction === OK || creep.memory.lastAction === ERR_NOT_IN_RANGE &&
+      movement.move(creep, target.pos, 1, block)!==ERR_NO_PATH)
+    reservations.set(target.id, (reservations.get(target.id) || 0) + amount);
 }
 module.exports = { run, deliver, defenseSupplies };

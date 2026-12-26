@@ -1,0 +1,76 @@
+'use strict';
+const threat=require('defense.threat');
+const focus=require('defense.focus');
+const config=require('core.config').defense;
+
+/** @typedef {{profile:CombatProfile,body:BodyPartConstant[],cost:number}} Template */
+/** @typedef {{profile:CombatProfile,eta:number,creep?:Creep,name?:string,request?:SpawnRequest,guard?:boolean}} Member */
+/** @type {Map<string,Template[]>} */
+const templates=new Map();
+
+/** A small frontier per energy tier. Keep the strongest full-speed builds,
+ * a cheap interceptor and a sustained-fire alternative. No body permutations.
+ * @param {number} energy @param {number} incoming @param {boolean} melee */
+function choices(energy,incoming,melee){
+  const heals=Math.ceil(incoming/HEAL_POWER);
+  const key=[energy,heals,melee].join('/');
+  const cached=templates.get(key);if(cached)return cached;
+  const limit=Math.floor(MAX_CREEP_SIZE/2);
+  /** @type {Template[]} */
+  const builds=[];
+  /** @param {BodyPartConstant} weapon @param {number} heal @param {number} tough @param {number} [cap] */
+  function add(weapon,heal,tough,cap=limit){
+    const unit=BODYPART_COST[MOVE]+BODYPART_COST[weapon];
+    const balance=energy-heal*(BODYPART_COST[MOVE]+BODYPART_COST[HEAL])-tough*(BODYPART_COST[MOVE]+BODYPART_COST[TOUGH]);
+    const count=Math.min(cap,limit-heal-tough,Math.floor(balance/unit));
+    if(count<=0)return;
+    const body=[...Array(tough).fill(TOUGH),...Array(tough+heal+count).fill(MOVE),...Array(count).fill(weapon),...Array(heal).fill(HEAL)];
+    const cost=threat.cost(body);
+    if(builds.some(b=>b.body.length===body.length&&b.cost===cost&&b.body.includes(weapon)))return;
+    const profile=threat.profile(/** @type {Creep} */ ({body:body.map(type=>({type,hits:100})),pos:{x:0,y:0}}));
+    builds.push({profile,body,cost});
+  }
+  if(melee){add(ATTACK,0,0,1);add(ATTACK,0,0,2);add(ATTACK,0,0);add(ATTACK,0,2);}
+  add(RANGED_ATTACK,0,0,1);
+  add(RANGED_ATTACK,0,0);
+  add(RANGED_ATTACK,1,0,2);
+  add(RANGED_ATTACK,Math.max(1,heals),0);
+  if(heals>1)add(RANGED_ATTACK,1,2);
+  if(heals>0)add(HEAL,0,0,heals);
+  if(templates.size>=config.cacheSize)templates.clear();
+  templates.set(key,builds);
+  return builds;
+}
+
+/** Credit only overlapping fire. Check the most exposed member against
+ * concentrated fire, including melee closing time and the recovery threshold.
+ * @param {DefenseFocus} f @param {CombatProfile} target @param {CombatProfile[]} foes @param {Member[]} team */
+function wins(f,target,foes,team){
+  const eta=Math.max(0,...team.map(m=>m.eta));
+  const offense=team.reduce((n,m)=>n+(m.profile.ranged||m.profile.attack),0);
+  if(!offense)return false;
+  const finish=focus.finish(f,target,eta,offense);
+  if(!Number.isFinite(finish)||finish>target.ttl)return false;
+  const support=team.find(m=>!threat.armedProfile(m.profile));
+  if(support&&team.filter(m=>threat.armedProfile(m.profile)).length!==1)return false;
+  for(const m of team){
+    const p=m.profile;
+    if(p.ttl<=finish+config.reserveTicks||m.request&&target.ttl<=eta+config.usefulTicks)return false;
+    if(!threat.armedProfile(p))continue;
+    const melee=!p.ranged;
+    const incoming=foes.reduce((n,h)=>{
+      const d=Math.max(Math.abs(target.x-h.x),Math.abs(target.y-h.y));
+      const approach=h.move?Math.min(finish,Math.ceil(finish*h.move/Math.max(1,h.weight*2))):0;
+      return n+(d<=6+approach?h.ranged:0)+(d<=2+approach&&(melee||h.move&&finish-eta>2)?h.attack:0);
+    },0);
+    const heal=(melee?0:p.heal)+(support?.profile.heal||0);
+    const exposure=Math.max(1,finish-eta)+(melee?2:0);
+    const loss=Math.max(0,incoming-heal);
+    // A self-healer that can't keep up disengages immediately on damage.
+    if(p.heal&&incoming>=p.heal&&exposure>1)return false;
+    const margin=Math.min(p.effectiveHits,p.hits-p.maxHits*0.8);
+    if(loss*exposure>margin||incoming>=p.effectiveHits)return false;
+  }
+  return true;
+}
+module.exports={choices,wins};

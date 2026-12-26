@@ -35,7 +35,7 @@ function planRoom(room,colonies,memory){
   }))return;
   const candidates=colonies.filter(c=>c.room.energyAvailable>=Math.min(1000,Math.floor(c.room.energyCapacityAvailable/200)*200)&&
     c.room.energyAvailable>=200&&c.spawns.some(s=>!s.spawning)&&
-    !c.hostiles.some(threat.armed)&&!Object.values(memory.defense?.rooms||{}).some(i=>i.request?.sponsor===c.room.name));
+    !c.hostiles.some(threat.armed)&&!Object.values(memory.defense?.rooms||{}).some(i=>i.request?.sponsor===c.room.name||i.requests?.some(r=>r.sponsor===c.room.name)));
   const sources=candidates.flatMap(c=>{
     const path=c.room.name===room.name?[]:route(c.room.name,room.name,memory,c.controller.owner?.username||'');
     return Array.isArray(path)?[{c,distance:path.length}]:[];

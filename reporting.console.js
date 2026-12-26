@@ -66,7 +66,25 @@ function explain(name) {
 }
 
 
+/** On-demand snapshot. No path searches, stored history or logging.
+ * @param {string} [name] */
+function defenseReport(name){
+  const m=Memory.enclave,rooms=m?.defense?.rooms||{};
+  return (name?[name]:Object.keys(rooms).sort()).map(room=>{
+    const s=rooms[room];
+    if(!s)return {room,reason:'NO_INCIDENT'};
+    const info=m?.intel[room];
+    return {room,...s,duration:(s.mode==='clear'?s.lastClear||s.lastThreat:Game.time)-s.since,
+      observed:info?.lastSeen,hostiles:info?.hostiles,
+      responders:s.assigned.map(id=>{
+        const c=Game.creeps[id];
+        return {name:id,room:c?.room.name,task:c?.memory.task,eta:s.arrivals?.[id],
+          state:c?.spawning||!c?'pending':c.room.name===room?'local':'traveling'};
+      }),next:s.mode==='clear'?'NEW_CONTACT':Game.time+1};
+  });
+}
 function install() {
+  global.defenseReport=defenseReport;
   global.cpuReport = require('core.cpu').report;
   global.scoutReport = require('reporting.survey').report;
   global.economyReport = economyReport;
@@ -90,4 +108,4 @@ function record(memory) {
   }
 }
 
-module.exports = { economyReport, install, record, status, roomReport, territoryReport, explain };
+module.exports = { defenseReport, economyReport, install, record, status, roomReport, territoryReport, explain };

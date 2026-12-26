@@ -1,0 +1,249 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {harness,position,store}=require('./harness');
+const {enemy}=require('./defense-fixture');
+const parts=(n,type)=>Array(n).fill(type);
+function incident(){
+  const h=harness(),name='E42S19',home=h.addRoom(name,{level:6});
+  h.Game.time=79980703;
+  const sponsors=['E42S18','E43S18','E41S19','E41S18','E42S17'].map((n,i)=>{
+    const s=h.addRoom(n,{level:6});
+    s.room.energyAvailable=s.room.energyCapacityAvailable=[2300,2281,1800,1800,1650][i];
+    return s;
+  });
+  home.spawn.spawning={name:'hauler',remainingTime:20};
+  home.room.energyAvailable=home.room.energyCapacityAvailable=2300;
+  home.room.storage={id:'bank',structureType:'storage',my:true,pos:position(24,25,name),store:store(102198,1000000)};
+  const fire=[];
+  const towers=[[42,20,241],[36,14,0]].map(([x,y,n])=>({id:'tower'+x,my:true,isActive:()=>true,
+    structureType:'tower',pos:position(x,y,name),store:store(n,1000),attack(c){fire.push(c.id);return 0;}}));
+  home.objects[1].push(home.room.storage,...towers);
+  const attacker=enemy({h},home,[...parts(16,'tough'),...parts(25,'move'),...parts(3,'ranged_attack'),...parts(4,'work'),'attack','attack'],
+    {id:'attacker',pos:position(42,19,name),ticksToLive:1040});
+  const healer=enemy({h},home,[...parts(25,'move'),...parts(25,'heal')],{id:'healer',pos:position(31,35,name),ticksToLive:1040});
+  home.objects[4]=[attacker,healer];
+  h.load('core.memory').initialize();
+  const snap=r=>h.load('colony.snapshot').create(r.room);
+  function update(){
+    const m=h.Memory.enclave;
+    for(const r of Object.values(h.Game.rooms))h.load('territory.intel').observe(r,m);
+    h.load('defense.dispatch').update([home,...sponsors].map(snap),m);
+    h.load('defense.basic').run(snap(home));
+    return m.defense.rooms[name];
+  }
+  return {h,home,name,sponsors,attacker,healer,fire,towers,update,snap};
+}
+test('#151 exposed attacker at range one with healer sixteen tiles away',()=>{
+  const w=incident();
+  w.update();w.fire.length=0;w.h.Game.time=79981162;
+  const s=w.update();
+  assert.equal(s.since,79980703);
+  assert.equal(w.fire[0],'attacker',JSON.stringify(s));
+  assert.equal(s.mode,'tower');
+  assert.equal(s.request,undefined);
+});
+test('#151 distributor funds empty tower before topping up the nearer listed tower',()=>{
+  const w=incident(),d=w.h.addWorker(w.home.room,'distribution',50);
+  d.memory.role='distributor';
+  w.update();
+  w.h.load('economy.hauler').run(d,w.snap(w.home),w.h.Memory.enclave.block,new Map());
+  assert.equal(d.calls[0].target.id,'tower36');
+});
+
+const {staff,defender}=require('./defense-fixture');
+function pair(){
+  const w=incident(),{h,home,name,sponsors}=w;
+  for(const tower of w.towers)tower.store.energy=0;
+  const a=enemy(w,home,[...parts(9,'tough'),...parts(10,'move'),'ranged_attack'],{id:'a',pos:position(23,25,name)});
+  const b=enemy(w,home,[...parts(10,'move'),...parts(10,'heal')],{id:'b',pos:position(22,25,name)});
+  home.objects[4]=[a,b];
+  for(const r of sponsors.slice(0,2)){
+    staff(h,r);h.Memory.enclave.colonies[r.room.name]={};
+  }
+  const path=()=>{h.context.PathFinder.search=(origin,goal)=>({path:[goal.pos],incomplete:false,cost:90});};
+  path();
+  const next=()=>{h.Game.time++;h.reset();path();return w.update();};
+  function spawn(r){
+    const m=h.Memory.enclave;
+    h.load('economy.spawn').run(w.snap(r),m,m.colonies[r.room.name]);
+    const call=r.spawn.calls.at(-1);
+    assert.equal(call.opts.memory.role,'defender');
+    if(!r.spawn.result)r.spawn.spawning={name:call.name,remainingTime:3*call.body.length};
+    return call;
+  }
+  return {...w,a,b,next,spawn};
+}
+
+test('focus updates adjacent, ranged and boosted healing and funded kill time each tick',()=>{
+  const w=incident();
+  const assess=()=>{w.h.Game.time++;return w.update().focus;};
+  assert.equal(assess().kill,9);
+  w.healer.pos=position(41,19,w.name);
+  assert.equal(assess().heal,300);
+  assert.equal(assess().kill,17);
+  w.healer.pos=position(39,19,w.name);
+  assert.equal(assess().heal,100);
+  w.healer.body.at(-1).boost='XLHO2';
+  assert.equal(assess().heal,112);
+  w.healer.body.at(-1).hits=0;
+  assert.equal(assess().heal,96);
+  w.towers[0].store.energy=1;
+  assert.equal(assess().kill,null);
+  w.towers[1].store.energy=290;
+  assert.equal(assess().fire,570);
+});
+
+test('a funded kill on a healer is preferred to ineffective fire on its patient',()=>{
+  const w=incident();
+  w.healer.pos=position(41,19,w.name);
+  w.healer.hits=500;w.healer.body.forEach((p,i)=>p.hits=i<45?0:100);
+  w.towers[0].store.energy=20;
+  assert.equal(w.update().focus.id,'healer');
+  assert.deepEqual(w.fire,['healer']);
+});
+
+test('busy home and powerful healer cause two independent spawn intents and survive reset',()=>{
+  const w=pair(),{h,sponsors}=w;
+  const s=w.update();
+  assert.equal(s.focus.heal,120);assert.equal(s.requests.length,2);
+  assert.equal(s.rejected[w.name],'NO_IDLE_SPAWN');
+  const calls=sponsors.slice(0,2).map(w.spawn);
+  const damage=calls.map(c=>c.body.filter(p=>p==='ranged_attack').length*10);
+  assert.ok(damage.every(d=>d<=120)&&damage[0]+damage[1]>120);
+  assert.equal(s.spawned,2);assert.equal(s.requests.length,0);
+  const cost=calls.reduce((n,c)=>n+h.load('defense.threat').cost(c.body),0);
+  assert.equal(s.spent,cost);
+  const reset=w.next();
+  assert.equal(reset.reason,'COMBINED_COVER');
+  assert.equal(new Set(reset.assigned).size,2);assert.equal(reset.request,undefined);
+  assert.equal(reset.spent,cost);
+  h.load('reporting.console').install();
+  const before=JSON.stringify(h.Memory);
+  const report=h.context.defenseReport(w.name)[0];
+  assert.equal(report.duration,1);assert.equal(report.responders.length,2);
+  assert.ok(report.responders.every(c=>c.eta>=90&&c.state==='pending'));
+  assert.equal(JSON.stringify(h.Memory),before);
+});
+
+test('rejected second spawn is unpaid and reissued alongside one pending body',()=>{
+  const w=pair(),[first,second]=w.sponsors;
+  const s=w.update(),call=w.spawn(first);
+  second.spawn.result=-6;
+  w.spawn(second);
+  assert.equal(s.spawned,1);assert.equal(s.spent,w.h.load('defense.threat').cost(call.body));
+  assert.equal(s.rejected[second.room.name],'SPAWN_ERROR_-6');
+  const retry=w.next();
+  assert.equal(retry.requests.length,1);assert.equal(retry.request.sponsor,second.room.name);
+  assert.deepEqual([...retry.assigned],[call.name]);
+  second.spawn.result=0;w.spawn(second);
+  assert.equal(retry.spawned,2);
+  first.spawn.spawning=null;w.h.Game.time+=100;
+  const lost=w.next();
+  assert.equal(lost.losses,1);assert.equal(lost.request,undefined);
+  assert.equal(lost.reason,'INCIDENT_BUDGET_EXHAUSTED');
+});
+
+test('an approaching fighter stages, engages alongside its partner, then releases after clearance',()=>{
+  const w=pair(),{h,home,name,sponsors}=w;
+  const body=[...parts(9,'move'),...parts(8,'ranged_attack'),'heal'];
+  const c=defender(w,body,'approaching',sponsors[0]);
+  c.memory.home=sponsors[0].room.name;c.memory.defenseRoom=name;
+  const state=w.update();
+  assert.equal(state.requests.length,1);assert.deepEqual([...state.assigned],[c.name]);
+  h.load('defense.roles').run(c,h.Memory.enclave);
+  assert.ok(c.calls.some(i=>i.action==='path'));
+  const partner=defender(w,body,'partner',home);
+  c.room=home.room;c.pos=position(25,25,name);partner.pos=position(26,25,name);
+  const arrived=w.next();
+  assert.equal(arrived.request,undefined);assert.equal(arrived.assigned.length,2);
+  for(const fighter of [c,partner]){
+    h.load('defense.roles').run(fighter,h.Memory.enclave);
+    assert.ok(fighter.calls.some(i=>i.action==='rangedAttack'&&i.target===w.a));
+  }
+  home.objects[4]=[];
+  for(let tick=0;tick<26;tick++)w.next();
+  h.load('defense.roles').run(c,h.Memory.enclave);
+  assert.equal(c.memory.task,'DEFENSE_RESERVE');assert.equal(c.memory.defenseRoom,undefined);
+});
+
+test('finite tower bank combines with local ranged fire to overcome healing',()=>{
+  const w=pair(),{h,home,name}=w;
+  w.towers[0].pos=position(45,45,name);
+  w.towers[0].store.energy=200;
+  const c=defender(w,[...parts(9,'move'),...parts(8,'ranged_attack'),'heal'],'cover');
+  c.pos=position(25,25,name);
+  const s=w.update();
+  assert.equal(s.focus.fire,150);assert.equal(s.focus.kill,null);
+  assert.deepEqual([...s.assigned],[c.name]);assert.equal(s.request,undefined);
+  h.load('defense.roles').run(c,h.Memory.enclave);
+  assert.equal(w.fire[0],w.a.id);assert.equal(c.calls.find(i=>i.action==='rangedAttack').target,w.a);
+  w.towers[0].store.energy=10;
+  assert.equal(w.next().requests.length,1);
+});
+
+test('two simultaneous owned incidents never allocate a sponsor or defender twice',()=>{
+  const w=pair(),other=w.sponsors[2];
+  enemy(w,other,['ranged_attack','move'],{id:'second',pos:position(15,12,other.room.name)});
+  const one=w.update(),two=w.h.Memory.enclave.defense.rooms[other.room.name];
+  const all=[...one.requests||[],...two.requests||[]];
+  assert.ok(all.length);
+  assert.equal(new Set(all.map(r=>r.sponsor)).size,all.length);
+  assert.ok(all.every(r=>r.sponsor!==other.room.name));
+  assert.ok(Object.values(one.rejected).includes('COMMITTED')||Object.values(two.rejected).includes('COMMITTED'));
+});
+
+test('expiry, blocked paths and overwhelming healing reject expenditure before routing or spawning',()=>{
+  const w=pair();
+  let paths=0;
+  w.h.context.PathFinder.search=()=>{paths++;return {path:[],incomplete:true};};
+  w.a.ticksToLive=40;
+  assert.equal(w.update().reason,'TOO_LATE_TO_REINFORCE');assert.equal(paths,0);
+  w.a.ticksToLive=1000;
+  w.b.body=parts(25,'heal').map(type=>({type,hits:100}));
+  w.h.Game.time++;
+  assert.equal(w.update().request,undefined);assert.equal(paths,0);
+  w.b.body.splice(10);w.h.Game.time++;
+  const blocked=w.update();
+  assert.equal(blocked.request,undefined);assert.ok(paths>0);
+  assert.equal(blocked.rejected[w.sponsors[0].room.name],'NO_ROUTE');
+  assert.equal(w.next().requests.length,2);
+});
+
+test('emergency storage pickup, interrupted transfer, accepted delivery and normal release',()=>{
+  const w=incident(),{h,home,name,towers}=w;
+  const c=h.addWorker(home.room,'relief');c.memory.role='hauler';
+  c.memory.sourceId=home.objects[2][0].id;
+  w.update();
+  function run(){
+    const colony=w.snap(home),held=new Set(),reservations=new Map();
+    h.load('defense.supply').run(colony,h.Memory.enclave,reservations,held);
+    return {colony,held,reservations};
+  }
+  assert.ok(run().held.has(c.name));
+  assert.equal(c.calls.at(-1).action,'withdraw');assert.equal(c.calls.at(-1).target,home.room.storage);
+  c.store.energy=50;c.pos=position(36,15,name);c.actionResults.transfer=-6;
+  h.Game.time++;
+  assert.equal(run().reservations.size,0);
+  c.actionResults.transfer=0;
+  h.Game.time++;
+  const {colony,reservations}=run();
+  assert.equal(reservations.get(towers[1].id),50);
+  assert.equal(c.calls.at(-1).target,towers[1]);
+  const f=h.load('defense.focus').assess(colony,h.Memory.enclave.intel[name].hostiles).ranked[0].focus;
+  assert.equal(f.towers[1].incoming,50);assert.equal(f.fire,600);
+  home.objects[4]=[];h.Game.time++;
+  h.load('economy.hauler').run(c,w.snap(home),h.Memory.enclave.block,new Map());
+  assert.equal(c.memory.task,'HAUL_DELIVER');
+});
+
+test('endangered miners seek cover while a rampart protects workers on its tile',()=>{
+  const w=incident(),{h,home,name}=w;
+  const c=h.addWorker(home.room,'miner');c.memory.role='miner';c.pos=position(43,19,name);
+  w.update();
+  h.context.PathFinder.search=()=>({path:[position(44,19,name)],incomplete:false});
+  assert.ok(h.load('defense.civilian').run(c,h.Memory.enclave));
+  assert.ok(c.calls.some(i=>i.action==='path'));
+  home.objects[1].push({structureType:'rampart',my:true,pos:c.pos});
+  assert.equal(h.load('defense.civilian').run(c,h.Memory.enclave),false);
+});

@@ -36,10 +36,14 @@ function strength(profiles){
   return {damage:sum('attack')+sum('ranged'),heal:sum('heal')/Math.min(1,...profiles.map(p=>p.reduction)),
     hits:sum('effectiveHits'),ranged:sum('ranged'),ttl:Math.max(0,...profiles.map(p=>p.ttl))};
 }
-/** Prefer healers, then fragile targets; towers and mobile combat share the order.
+/** Follow the current owned-room focus. Remote escorts retain healer-first order.
  * @param {Creep[]} hostiles @param {Room} [room] */
 function targets(hostiles,room){
   if(hostiles.length<2)return hostiles.slice();
+  const state=Memory.enclave?.defense;
+  const focus=room&&state?.tick===Game.time&&state.rooms[room.name]?.focus;
+  if(focus&&hostiles.some(h=>h.id===focus.id))return hostiles.slice().sort((a,b)=>
+    Number(b.id===focus.id)-Number(a.id===focus.id));
   const assets=room?.find(FIND_STRUCTURES).filter(s=>
     s.structureType===STRUCTURE_TERMINAL && s.my || String(s.structureType)==='terminalNode') || [];
   const ranked=hostiles.map(creep=>{
@@ -53,18 +57,6 @@ function targets(hostiles,room){
   });
   return ranked.sort((a,b)=>b.heal-a.heal || Number(b.threatens)-Number(a.threatens) ||
     a.creep.hits-b.creep.hits || a.creep.id.localeCompare(b.creep.id)).map(r=>r.creep);
-}
-/** Guaranteed lower-bound fire at maximum falloff with currently banked shots.
- * A hostile rampart or active power effect makes this estimate unsupported.
- * @param {ColonySnapshot} colony @param {CombatProfile[]} profiles */
-function towersHold(colony,profiles){
-  if(colony.structures.some(s=>s.structureType===STRUCTURE_RAMPART&&!s.my))return false;
-  const towers=colony.structures.filter(s=>s.structureType===STRUCTURE_TOWER&&s.my&&s.isActive()&&
-    !s.effects?.length&&s.store.getUsedCapacity(RESOURCE_ENERGY)>=TOWER_ENERGY_COST);
-  if(!towers.length)return false;
-  const power=towers.length*TOWER_POWER_ATTACK*(1-TOWER_FALLOFF),foe=strength(profiles);
-  const ticks=Math.ceil(foe.hits/Math.max(1,power-foe.heal));
-  return power>foe.heal && towers.every(t=>t.structureType===STRUCTURE_TOWER&&t.store.getUsedCapacity(RESOURCE_ENERGY)>=ticks*TOWER_ENERGY_COST);
 }
 /** Survival margin accounts for closing distance, damage and attrition. Ranged
  * bodies self-heal; melee bodies deliberately do not combine attack with heal.
@@ -114,4 +106,4 @@ function bodyFor(energy,profiles,travel){
 }
 /** @param {BodyPartConstant[]} body */
 function cost(body){return body.reduce((sum,p)=>sum+BODYPART_COST[p],0);}
-module.exports={armed,armedProfile,profile,strength,targets,towersHold,holds,needsRecovery,bodyFor,cost};
+module.exports={armed,armedProfile,profile,strength,targets,holds,needsRecovery,bodyFor,cost};

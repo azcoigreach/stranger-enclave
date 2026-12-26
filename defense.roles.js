@@ -2,7 +2,7 @@
 const territory=require('territory.policy');
 const threat=require('defense.threat');
 const movement=require('defense.movement');
-/** A self-sufficient fighter never chases beyond its assigned room. A lost
+/** A defender never chases beyond its assigned room. A lost
  * advantage causes retreat; pending reinforcements are not counted as cover.
  * @param {Creep} creep @param {BotMemory} memory */
 function run(creep,memory){
@@ -31,13 +31,33 @@ function run(creep,memory){
     if(creep.room.name!==name)creep.memory.lastMove=movement.move(creep,new RoomPosition(25,25,name),20,memory,true);
     return;
   }
-  if(!incident.assigned.includes(creep.name)||!threat.holds(profile,info?.hostiles||[],0)){
+  const coordinated=room.controller?.my&&memory.defense?.tick===Game.time&&incident.coordinated;
+  const finishing=incident.reason==='VERIFYING_CLEARANCE'&&!info?.hostiles?.some(threat.armedProfile);
+  if(!incident.assigned.includes(creep.name)||!coordinated&&!finishing&&!threat.holds(profile,info?.hostiles||[],0)){
     creep.memory.task='DEFENSE_RETREAT';retreat(creep,memory);return;
   }
   creep.memory.task=creep.room.name===name?'DEFENSE_ENGAGE':'DEFENSE_INTERCEPT';
+  if(profile.heal&&!profile.attack){
+    const ally=incident.assigned.map(n=>Game.creeps[n]).find(c=>c&&c!==creep&&!c.spawning&&c.room.name===creep.room.name);
+    if(ally&&creep.hits===creep.hitsMax){
+      if(creep.pos.inRangeTo(ally,1)&&(!profile.ranged||ally.hits<ally.hitsMax))creep.memory.lastAction=creep.heal(ally);
+      else if(!profile.ranged&&creep.pos.inRangeTo(ally,3))creep.memory.lastAction=creep.rangedHeal(ally);
+    }
+    if(!profile.ranged){
+      creep.memory.task='DEFENSE_SUPPORT';
+      if(ally)creep.memory.lastMove=movement.move(creep,ally.pos,1,memory,true);
+      else creep.memory.lastMove=movement.move(creep,target.pos,require('core.config').defense.stagingRange,memory,true);
+      return;
+    }
+  }
   const range=profile.ranged?3:1;
   if(creep.room.name===name&&creep.pos.inRangeTo(target,range))
     creep.memory.lastAction=profile.ranged?creep.rangedAttack(target):creep.attack(target);
+  if(coordinated&&incident.rally){
+    creep.memory.task='DEFENSE_ASSEMBLE';
+    creep.memory.lastMove=movement.move(creep,target.pos,require('core.config').defense.stagingRange,memory,true);
+    return;
+  }
   const civilian=incident.mode==='escort'&&Object.values(Game.creeps).filter(c=>c.memory.evacuation&&c.room.name===name&&!c.spawning)
     .sort((a,b)=>creep.pos.getRangeTo(a)-creep.pos.getRangeTo(b)||a.name.localeCompare(b.name))[0];
   if(civilian&&creep.room.name===name){

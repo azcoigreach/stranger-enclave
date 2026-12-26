@@ -52,7 +52,7 @@ interface ColonyRecord {
 interface MiningAssignment { next?:PathStep; source: Source; pos: {x:number; y:number} }
 interface SourceDemand { haulTravel?:number; slots: number; id: Id<Source>; work: number; carry: number; travel: number; reachable: boolean; income: number }
 interface EconomyDemand { specialized: boolean; sources: SourceDemand[]; workerWork: number; income: number }
-interface SpawnRequest { industryDraw?:number; defenseRoom?:string; sponsor?:string; role: string; targetRoom?: string; sourceId?: Id<Source>; body: BodyPartConstant[]; priority: number; reason: string }
+interface SpawnRequest { eta?:number; industryDraw?:number; defenseRoom?:string; sponsor?:string; role: string; targetRoom?: string; sourceId?: Id<Source>; body: BodyPartConstant[]; priority: number; reason: string }
 interface EconomyWindow { ticks: number; harvested: number; upgradeEnergy: number; workSpent?:number; towerRefill?:number; busyTicks?:number; spawnTicks?:number; bySource: Record<string, number> }
 interface EconomyMetrics extends EconomyWindow {
   lastTick: number;
@@ -132,6 +132,7 @@ interface LocalPickup {
   target: Resource | StructureContainer; key: string; amount: number; range: number;
 }
 interface ColonySnapshot {
+  towerTransfers?:Map<string,number>;
   bankCarrier?:Creep|null;
   construction?:{roster:Creep[];plan:{workers:Creep[];builders:Set<string>;urgent:boolean;focused:boolean;order:StructureConstant[]}};
   barriers?: {plan:PerimeterPlan;keys:Set<string>};
@@ -152,6 +153,7 @@ interface ColonySnapshot {
   hostiles: Creep[];
 }
 declare const global: {
+  defenseReport: typeof import('../reporting.console').defenseReport;
   cpuReport: typeof import('../core.cpu').report;
   scoutReport: typeof import('../reporting.survey').report;
   economyReport: (previous?: boolean) => object|null;
@@ -199,9 +201,18 @@ interface CombatProfile {
  id:string;owner:string;kind:string;x:number;y:number;parts:Record<string,number>;boosts:Record<string,number>;
  attack:number;ranged:number;heal:number;dismantle:number;move:number;weight:number;reduction:number;effectiveHits:number;maxHits:number;hits:number;ttl:number;fatigue:number;
 }
+interface TowerFire {
+ id:string; energy:number; shots:number; incoming:number; damage:number; life:number;
+}
+interface DefenseFocus {
+ id:string; heal:number; towers:TowerFire[]; fire:number; kill:number|null; protected:boolean; danger:number;
+}
 interface DefenseIncident {
+ focus?:DefenseFocus; requests?:SpawnRequest[]; rejected?:Record<string,string>;
+ arrivals?:Record<string,number>; coordinated?:boolean; rally?:boolean;
+
  since:number;lastThreat:number;mode:'clear'|'hold'|'evacuate'|'escort'|'intercept'|'tower';reason:string;
- assigned:string[];roster:Array<{name:string;readyAt:number;lost?:boolean}>;spawned:number;spent:number;losses:number;
+ assigned:string[];roster:Array<{name:string;readyAt:number;lost?:boolean;sponsor?:string;body?:BodyPartConstant[]}>;spawned:number;spent:number;losses:number;
  clearance:string;clearSince?:number;lastClear?:number;age?:number;eta?:number;contactIn?:number;request?:SpawnRequest;fallbacks:string[];
 }
 

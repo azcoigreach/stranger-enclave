@@ -29,4 +29,14 @@ function defender(w,body,name='guard',room=w.home){
   c.body=body.map(type=>({type,hits:100}));c.hits=c.hitsMax=body.length*100;return c;
 }
 
-module.exports={world,enemy,defender};
+function staff(h,r){
+  for(let i=0;i<2;i++)h.addWorker(r.room,r.room.name+'-worker'+i);
+  for(const source of r.objects[h.constants.FIND_SOURCES]){
+    for(const role of ['miner','hauler']){
+      const c=h.addWorker(r.room,role+'-'+source.id);
+      Object.assign(c.memory,{role,sourceId:source.id});
+      c.body=[...Array(5).fill(role==='miner'?'work':'carry'),'move'].map(type=>({type,hits:100}));
+    }
+  }
+}
+module.exports={world,enemy,defender,staff};
