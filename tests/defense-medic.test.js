@@ -129,3 +129,16 @@ test('an unsafe spare medic does not rule out a viable archer pair with safe sup
   assert.deepEqual([...result.assigned].sort(),['archer','medic','second']);
   assert.equal(result.request,undefined);
 });
+
+test('a destroyed back part cannot shift a medic’s armor onto its unprotected front',()=>{
+  const w=squad('attack',['move','tough','move','move','heal','tough']);
+  w.fighter.pos=position(22,20,w.name);
+  w.medic.pos=position(21,21,w.name);
+  w.medic.body[1].boost='XGHO2';
+  w.medic.body[5].hits=0;
+  w.medic.hits=500;
+  // 30 melee hits the front MOVE. 470 HP would breach the 480 floor.
+  assert.equal(w.wins(),false);
+  w.medic.pos=position(23,21,w.name);
+  assert.equal(w.wins(),true,'out of reach but adjacent to its archer');
+});

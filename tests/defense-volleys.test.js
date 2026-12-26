@@ -22,8 +22,10 @@ for(const spec of cases)test('engine volley trace: '+spec.name,()=>{
     assert.ok(fired.every(i=>i.target===target.id));
     const power=fire.slice(0,count).reduce((n,v)=>n+v,eta?0:mobile);
     assert.equal(Math.max(0,h.load('defense.focus').afterVolley(p,p.hits,power,focus.heal)),hits);
-    target.hits=hits;
-    for(const [i,part] of target.body.entries())part.hits=Math.max(0,Math.min(100,hits-100*(target.body.length-i-1)));
+    if(hits!==target.hits){
+      target.hits=hits;
+      for(const [i,part] of target.body.entries())part.hits=Math.max(0,Math.min(100,hits-100*(target.body.length-i-1)));
+    }
     h.Game.time++;
     if(!tick)h.reset();
   }

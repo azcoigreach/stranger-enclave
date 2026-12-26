@@ -199,7 +199,7 @@ interface PerimeterMigration {
 
 interface CombatProfile {
  // Optional body-order multipliers and surviving self-heal by first live part.
- armor?:number[];healAt?:number[];
+ armor?:number[];healAt?:number[];observedHits?:number[];
  id:string;owner:string;kind:string;x:number;y:number;parts:Record<string,number>;boosts:Record<string,number>;
  attack:number;ranged:number;heal:number;dismantle:number;move:number;weight:number;reduction:number;effectiveHits:number;maxHits:number;hits:number;ttl:number;fatigue:number;
 }

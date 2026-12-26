@@ -34,16 +34,18 @@ function end(t){
 
 /** The engine pools raw attacks, absorbs them front to back, rounds the
  * total prevented damage once, then heals before checking for death. Hits
- * fill from the back of the body, so only the front live part can be partial.
- * @param {CombatProfile} p @param {number} hits @param {number} raw @param {number} heal */
-function afterVolley(p,hits,raw,heal){
+ * fill from the back only after a change to the observed hit total.
+ * @param {CombatProfile} p @param {number} hits @param {number} raw @param {number} heal
+ * @param {boolean} [observed] Still using the original part layout. */
+function afterVolley(p,hits,raw,heal,observed=hits===p.hits){
   let saved=0;
   if(p.armor&&raw){
-    const first=p.armor.length-Math.ceil(hits/100);
+    const layout=observed?p.observedHits:undefined;
+    const first=layout?0:p.armor.length-Math.ceil(hits/100);
     let left=raw;
     for(let i=first;i<p.armor.length&&left>0;i++){
       const ratio=p.armor[i];
-      const part=i===first?(hits-1)%100+1:100;
+      const part=layout?layout[i]:i===first?(hits-1)%100+1:100;
       const absorbed=Math.min(left,part/ratio);
       saved+=absorbed*(1-ratio);
       left-=absorbed;
@@ -59,7 +61,7 @@ function afterVolley(p,hits,raw,heal){
  * @param {number} [survivingHeal] Healing still available after earlier kills. */
 function finish(f,p,eta,offense,offset=0,survivingHeal=f.heal){
   if(f.protected||offset>=p.ttl)return Infinity;
-  let hits=p.hits,time=0;
+  let hits=p.hits,time=0,observed=true;
   const stops=[1,offset,eta,...f.towers.map(end),p.ttl].sort((a,b)=>a-b);
   for(const stop of stops){
     if(stop<=time)continue;
@@ -72,10 +74,12 @@ function finish(f,p,eta,offense,offset=0,survivingHeal=f.heal){
     }else{
       // Only these bodies can change mitigation or healing between volleys.
       for(let tick=time;tick<stop;tick++){
-        const heal=p.healAt?healing-p.heal+p.healAt[p.healAt.length-Math.ceil(hits/100)]:healing;
-        const next=afterVolley(p,hits,power,heal);
+        // The observed healing sum already excludes all inactive HEAL parts.
+        const heal=!observed&&p.healAt?healing-p.heal+p.healAt[p.healAt.length-Math.ceil(hits/100)]:healing;
+        const next=afterVolley(p,hits,power,heal,observed);
         if(next<=0)return tick+1;
         if(next===hits)break;
+        observed=false;
         hits=next;
       }
     }

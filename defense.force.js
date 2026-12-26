@@ -55,8 +55,8 @@ function needed(p,raw,ticks,self,available,floor=p.maxHits*0.8){
     const aid=Math.floor((lo+hi)/2);
     let hits=p.hits;
     for(let t=0;t<ticks;t++){
-      const next=focus.afterVolley(p,hits,raw,self+aid);
-      if(next>=hits)break;
+      const next=focus.afterVolley(p,hits,raw,self+aid,t===0);
+      if(next===hits)break;
       hits=next;
       if(hits<floor)break;
     }

@@ -20,11 +20,16 @@ const cases=[
   {name:'per tick rounding',body:['GO','attack'],first:36,ranges:[],mobile:1,trace:[129,122,115,108,101,91,81,71,61,51,41,31,21,11,1,0]},
   {name:'partial rounds down',body:['GO','XGHO2','attack'],first:12,ranges:[20,20,20,20],shots:3,trace:[0]},
   {name:'crossing the last layer',body:['move','XGHO2','attack'],ranges:[20],heals:1,trace:[197,164,131,65,0]},
+  {name:'inactive trailing TOUGH',body:['attack','XGHO2'],hits:[100,0],ranges:[20,20],shots:1,trace:[0]},
+  {name:'inactive trailing HEAL',body:['attack','heal'],hits:[100,0],ranges:[],mobile:10,trace:[0]},
+  {name:'waiting with inactive HEAL',body:['attack','heal'],hits:[100,0],ranges:[],mobile:10,eta:1,trace:[100,0]},
+  {name:'armor after body rebuild',body:['attack','XGHO2'],hits:[100,0],ranges:[],mobile:3,trace:[70,61,52,43,34,25,16,7,0]},
+  {name:'restored self heal',body:['heal','attack'],first:0,ranges:[],mobile:7,eta:1,heals:1,trace:[112,66,8,0]},
   {name:'self heal lost',body:['heal','heal','heal','attack'],first:61,ranges:[18],trace:[187,0]},
 ];
 function parts(spec){
   return spec.body.map((type,i)=>{
-    const hits=i===0?spec.first??100:100;
+    const hits=spec.hits?.[i]??(i===0?spec.first??100:100);
     return ['GO','GHO2','XGHO2'].includes(type)?{type:'tough',boost:type,hits}:{type,hits};
   });
 }

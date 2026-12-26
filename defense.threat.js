@@ -25,9 +25,13 @@ function profile(creep) {
     const damage=effects.damage||1;reduction=Math.min(reduction,damage);effectiveHits+=part.hits/damage;
   }
   if(healAt)for(let i=healAt.length-2;i>=0;i--)healAt[i]+=healAt[i+1];
+  // A snapshot can have gaps. Until the processor rebuilds the body, total
+  // hits alone cannot tell us which parts absorb the next attack.
+  const observedHits=armor&&creep.body.some((part,i)=>i>0&&part.hits<100&&creep.body[i-1].hits>0)
+    ?creep.body.map(part=>part.hits):undefined;
   const owner=creep.owner?.username||'';
   return {id:creep.id,owner,kind:owner==='Invader'?'invader':owner==='Source Keeper'?'keeper':'player',
-    x:creep.pos.x,y:creep.pos.y,parts,boosts,attack,ranged,heal,dismantle,move,weight,reduction,effectiveHits,armor,healAt,
+    x:creep.pos.x,y:creep.pos.y,parts,boosts,attack,ranged,heal,dismantle,move,weight,reduction,effectiveHits,armor,healAt,observedHits,
     maxHits:creep.hitsMax??creep.body.length*100,hits:creep.hits??creep.body.reduce((n,p)=>n+p.hits,0),ttl:creep.ticksToLive??CREEP_LIFE_TIME,fatigue:creep.fatigue||0};
 }
 /** @param {Creep} creep */

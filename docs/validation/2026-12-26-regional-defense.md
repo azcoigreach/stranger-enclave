@@ -12,8 +12,8 @@ The old fast rejection called `bodyFor` before examining routes. It excluded mel
 
 ## Evidence by layer
 
-- `npm run validate` passed syntax and import checks for 83 modules, strict type checking, 824 tests and deterministic replay. Both fixtures produced identical traces across two isolated processes with different time zones, ordering and reset behavior. The replay digest was `f659c4651b04d5e2f07ce895a5f6c09dc60cc469b81989ffd7fc4468bf5ee998`.
-- The optional engine 4.3.0 processor check passed 28 checks on Node 22.22.1, including the original seven scenarios, 17 volley traces, one parameter sweep and three medic scenarios. The previous tool failed on both revisions because the first-spawn guard was represented by a weaponless bootstrap body. The mock now carries the requested body, and the tower observation matches the simulated maximum range. Without the guard the site was lost at tick 4. With the guard the spawn completed at tick 8. This check uses controlled positions and paths.
+- `npm run validate` passed syntax and import checks for 83 modules, strict type checking, 830 tests and deterministic replay. Both fixtures produced identical traces across two isolated processes with different time zones, ordering and reset behavior. The replay digest was `f659c4651b04d5e2f07ce895a5f6c09dc60cc469b81989ffd7fc4468bf5ee998`.
+- The optional engine 4.3.0 processor check passed 33 checks on Node 22.22.1, including the original seven scenarios, 22 volley traces, one parameter sweep and three medic scenarios. The previous tool failed on both revisions because the first-spawn guard was represented by a weaponless bootstrap body. The mock now carries the requested body, and the tower observation matches the simulated maximum range. Without the guard the site was lost at tick 4. With the guard the spawn completed at tick 8. This check uses controlled positions and paths.
 - The whole-world comparison uses the same topic fixture for dev and game revision `603903887cf2708bdf36363c18284a62a9fd033f`. The table records the initial comparison. The review follow-up below measures the later game changes separately. Each run starts with a fresh stock Steam server database, engine 4.3.0, bundled Node 24.14.0, no gameplay mods, 13 seeded colonies, five mines, 260 CPU and 9,000 bucket. The seed uses zero GCL progress and an accelerated owned count. Every run has a forced VM restart after tick 30 and a cold sample at 31. The fixture uses the local launcher storage socket. The HTTP backend repeatedly restarted because a Steam client was unavailable. Engine runner, processors and storage continued. No player input, live deployment or state migration was used.
 
 ## Native combat outcomes
@@ -88,7 +88,7 @@ The check uses the installed engine 4.3.0 sources. `towers/attack.js` and `creep
 
 The bot retains effective hits for comparison and reporting. Tower cutoff and arrival estimates use actual hits and this shared volley calculation. Only accepted tower shots count toward cutoff. The forecast includes mobile damage from its arrival tick and stops crediting a defeated healer on subsequent targets. Reusable boosted defenders are checked against the 80% recovery threshold over their exposure. An earlier trial revealed that correctly forecasting the loss of a medic's HEAL parts could sideline a faster local intercept. The planner now compares that intercept with the medic kill time before committing to tower-only fire.
 
-The optional processor check drives 17 combat traces from the bot's tower intents plus scripted ranged attacks and heals. It checks the predicted kill tick, actual hits every tick and the last tower needed. A separate sweep passed all 5,760 combinations of two TOUGH boost positions, ten front-part hit values, twelve raw damage amounts and three healing amounts. This sweep injects accumulated intents at the native creep tick, independently of the tower and movement APIs.
+The optional processor check drives 22 combat traces from the bot's tower intents plus scripted ranged attacks and heals. It checks the predicted kill tick, actual hits every tick and the last tower needed. A separate sweep passed all 5,760 combinations of two TOUGH boost positions, ten front-part hit values, twelve raw damage amounts and three healing amounts. This sweep injects accumulated intents at the native creep tick, independently of the tower and movement APIs.
 
 | Processor case | Observed outcome |
 | --- | --- |
@@ -128,6 +128,14 @@ The private `medic-focus` fixture switches enemy aim between the medic and arche
 | Towerless pair, revised | 200 | 144 / 171 | 3,900 | 1,090 | 95.10 / 150.50 / 225.73 |
 
 All four runs recorded consecutive ticks, no bot alerts or defender losses and a minimum bucket of 9,000. The trio control peaked at 436.82 CPU on tick 113. The short runs shared a host and do not establish a sustained CPU change. Planning estimates simultaneous damage at the observed formation and checks direct threats that can close. It rechecks every tick. Enemy movement, terrain, changes in targeting and the timing of individual heal actions can still change the outcome.
+
+## Inactive parts and medic survival
+
+Four regressions failed on `88d1fba`. A synthetic 500-hit medic with a destroyed rear part took 30 melee damage on its front MOVE. The planner had applied the next part’s XGHO2 boost too early. It now rejects the exposed medic at 470 projected hits, below the 480 recovery floor, and accepts the same medic out of reach beside its archer.
+
+Five additional processor traces check inactive TOUGH and HEAL, waiting without a hit change, armor after the body rebuild and restored self-healing. The unusual gaps in these starting bodies are synthetic. The native processor used the observed part hits until the total changed, then filled parts from the back. A 100-hit ATTACK followed by a destroyed XGHO2 part died to one 150-damage shot. A destroyed rear HEAL contributed nothing even after an idle tick. A medic that restored a front HEAL enabled self-healing on the next tick, giving remaining hits of 112, 66, 8 and 0.
+
+Fresh 165-tick private runs of `medic-focus` and `trio` both cleared the raider at tick 95 and the hostile medic at tick 141. Both included a VM restart after tick 30 and recorded zero new defender spending, defender losses, asset damage or alerts.
 
 ## Review and operations
 
