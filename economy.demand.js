@@ -101,7 +101,7 @@ function plan(colony, record) {
       const income = source.energyCapacity / ENERGY_REGEN_TIME;
       return { id: source.id, work: Math.ceil(income / HARVEST_POWER),
         carry: Math.max(2, Math.ceil(income * transport.roundTrip / CARRY_CAPACITY)),
-        // A new hauler approaches empty. Older cached routes expire within 100 ticks.
+        // A new hauler approaches empty. Use miner travel for legacy routes until their scheduled refresh.
         haulTravel: transport.haulTravel ?? transport.minerTravel, travel: transport.minerTravel,
         slots: (geometry.get(source.id) || []).length,
         reachable: transport.reachable && (geometry.get(source.id) || []).length > 0, income };
