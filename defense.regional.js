@@ -28,7 +28,7 @@ function travel(from,to,range,memory,user,spawn,actor){
   const key=[from.roomName,from.x,from.y,to.roomName,to.x,to.y,range,user].join('/');
   const old=spawn?routes.get(key):undefined;
   if(old?.blocked!==undefined&&Game.time-old.tick<config.blockedRetry&&old.blocked===accessibility(memory,user)){
-    require('core.cpu').hit('tiles','defense.blocked',undefined,from.roomName);
+    require('core.cpu').hit('tiles','defense.blocked',actor,from.roomName);
     return Infinity;
   }
   if(old&&old.blocked===undefined&&Game.time-old.tick<config.routeTicks){
@@ -44,7 +44,7 @@ function travel(from,to,range,memory,user,spawn,actor){
       require('territory.routes').transit(n,memory)&&!Game.rooms[n]?.find(FIND_STRUCTURES).some(s=>
         s.structureType!==STRUCTURE_ROAD&&s.structureType!==STRUCTURE_CONTAINER&&!(s.structureType===STRUCTURE_RAMPART&&s.my)&&
         old.path.some(p=>p.roomName===n&&p.x===s.pos.x&&p.y===s.pos.y)))){
-      require('core.cpu').hit('tiles','defense.path',undefined,from.roomName);
+      require('core.cpu').hit('tiles','defense.path',actor,from.roomName);
       return old.travel;
     }
   }
