@@ -79,3 +79,27 @@ test('construction rechecks wall and exit setbacks even when a saved position is
   assert.equal(w.room.siteCalls.length,0,mode);assert.equal(record.planning,'NO_SAFE_RESERVED_POSITION',mode);
  }
 });
+
+test('impossible envelope and invalid access delay graph rebuilds across resets, then retry',()=>{
+ for(const failure of ['ROOM_ENVELOPE_IMPOSSIBLE','ROOM_ENVELOPE_ACCESS_INVALID']){
+  const w=world(),{h}=w,start=h.Game.time;
+  const interval=h.load('core.config').intervals.envelopeRetry;
+  let builds=0;
+  const install=()=>{
+   const cut=h.load('planning.cut');
+   cut.create=()=>{builds++;return {failed:failure==='ROOM_ENVELOPE_IMPOSSIBLE'};};
+   cut.advance=()=>failure==='ROOM_ENVELOPE_IMPOSSIBLE'?null:[];
+  };
+  install();
+  for(let t=0;t<=interval;t++){
+   h.Game.time=start+t;
+   if(t===3){h.reset();install();}
+   const record=h.Memory.enclave.colonies[w.room.name];
+   h.load('planning.envelope').run(w.colony(),record,()=>true);
+   assert.equal(record.planning,failure);
+   assert.equal(record.perimeterProposal,undefined);
+   h.persistMemory();
+  }
+  assert.equal(builds,2);
+ }
+});

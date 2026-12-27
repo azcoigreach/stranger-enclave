@@ -5,4 +5,4 @@ interface CreepMemory {passageReturn?:boolean}
 
 interface WallOpeningEstimate {goal:string;wall:string;hits?:number;energyBudget:number;reason:'WAIT_FUNDS'|'FUNDED'|'BUDGET_EXHAUSTED'}
 interface IntelRecord {wallAccess?: {home:string;signature:string;tick:number;walls:Array<{x:number;y:number}>;blocked:PassageGoal[];plan?:WallOpeningEstimate}}
-interface PassageJob {verified?:{tick:number;wall:string;worker:string}}
+interface PassageJob {retryPlan?:{at:number;wall?:string;sealed:boolean;wallCount?:number};verified?:{tick:number;wall:string;worker:string}}

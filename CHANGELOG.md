@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Delay repeat attempts after inconclusive access searches or failed perimeter designs. Recheck safety and changes to blocked entrances before resuming work (#172).
+
 ## [0.2.171]
 
 - Validate regional defense in private CPU replays and enable 15-room diagnostic traces (#148). No game logic changes.
