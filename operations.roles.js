@@ -9,7 +9,7 @@ const territory=require('territory.policy');
  * @param {WorkerTurn} [work] */
 function run(creep,memory,reservations,work = {}) {
   if (creep.spawning || work.assignments?.taken(creep.name) || require('movement.yield').held(creep)) return;
-  if (creep.memory.role === 'scout') {scout.run(creep,memory);return;}
+  if (creep.memory.role === 'scout') {scout.run(creep,memory,work);return;}
   const home=creep.memory.home || '', record=memory.colonies[home];
   const state=record && record.expansion;
   const ops=state?.remotes ?? (state?.remote ? [state.remote] : []);

@@ -515,3 +515,9 @@ PY
 ```
 
 For #148 compare the same normal 12-room CPU fixture on dev commit `256980386444276f81972ffa2dc397913095df73` and the candidate. Use 120 ticks for the short smoke check and omit `--paired` for that length. On slower machines pass `--observer-timeout 360` to the private launcher for both runs. This changes only the wall-clock watchdog. Compare carrier deliveries, harvesting, controller progress, builds, Memory and replacement counts alongside elapsed CPU. Keep the official 1,500-tick comparisons in #181.
+
+### Interruptible room missions (#161)
+
+Run `node --test tests/mission-assignments.test.js tests/regional-defense.test.js tests/regional-scout.test.js tests/spawn-guard.test.js`. The fixtures separate a lease, a settled crossing, physical arrival and an observation. They exercise cancellation, creep name reuse, updated intel, a dangerous crossing, a completed tower, recovery under fire and a donor recall during transit. Check the old destination receives no further move after recall and the defender shoots the local attacker that tick.
+
+Repeat the scout exit and guard interception scenarios above. For #148 compare the normal 12-room world for 120 ticks against dev at `67434aa` (0.3.185). Keep the official 1,500-tick windows in #181 separate. On shard0 compare saved lease destinations, arrivals and observation ages, including when an observer refreshes a room ahead of the scout.

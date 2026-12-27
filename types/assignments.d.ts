@@ -1,7 +1,15 @@
 type ReleaseReason = 'DEATH' | 'TARGET_LOST' | 'TIMEOUT' | 'PREEMPTED' | 'PRIORITY' |
   'INVALID' | 'BLOCKED' | 'COMPLETE' | 'REJECTED' | 'FAULT';
 
+type MissionType = 'SURVEY' | 'DEFEND' | 'GUARD';
+interface CreepMemory {
+  lastArrival?: {type:MissionType; room:string; tick:number};
+  surveyOwner?: Id<Creep>;
+}
+
 interface Assignment {
+  missionSince?: number;
+  onSite?: boolean;
   owner: Id<Creep>;
   role?: string;
   source?: string;

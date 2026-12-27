@@ -51,6 +51,10 @@ function create(memory, preempted) {
         // Give another worker one turn to claim a stalled target.
         expired.set(name, job);
         release(name, 'TIMEOUT');
+      } else if (job.missionSince !== undefined) {
+        // A room is a destination even without vision. Its dispatcher must
+        // renew the order this tick before it survives finish().
+        pending.set(name, {id:job.target});
       } else {
         // Missing vision releases the claim without marking the object destroyed.
         try {
@@ -145,6 +149,32 @@ function create(memory, preempted) {
     return true;
   }
 
+  /** Keep the dispatcher's order across borders and changes of action.
+   * A mission reserves no resource and never advances the intel clock.
+   * @param {Creep} creep @param {MissionType} type @param {string} target
+   * @param {number} since */
+  function mission(creep,type,target,since) {
+    const name = creep.name;
+    if (taken(name)) return;
+    let job = current(name);
+    if (!job || job.type !== type || job.target !== target || job.missionSince !== since) {
+      if (job) release(name,'PRIORITY');
+      const state = memory.assignments ||= {jobs:{}, acquired:0, reasons:{}};
+      job = {owner:creep.id, role:creep.memory.role, home:creep.memory.home,
+        type, target, missionSince:since, amount:0, priority:0, progress:0, expires:0};
+      state.jobs['@'+name] = job;
+      state.acquired++;
+    }
+    job.expires = Game.time + config.intervals.assignmentStall;
+    if (creep.room.name !== target) delete job.onSite;
+    else if (!job.onSite) {
+      creep.memory.lastArrival = {type,room:target,tick:Game.time};
+      job.onSite = true;
+    }
+    pending.delete(name);
+    handled.add(name);
+  }
+
   /** Cargo amounts move from pending claims to the tick's delivery map at
    * dispatch. Only other carriers that have not run yet count here.
    * @param {string} name @param {string} type @param {string} id */
@@ -200,7 +230,7 @@ function create(memory, preempted) {
   function current(name) { return pending.has(name) ? memory.assignments?.jobs['@' + name] : undefined; }
   /** @param {string} name */
   function stalled(name) { return expired.get(name)?.target; }
-  return {run, interrupt, skip, finish, taken, current, stalled, outstanding, track, end};
+  return {run, interrupt, skip, finish, taken, current, stalled, outstanding, track, mission, end};
 }
 
 /** On demand only. Serialize the ledger, never live targets or the entire bot.
@@ -209,7 +239,9 @@ function report(name) {
   const state = Memory.enclave?.assignments;
   const rows = Object.values(state?.jobs || {});
   const job = name && state?.jobs['@' + name];
-  return {active:rows.length, reserved:rows.reduce((n,j)=>n+(j.shared ? 0 : j.amount),0),
+  const cm = name ? Game.creeps[name]?.memory : undefined;
+  return {task:cm?.task, lastArrival:cm?.lastArrival && {...cm.lastArrival},
+    active:rows.length, reserved:rows.reduce((n,j)=>n+(j.shared ? 0 : j.amount),0),
     acquired:state?.acquired || 0, reasons:{...state?.reasons},
     last:state?.last && {...state.last}, job:job ? {...job} : undefined,
     bytes:state ? encodeURIComponent(JSON.stringify(state)).replace(/%[0-9A-F]{2}/g,'x').length : 0};

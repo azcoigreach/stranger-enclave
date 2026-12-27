@@ -72,12 +72,12 @@ module.exports.loop = function loop() {
     ? tasks.create(memory, evacuated) : undefined};
   for(const creep of ordered){
     if(creep.memory.role==='spawnGuard'){
-      runtime.guard(memory, `spawn-guard:${creep.name}`,()=>require('defense.guard').run(creep,memory));
+      runtime.guard(memory, `spawn-guard:${creep.name}`,()=>require('defense.guard').run(creep,memory,work));
       require('movement.yield').hold(creep);
       continue;
     }
     if(creep.memory.role!=='defender')continue;
-    runtime.guard(memory, `defender:${creep.name}`,()=>require('defense.roles').run(creep,memory));
+    runtime.guard(memory, `defender:${creep.name}`,()=>require('defense.roles').run(creep,memory,work));
     require('movement.yield').hold(creep);
   }
   runtime.guard(memory,'keeper-outpost',()=>require('operations.keeper').update(memory));

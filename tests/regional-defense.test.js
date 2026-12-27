@@ -363,12 +363,28 @@ test('new attack on a donor recalls its defender and prevents further exports',(
   const r=sponsors[0],c=defender(w,[...parts(10,'move'),...parts(9,'ranged_attack'),'heal'],'near',r);
   c.memory.home=r.room.name;
   assert.ok(w.update().assigned.includes(c.name));
-  enemy(w,r,['ranged_attack','move'],{id:'intruder',pos:position(23,24,r.room.name)});
+  const run=()=>{
+    const m=h.Memory.enclave,assignments=h.load('core.assignments');
+    h.load('defense.roles').run(c,m,{assignments:assignments.create(m)});
+    return assignments.report(c.name);
+  };
+  const outbound=run();
+  assert.equal(outbound.job.target,w.name);
+  assert.equal(outbound.lastArrival,undefined);
+  assert.ok(c.calls.some(a=>a.path?.at(-1).roomName===w.name));
+  c.calls=[];
+  const raider=enemy(w,r,['ranged_attack','move'],{id:'intruder',pos:position(23,24,r.room.name)});
   const s=w.next();
   assert.ok(!s.assigned.includes(c.name));
   assert.equal(c.memory.defenseRoom,r.room.name);
   assert.equal(s.rejected[r.room.name],'HOME_DEFENSE_FIRST');
   assert.equal(h.Memory.enclave.defense.rooms[r.room.name].assigned.length,1);
+  const recalled=run();
+  assert.equal(recalled.job.target,r.room.name);
+  assert.equal(recalled.lastArrival.room,r.room.name);
+  assert.equal(recalled.last.reason,'PRIORITY');
+  assert.ok(c.calls.some(a=>a.action==='rangedAttack'&&a.target===raider));
+  assert.ok(!c.calls.some(a=>a.path?.at(-1).roomName===w.name));
 });
 
 test('one medic supports two archers through focused fire and switches to the wounded one after reset',()=>{
