@@ -4,6 +4,24 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.3.179]
+
+- Start the 0.3 development series from the published v0.2 release. Carry forward CPU checks for pull requests and phase reviews (#175). No gameplay or Memory changes.
+
+[PR #179](https://github.com/azcoigreach/stranger-enclave/pull/179)
+
+## [0.2.178]
+
+- Check actual open and closed milestone items before publishing when GitHub summary counters lag (#177).
+
+[PR #178](https://github.com/azcoigreach/stranger-enclave/pull/178)
+
+## [0.2.176]
+
+- Publish the Phase 1 CPU stabilization and diagnostics release. Track CPU impact in future PRs and compare each phase against the room budget and shard allocation (#175).
+
+[PR #176](https://github.com/azcoigreach/stranger-enclave/pull/176)
+
 ## [0.2.173]
 
 - Delay repeat attempts after inconclusive access searches or failed perimeter designs. Recheck safety and changes to blocked entrances before resuming work (#172).
