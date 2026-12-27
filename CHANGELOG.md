@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.3.180]
+
+- Retain 12 complete 1,500-tick CPU summaries with exact p95 after visuals, label optional profiles and support resumable offline recording (#174).
+
+[PR #180](https://github.com/azcoigreach/stranger-enclave/pull/180)
+
 ## [0.3.179]
 
 - Start the 0.3 development series from the published v0.2 release. Carry forward CPU checks for pull requests and phase reviews (#175). No gameplay or Memory changes.
