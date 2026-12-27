@@ -36,12 +36,12 @@ function survey(room,info,owned=false){
   return {...best,travel,perimeter};
 }
 
-/** Breadth-first distances through fresh, safe, surveyed rooms in the saved block.
+/** Breadth-first distances through fresh, safe, surveyed rooms including highway transit.
  * @param {BotMemory} memory @param {string} home @param {string} username */
 function distances(memory,home,username){
   const dist=new Map([[home,0]]),queue=[home];
   for(let i=0;i<queue.length;i++)for(const next of memory.intel[queue[i]]?.exits||[]){
-    if(dist.has(next)||!territory.contains(next,memory.block)||!intel.safe(memory.intel[next],username))continue;
+    if(dist.has(next)||!require('territory.routes').transit(next,memory)||!intel.safe(memory.intel[next],username))continue;
     dist.set(next,(dist.get(queue[i])??0)+1);queue.push(next);
   }
   return dist;
@@ -74,7 +74,8 @@ function update(memory){
     const defense=-(site?.perimeter||0)/3-(Number.isFinite(distance)?distance:10)*3-neighbors.filter(i=>i&&!intel.safe(i,username,false)).length*5-neighbors.length;
     const stocked=info?.mineral && homes.some(n=>(Game.rooms[n].storage?.store.getUsedCapacity(/** @type {ResourceConstant} */(info.mineral))||0)>=1000);
     const mineral=info?.mineral&&!stocked&&!minerals.has(info.mineral)?(industry?12:2)*(memory.mineralNeeds?.includes(info.mineral)?2:1):0;
-    return {name,status,energy,neighborhood,defense,mineral,score:energy+neighborhood+defense+mineral};
+    const displaced=homes.reduce((sum,home)=>sum+require('economy.growth').displaced(memory.colonies[home] || {},name),0);
+    return {name,status,energy,neighborhood,defense,mineral,displaced,score:energy+neighborhood+defense+mineral-displaced*2};
   });
   rooms.sort((a,b)=>Number(b.status==='eligible')-Number(a.status==='eligible')||b.score-a.score||a.name.localeCompare(b.name));
   memory.claimRanking={tick:Game.time,rooms,resurvey:rooms.filter(r=>r.status==='awaiting survey').map(r=>r.name)};

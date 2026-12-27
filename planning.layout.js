@@ -2,12 +2,12 @@
 
 /** Persistent, additive building layout. Remember types/coordinates, never object IDs.
  * Existing owned buildings and owned sites become established positions; neutral
- * roads, containers, and walls in an owned colony are retained too. */
+ * roads and containers in an owned colony are retained too. */
 /** @param {BuildingPosition} building */
 const key = building => `${building.type}:${building.x}:${building.y}`;
 /** @param {BuildingPosition} building */
 const priority = building => building.type === STRUCTURE_SPAWN ? 0 : building.type === STRUCTURE_TOWER ? 1 :
-  building.type === STRUCTURE_EXTENSION ? 2 : 3;
+  building.type === STRUCTURE_EXTENSION ? 2 : building.type === STRUCTURE_STORAGE ? 3 : 4;
 /** @param {ColonyRecord} record */
 function initialize(record) {
   if (!record.layout) record.layout = { version: 1, buildings: [] };
@@ -20,9 +20,8 @@ function initialize(record) {
  * @param {ColonyRecord} record @param {BuildingPosition} building */
 function retained(record, building) {
   if (building.type !== STRUCTURE_WALL && building.type !== STRUCTURE_RAMPART) return true;
-  const proposal = record.perimeterProposal;
-  const plan = proposal && record.perimeterMigration?.plannedAt === proposal.plannedAt ? proposal : record.perimeter;
-  return !plan || plan.version !== 2 || plan.tiles.some(p => p.type === building.type && p.x === building.x && p.y === building.y);
+  const plan = require('defense.policy').plan(record);
+  return !!plan && plan.tiles.some(p => p.type === building.type && p.x === building.x && p.y === building.y);
 }
 /** @param {ColonyRecord} record @param {BuildingPosition} building */
 function rememberSite(record, building) {
@@ -61,15 +60,18 @@ function observe(colony, record) {
 function rebuild(colony, record, allowed) {
   const layout = initialize(record), existing = [...colony.structures, ...colony.sites];
   const own = (/** @type {AnyStructure | ConstructionSite} */ object) => !('my' in object) || object.my;
-  for (const building of layout.buildings) {
+  // Saved layouts from earlier releases can list labs before storage.
+  for (const building of layout.buildings.slice().sort((a,b)=>priority(a)-priority(b))) {
     if (!retained(record, building)) continue;
     if (existing.some(s => own(s) && s.structureType === building.type && s.pos.x === building.x && s.pos.y === building.y)) continue;
-    if (!allowed()) { record.planning = 'REBUILD_DEFERRED_CPU'; return true; }
+    if ((building.type === STRUCTURE_WALL || building.type === STRUCTURE_RAMPART) &&
+      existing.some(s => s.pos.x === building.x && s.pos.y === building.y &&
+        (building.type === STRUCTURE_WALL || s.structureType === STRUCTURE_WALL || 'progress' in s))) continue;
     const limit = CONTROLLER_STRUCTURES[building.type][colony.controller.level] || 0;
     if (existing.filter(s => own(s) && s.structureType === building.type).length >= limit) {
-      record.planning = `REBUILD_LIMIT_${building.type}_${building.x}_${building.y}`;
-      return true;
+      continue;
     }
+    if (!allowed()) { record.planning = 'REBUILD_DEFERRED_CPU'; return true; }
     const result = colony.room.createConstructionSite(building.x, building.y, building.type);
     record.planning = result === OK ? `REBUILD_PLACED_${building.type}_${building.x}_${building.y}` :
       `REBUILD_FAILED_${result}_${building.type}_${building.x}_${building.y}`;

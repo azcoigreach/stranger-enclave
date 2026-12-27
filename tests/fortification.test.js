@@ -61,7 +61,7 @@ test('perimeter starts at RCL4, survives memory reset, builds gates first and re
  controller.level=4;for(let i=0;i<100&&!record.perimeter;i++)h.load('planning.perimeter').plan(colony(),record,()=>true);
  const before=plain(record.perimeter);h.reset();const saved=h.Memory.enclave.colonies[room.name];
  h.load('planning.perimeter').plan(colony(),saved,()=>true);assert.deepEqual(plain(saved.perimeter),before);
- room.storage.store.energy=9999;assert.equal(h.load('planning.perimeter').build(colony(),saved,()=>true),false);
+ room.storage.store.energy=1;assert.equal(h.load('planning.perimeter').build(colony(),saved,()=>true),false);
  room.storage.store.energy=200000;h.load('planning.perimeter').build(colony(),saved,()=>true);
  assert.equal(room.siteCalls.length,1);assert.equal(room.siteCalls[0].type,'rampart');
  assert.ok(saved.layout.buildings.some(b=>b.x===room.siteCalls[0].x&&b.y===room.siteCalls[0].y));
@@ -72,4 +72,13 @@ test('unfinished search restarts after global reset without changing the final p
  for(let i=0;i<100&&!ar.perimeter;i++)a.h.load('planning.perimeter').plan(a.colony(),ar,()=>true);
  for(let i=0;i<100&&!b.record.perimeter;i++)b.h.load('planning.perimeter').plan(b.colony(),b.record,()=>true);
  assert.deepEqual(plain(ar.perimeter),plain(b.record.perimeter));
+});
+
+test('a funded home below its expansion reserve starts one perimeter site at a time',()=>{
+ const w=world(), c=w.colony();w.record.budget={reserveFloor:50000};c.room.energyCapacityAvailable=1800;
+ w.record.perimeter={version:2,tiles:[{type:'rampart',x:15,y:16},{type:'constructedWall',x:16,y:16}]};
+ c.room.storage.store.energy=9900;const build=()=>w.h.load('planning.perimeter').build(c,w.record,()=>true);
+ assert.equal(build(),true);assert.equal(w.room.siteCalls[0].type,'rampart');
+ c.sites.push({structureType:'rampart',pos:position(15,16,c.room.name)});
+ assert.equal(build(),false);assert.equal(w.room.siteCalls.length,1);
 });

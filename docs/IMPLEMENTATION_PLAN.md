@@ -16,7 +16,7 @@ Stranger Enclave autonomously builds and manages colonies throughout one fixed 9
 - Every controller room is a long-term colony target. Poor terrain or low source count changes priority and layout, not eligibility.
 - In a standard sector interior, the expected inventory is 72 controller rooms, eight keeper rooms, and one center room. Validate the actual generated map and room objects before relying on this inventory.
 - Controllerless rooms receive guarded resource outposts and permitted infrastructure; they cannot become owned spawn colonies.
-- Early versions keep creep travel and military operations within the block. Future highway Power expeditions are a narrowly scoped exception, with no highway colonies or general outside expansion.
+- Through travel and return may use the immediately surrounding highway ring, including intersections (#133). Ownership and mission objectives remain interior. Future highway resource expeditions require separate authorization (#47).
 - No automatic abandonment of owned rooms or destructive base redesign. Recovery and support take precedence.
 - One-time setup places the initial spawn; the bot derives the enclosing sector automatically. The local harness performs spawn placement automatically. With no saved territory and owned spawns in multiple sectors, report ambiguity instead of guessing. Total extinction with no surviving spawn or support colony requires a respawn/setup action and is reported explicitly; it does not silently move saved territory.
 
@@ -138,7 +138,11 @@ Use rolling bounded aggregates. Distinguish measured delivery from estimates and
 
 Provide status(), roomReport(name), territoryReport(), operationReport(id), and explain(name). Add room/map visuals for construction plans, threatened routes, and territory status. Operational overrides are optional troubleshooting tools; ordinary operation must not require them. Every pause has a reason and a measurable resume condition.
 
-## Implementation sequence and acceptance gates
+## Current delivery phases
+
+Use the [seven release milestones](RELEASING.md#phase-releases) for ordering, issue scope and version changes. The older capability table below preserves historical design targets. Its numbers are independent of the GitHub phases. Advanced expeditions, industry and offensive campaigns stay outside these seven release gates.
+
+## Historical implementation sequence and acceptance gates
 
 | Milestone | Deliverables | Exit evidence |
 | --- | --- | --- |

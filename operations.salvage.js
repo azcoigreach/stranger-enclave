@@ -49,7 +49,7 @@ function update(m){
     if(!rows.length||!['secured','recovery','withdrawal'].includes(c.phase)||
       c.phase==='withdrawal'&&c.reason!=='OBJECTIVE_CLEARED'||!home?.storage)return;
     const budget=m.colonies[c.home]?.budget;
-    if(!budget||home.storage.store.energy<budget.reserveFloor+800||home.energyCapacityAvailable<400)return;
+    if(!budget||home.storage.store.energy<require('economy.funding').protectedCash(m.colonies[c.home])+800||home.energyCapacityAvailable<400)return;
     const origin=home.storage.pos;
     if(!rows.some(r=>{const path=corridor.search(origin,r.item.pos,1,m,c.home,c.room,false);
       const out=destination(c,m,r.item.pos,r.type,new Map(),false);

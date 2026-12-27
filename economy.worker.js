@@ -1,5 +1,7 @@
 'use strict';
+const cpu=require('core.cpu');
 
+const construction = require('economy.construction');
 const config = require('core.config');
 const movement = require('movement.local');
 const demand = require('economy.demand');
@@ -24,13 +26,22 @@ function perform(creep, target, range, task, action, block) {
 
 /** Returns a reachable target, ignoring temporary creep congestion.
  * @template {{pos: RoomPosition}} T @param {Creep} creep @param {T[]} targets @param {number} range
+ * @param {(a:T,b:T)=>number} [compare]
+ * @param {(target:T)=>boolean} [verified] Reuse only after applying current priorities.
  * @returns {T | null}
  */
-function reachable(creep, targets, range) {
-  const ordered = targets.slice().sort((a, b) => creep.pos.getRangeTo(a) - creep.pos.getRangeTo(b));
+function reachable(creep, targets, range, compare, verified) {
+  const ordered = targets.slice().sort((a, b) => (compare && compare(a, b)) || creep.pos.getRangeTo(a) - creep.pos.getRangeTo(b));
   for (const target of ordered) {
     if (creep.pos.inRangeTo(target, range)) return target;
-    const path = creep.pos.findPathTo(target.pos, { range, maxRooms: 1, ignoreCreeps: true, maxOps: 1500 });
+    if (verified?.(target)) {
+      cpu.hit('reach','worker.reachable',creep);
+      return target;
+    }
+    const path = cpu.probe('reach','worker.reachable',
+      ()=>creep.pos.findPathTo(target.pos, { range, maxRooms: 1, ignoreCreeps: true, maxOps: 1500 }),
+      ()=>[cpu.point(creep.pos),cpu.point(target.pos),range].join('/'),creep,
+      steps=>!steps.length || target.pos.getRangeTo(steps[steps.length-1].x,steps[steps.length-1].y)>range);
     const end = path[path.length - 1];
     if (end && Math.max(Math.abs(end.x - target.pos.x), Math.abs(end.y - target.pos.y)) <= range) return target;
   }
@@ -74,43 +85,83 @@ function gather(creep, colony, block) {
  * @param {Map<string, number>} deliveries Tick-local reservations, shared by the colony.
  */
 function run(creep, colony, block, deliveries) {
+  if (!colony.miningPrepared) mining.prepare(colony);
   if (yielding.held(creep)) return;
   if (creep.spawning || deliveries.has(`traffic:${creep.id}`)) return;
   if (creep.room.name !== creep.memory.home) { creep.memory.task = 'OUTSIDE_HOME'; return; }
   if (creep.memory.role === 'miner') return miner.run(creep, colony, block);
   if (creep.memory.role === 'hauler' || creep.memory.role === 'distributor') return hauler.run(creep, colony, block, deliveries);
   if (creep.memory.role === 'engineer') return engineer.run(creep,colony,block,deliveries);
-  const generalists = colony.workers.filter(c => !c.spawning && c.memory.role === 'bootstrap');
+  const {workers: generalists, builders, focused, urgent, order} = construction.assignment(colony);
   const developed = demand.specialized(colony);
   const fed = colony.workers.some(c => !c.spawning && c.memory.role === 'miner') &&
-    colony.workers.some(c => !c.spawning && c.memory.role === 'hauler');
+    colony.workers.some(c => !c.spawning && c.memory.role === 'hauler' && (!colony.hostiles.length || demand.canCarry(c)));
   if (creep.store.getUsedCapacity(RESOURCE_ENERGY) === 0) creep.memory.working = false;
   else if (creep.store.getFreeCapacity(RESOURCE_ENERGY) === 0) creep.memory.working = true;
   if (fed && creep.store.getUsedCapacity(RESOURCE_ENERGY) > 0) creep.memory.working = true;
-  const builder = fed && generalists[generalists.length - 1]?.name === creep.name && colony.sites.length > 0;
+  const builder = fed && builders.has(creep.name);
+  const rank = (/** @type {ConstructionSite} */ site) => {
+    const index = order.findIndex(type => type === site.structureType);
+    return index < 0 ? order.length : index;
+  };
+  const buildSite = () => {
+    const {buildProof, task, motion, lastMove, moveGoal} = creep.memory;
+    const site = reachable(creep, colony.sites, 3, focused
+      ? (a, b) => rank(a) - rank(b) || (b.progress || 0) - (a.progress || 0)
+      : undefined, candidate => {
+        // Skip only the static reachability probe. Movement still owns traffic and safety.
+        const p = candidate.pos;
+        return !!buildProof && buildProof.id === candidate.id &&
+          Game.time >= buildProof.tick && Game.time - buildProof.tick < config.intervals.buildProof &&
+          task === 'BUILD' && lastMove === OK && motion?.tick === Game.time - 1 &&
+          moveGoal?.tick === motion.tick && moveGoal.roomName === p.roomName &&
+          moveGoal.x === p.x && moveGoal.y === p.y &&
+          creep.pos.getRangeTo(p) < Math.max(Math.abs(p.x-motion.x), Math.abs(p.y-motion.y));
+      });
+    if (!site || creep.pos.inRangeTo(site, 3)) delete creep.memory.buildProof;
+    else if (!buildProof || site.id !== buildProof.id || Game.time-buildProof.tick >= config.intervals.buildProof)
+      creep.memory.buildProof = {id:site.id,tick:Game.time};
+    return site;
+  };
+  const upgrade = () => {
+    const result = creep.upgradeController(colony.controller);
+    if (result === OK && creep.pos.inRangeTo(colony.controller, 3)) (colony.upgraders ??= []).push(creep);
+    return result;
+  };
   const station = fed && !builder ? stations.forWorker(creep, colony) : null;
-  const receiver=fed ? links.network(colony).controller : undefined;
+  const funded = builder || creep === generalists[0] || urgent ||
+    !demand.recovering(colony);
+  const receiver=fed && funded ? links.network(colony).controller : undefined;
   const seekingLink=!creep.memory.working && receiver && receiver.store.getUsedCapacity(RESOURCE_ENERGY)>(deliveries.get(`pickup:${receiver.id}`)||0);
-  if (station && !seekingLink && !(creep.memory.yieldUntil && creep.memory.yieldUntil>=Game.time && creep.pos.inRangeTo(colony.controller,3)) && !creep.pos.inRangeTo(station, 0)) {
+  const buffer=!creep.memory.working && fed && !colony.room.storage ? reachable(creep,colony.structures.filter(s=>
+    s.structureType===STRUCTURE_CONTAINER && creep.pos.inRangeTo(s,3) &&
+    s.store.energy>(deliveries.get('pickup:'+s.id)||0)),1) : undefined;
+  if (station && !seekingLink && !buffer && !(creep.memory.yieldUntil && creep.memory.yieldUntil>=Game.time && creep.pos.inRangeTo(colony.controller,3)) && !creep.pos.inRangeTo(station, 0)) {
     creep.memory.task = 'MOVE_UPGRADE_STATION';
     movement.move(creep, station, 0, block);
     if (creep.memory.working && creep.pos.inRangeTo(colony.controller, 3)) {
-      creep.memory.lastAction = creep.upgradeController(colony.controller);
+      creep.memory.lastAction = upgrade();
     }
     return;
   }
   if (!creep.memory.working) {
     if (!fed) return gather(creep, colony, block);
-    if (receiver) {
+    if (receiver && (!builder || creep.pos.inRangeTo(receiver, 1))) {
       const reserved=deliveries.get(`pickup:${receiver.id}`)||0;
       const amount=Math.min(creep.store.getFreeCapacity(RESOURCE_ENERGY),receiver.store.getUsedCapacity(RESOURCE_ENERGY)-reserved);
       if(amount>0) {deliveries.set(`pickup:${receiver.id}`,reserved+amount);
         return perform(creep,receiver,1,'LINK_WITHDRAW',()=>creep.withdraw(receiver,RESOURCE_ENERGY,amount),block);}
     }
+    if(!colony.room.storage && buffer?.structureType===STRUCTURE_CONTAINER){
+      const key='pickup:'+buffer.id;
+      const amount=Math.min(creep.store.getFreeCapacity(RESOURCE_ENERGY),buffer.store.energy-(deliveries.get(key)||0));
+      deliveries.set(key,(deliveries.get(key)||0)+amount);
+      return perform(creep,buffer,1,'BUFFER_WITHDRAW',()=>creep.withdraw(buffer,RESOURCE_ENERGY,amount),block);
+    }
     const nearby = reachable(creep, colony.room.find(FIND_DROPPED_RESOURCES).filter(r =>
       r.resourceType === RESOURCE_ENERGY && creep.pos.inRangeTo(r, 3)), 1);
     if (nearby) return perform(creep, nearby, 1, 'PICKUP', () => creep.pickup(nearby), block);
-    const anchor = generalists[generalists.length - 1]?.name === creep.name && colony.sites.length ? colony.sites[0] : colony.controller;
+    const anchor = (builder && buildSite()) || colony.controller;
     creep.memory.task = 'WAIT_HAUL_DELIVERY';
     if (!station) movement.move(creep, anchor.pos, 3, block);
     return;
@@ -118,18 +169,28 @@ function run(creep, colony, block, deliveries) {
 
   const controller = colony.controller;
   if (controller.ticksToDowngrade < config.downgradeUrgency) {
-    return perform(creep, controller, 3, 'PREVENT_DOWNGRADE', () => creep.upgradeController(controller), block);
+    return perform(creep, controller, 3, 'PREVENT_DOWNGRADE', upgrade, block);
   }
   // Established haulers own refilling. Consumers stay at work and spend partial loads.
   if (fed) {
-    const site = builder ? reachable(creep, colony.sites, 3) : null;
+    const site = builder ? buildSite() : null;
     if (site) return perform(creep, site, 3, 'BUILD', () => creep.build(site), block);
-    return perform(creep, controller, 3, 'UPGRADE', () => creep.upgradeController(controller), block);
+    return perform(creep, controller, 3, 'UPGRADE', upgrade, block);
+  }
+  if(colony.hostiles.length){
+    const target=hauler.defenseSupplies(colony,deliveries).find(s=>reachable(creep,[s],1));
+    if(target){
+      const incoming=deliveries.get(target.id)||0;
+      const amount=Math.min(creep.store.getUsedCapacity(RESOURCE_ENERGY),target.store.getFreeCapacity(RESOURCE_ENERGY)-incoming);
+      deliveries.set(target.id,incoming+amount);
+      return perform(creep,target,1,target.structureType===STRUCTURE_TOWER?'REFILL_TOWER':'REFILL',
+        ()=>creep.transfer(target,RESOURCE_ENERGY,amount),block);
+    }
   }
   // Once a colony can support dedicated mining, reserve one consumer for progress
   // while other workers/haulers fund replacements. Recovery still has two generalists.
   if (developed && generalists.length >= 2 && generalists[0].name === creep.name) {
-    return perform(creep, controller, 3, 'UPGRADE', () => creep.upgradeController(controller), block);
+    return perform(creep, controller, 3, 'UPGRADE', upgrade, block);
   }
   const recipients = colony.structures.filter(s =>
     (s.structureType === STRUCTURE_SPAWN || s.structureType === STRUCTURE_EXTENSION) && s.my &&
@@ -150,11 +211,11 @@ function run(creep, colony, block, deliveries) {
     return perform(creep, tower, 1, 'REFILL_TOWER', () => creep.transfer(tower, RESOURCE_ENERGY, amount), block);
   }
   // One worker always upgrades after refilling so construction cannot starve progression.
-  if (generalists[0]?.name !== creep.name && (!fed || generalists[generalists.length - 1]?.name === creep.name)) {
-    const site = reachable(creep, colony.sites, 3);
+  if (generalists[0]?.name !== creep.name) {
+    const site = buildSite();
     if (site) return perform(creep, site, 3, 'BUILD', () => creep.build(site), block);
   }
-  perform(creep, controller, 3, 'UPGRADE', () => creep.upgradeController(controller), block);
+  perform(creep, controller, 3, 'UPGRADE', upgrade, block);
 }
 
 module.exports = { run, reachable };

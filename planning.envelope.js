@@ -3,6 +3,11 @@ const grid=require('planning.grid');
 const cut=require('planning.cut');
 const geometry=require('planning.perimeter');
 const mature=require('planning.mature');
+/** @param {ColonyRecord} record @param {NonNullable<ColonyRecord['envelopeRetry']>['reason']} reason */
+function retryLater(record,reason){
+  record.planning=reason;
+  record.envelopeRetry={at:Game.time+require('core.config').intervals.envelopeRetry,reason};
+}
 /** @type {Map<string,ReturnType<typeof cut.create>>} */ const pending=new Map();
 /** @param {{x:number,y:number}} p */ const cell=p=>p.y*50+p.x;
 /** Protect the viable room interior, rather than only the current buildings. The exit
@@ -70,14 +75,22 @@ function run(colony,record,allowed) {
   if(record.perimeterProposal && record.mature?.policyKey!==mature.policyKey()){delete record.mature;record.perimeterProposal.status='CAPACITY_VALIDATION';}
   if(record.perimeter?.version===2 && (record.mature?.policyKey!==mature.policyKey() || record.mature?.status!=='RESERVED')){mature.run(colony,record,record.perimeter,allowed);return;}
   if(colony.controller.level<4 || !colony.room.storage || !colony.spawns.length || !allowed() || record.perimeter?.version===2)return;
+  // Only terminal failures wait. An unfinished cut keeps its progress and
+  // an existing proposal can advance without waiting for another search.
+  const retry=record.envelopeRetry;
+  if(retry && !record.perimeterProposal && Game.time<retry.at){
+    record.planning=retry.reason;
+    return;
+  }
+  if(retry)delete record.envelopeRetry;
   if(!record.perimeterProposal){
     let search=pending.get(colony.room.name);
     if(!search){if(pending.size>=4)return;const map=facts(colony);search=cut.create(map.walk,map.protectedCells);pending.set(colony.room.name,search);}
     const result=cut.advance(search,allowed);
-    if(search.failed){record.planning='ROOM_ENVELOPE_IMPOSSIBLE';pending.delete(colony.room.name);return;}
+    if(search.failed){retryLater(record,'ROOM_ENVELOPE_IMPOSSIBLE');pending.delete(colony.room.name);return;}
     if(!result){record.planning='ROOM_ENVELOPE_SEARCH';return;}
     const proposal=finish(colony,result);pending.delete(colony.room.name);
-    if(!proposal){record.planning='ROOM_ENVELOPE_ACCESS_INVALID';return;}
+    if(!proposal){retryLater(record,'ROOM_ENVELOPE_ACCESS_INVALID');return;}
     record.perimeterProposal=proposal;
   }
   if(!record.links)require('planning.links').run(colony,record,(c,x,y)=>mature.access(c,[

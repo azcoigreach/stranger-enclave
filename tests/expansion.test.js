@@ -80,10 +80,10 @@ test('intel records actual slots, exits, reservation expiry and hostile capabili
 });
 function homeName(){return 'E23S47';}
 
-test('remote commitment waits for storage reserves and accepts only complete bounded routes',()=> {
-  const {h,home,colony,record,activate}=setup();home.room.storage.store.energy=1999;
-  assert.equal(activate(),undefined);assert.equal(record.expansion.reason,'WAIT_STORAGE_RESERVE');
-  home.room.storage.store.energy=5000;h.context.PathFinder.search=()=>({incomplete:true,path:[],cost:10});
+test('remote commitment waits for miner body capacity and accepts only complete bounded routes',()=> {
+  const {h,home,colony,record,activate}=setup();home.room.energyCapacityAvailable=700;
+  assert.equal(activate(),undefined);assert.equal(record.expansion.reason,'WAIT_HOME_CAPACITY');
+  home.room.energyCapacityAvailable=1300;h.context.PathFinder.search=()=>({incomplete:true,path:[],cost:10});
   assert.equal(activate(),undefined);assert.equal(record.expansion.reason,'NO_ECONOMIC_ROUTE');
   h.context.PathFinder.search=()=>({incomplete:false,path:[{}],cost:201});assert.equal(activate(),undefined);
   h.context.PathFinder.search=()=>({incomplete:false,path:[{}],cost:45});const op=activate();
@@ -121,8 +121,177 @@ test('scout visits unseen neighboring rooms and retains its target through a res
   assert.equal(c.calls[0].path[0].roomName,target);assert.equal(c.memory.home,home.room.name);
 });
 
+function expiredCore(info) {
+  return {...info, npc:true, unsafeUntil:1600, reservation:'Invader', reservationUntil:1900,
+    outpost:{kind:'stronghold',lairs:[],sites:[]}};
+}
+
+test('scout re-observes a former Invader core and reopens its established mine after a reset', () => {
+  for (const stillOccupied of [false,true]) {
+    const {h,home,away,role,activate,colony,memory}=setup();
+    const op=activate();
+    op.delivered=500;
+    const target=away.room.name, scout=role('survey','scout');
+    delete scout.memory.targetRoom;
+    memory.intel[target]=expiredCore(memory.intel[target]);
+    scout.memory.scoutBlocked={E22S47:2500};
+    h.Game.time=2000;
+    h.reset();
+    const bot=h.Memory.enclave, record=bot.colonies[home.room.name];
+    const roles=h.load('operations.roles'),remote=h.load('operations.remote');
+    const movement=h.load('movement.remote');
+    h.context.PathFinder.search=(origin,goal)=>({incomplete:false,cost:45,path:[position(19,20,goal.pos.roomName)]});
+    remote.update(colony(),bot,record);
+    assert.equal(record.expansion.remotes[0].reason,'STALE_INTEL');
+    assert.equal(remote.request(colony(),bot,record),null);
+    assert.equal(movement.route(home.room.name,target,bot,home.room.name,false),null);
+    roles.run(scout,bot,new Map());
+    assert.equal(scout.memory.targetRoom,target);
+    assert.equal(scout.calls[0].path[0].roomName,target);
+    assert.equal(bot.intel[target].lastSeen,1);
+
+    h.Game.time++;
+    scout.room=away.room;
+    scout.pos=position(0,25,target);
+    scout.calls=[];
+    if (stillOccupied) away.objects[h.constants.FIND_STRUCTURES].push({
+      structureType:h.constants.STRUCTURE_INVADER_CORE, pos:position(21,23,target),
+    });
+    h.load('territory.intel').observe(away.room,bot);
+    remote.update(colony(),bot,record);
+    assert.equal(bot.intel[target].npc,stillOccupied);
+    if (stillOccupied) {
+      roles.run(scout,bot,new Map());
+      assert.equal(scout.memory.task,'SCOUT_RETREAT');
+      assert.equal(scout.calls[0].path[0].roomName,home.room.name);
+      assert.equal(record.expansion.remotes[0].reason,'UNSAFE_REMOTE');
+      assert.equal(remote.request(colony(),bot,record),null);
+    } else {
+      assert.equal(record.expansion.remotes[0].reason,'ACTIVE');
+      assert.equal(remote.request(colony(),bot,record).role,'remoteHauler');
+    }
+  }
+});
+
+test("scout prioritizes a neighboring sponsor's stale mine over an unseen claim survey", () => {
+  const {h,home,away,role,memory,exits}=setup();
+  const transit=away.room.name, target='E25S47', unknown='E24S46';
+  exits[home.room.name]={3:transit};
+  exits[transit]={3:target,1:unknown,7:home.room.name};
+  h.Game.time=2000;
+  memory.intel[transit]={...memory.intel[home.room.name],lastSeen:h.Game.time};
+  memory.intel[target]=expiredCore({kind:'controller',lastSeen:1});
+  memory.colonies[transit]={expansion:{remotes:[{room:target,reason:'STALE_INTEL'}]}};
+  memory.claimRanking={resurvey:[unknown]};
+  const scout=role('survey','scout');
+  delete scout.memory.targetRoom;
+  h.load('operations.scout').run(scout,memory);
+  assert.equal(scout.memory.targetRoom,target);
+  assert.equal(scout.calls[0].path[0].roomName,transit);
+  exits[target]={3:'E26S47'};
+  assert.equal(h.load('movement.remote').route(transit,'E26S47',memory,home.room.name,true),null);
+});
+
+test('a scout may recheck only an expired neutral controller-room core', () => {
+  const {h,home,away,memory}=setup(), target=away.room.name;
+  h.Game.time=2000;
+  const seen=expiredCore(memory.intel[target]);
+  for(const extra of [{lastSeen:1990},{unsafeUntil:2100},{owner:'rival'},
+    {reservation:'Invader',reservationUntil:2100},{kind:'controllerless'},
+    {outpost:{kind:'stronghold',lairs:[{id:'lair'}],sites:[]}}]) {
+    memory.intel[target]={...seen,...extra};
+    assert.equal(h.load('movement.remote').route(home.room.name,target,memory,home.room.name,true),null,JSON.stringify(extra));
+  }
+});
+
+test('a scout leaves a safe exit even when survey selection is CPU deferred', () => {
+  for (const [x,y,insideX,insideY] of [[0,25,1,25],[49,25,48,25],[25,0,25,1],[25,49,25,48]]) {
+    const {h,away,role,memory}=setup();
+    const scout=role('survey','scout',away.room);
+    scout.pos=position(x,y,away.room.name);
+    h.Game.cpu.bucket=0;
+    const inside=position(insideX,insideY,away.room.name);
+    h.context.PathFinder.search=(origin,goal,options)=>{
+      assert.equal(goal.pos.roomName,away.room.name);
+      assert.equal(origin.inRangeTo(goal.pos,goal.range),false);
+      assert.ok(inside.inRangeTo(goal.pos,goal.range));
+      assert.equal(options.roomCallback('E23S47'),false);
+      return {incomplete:false,path:[inside]};
+    };
+    h.load('operations.scout').run(scout,memory);
+    assert.equal(scout.calls[0]?.path[0],inside);
+    assert.equal(scout.memory.lastMove,h.constants.OK);
+  }
+});
+
+test('scout waits inside with fresh surveys and resumes when the blocked frontier reopens', () => {
+  for (const reset of [false,true]) {
+    const {h,home,away,role,memory}=setup();
+    const scout=role('survey','scout',away.room);
+    scout.memory.scoutBlocked={};
+    for (const name of h.load('territory.policy').rooms(memory.block)) {
+      if (!memory.intel[name]) scout.memory.scoutBlocked[name]=500;
+    }
+    scout.memory.scoutBlocked.E22S47=4;
+    scout.pos=position(0,25,away.room.name);
+    h.context.PathFinder.search=(origin,goal)=>({
+      incomplete:false,path:[position(1,25,goal.pos.roomName)],
+    });
+    h.load('operations.scout').run(scout,memory);
+    assert.equal(scout.calls[0].path[0].roomName,away.room.name);
+    scout.pos=scout.calls[0].path[0];
+    scout.calls=[];
+    for (let tick=2;tick<=4;tick++) {
+      if (reset) h.reset();
+      else h.persistMemory();
+      h.Game.time=tick;
+      const bot=h.Memory.enclave;
+      for (const room of [home.room,away.room]) bot.intel[room.name].lastSeen=tick;
+      h.context.PathFinder.search=(origin,goal)=>({
+        incomplete:false,path:[position(0,25,origin.roomName),position(49,25,goal.pos.roomName)],
+      });
+      h.load('operations.scout').run(scout,bot);
+      if (tick<4) {
+        assert.equal(scout.memory.targetRoom,undefined);
+        assert.equal(scout.calls.length,0);
+      }
+    }
+    assert.equal(scout.memory.targetRoom,'E22S47');
+    assert.equal(scout.calls[0].path.at(-1).roomName,home.room.name);
+  }
+});
+
+test('a saved reverse target waits until its survey is more than 250 ticks old', () => {
+  const {h,role,memory,away}=setup();
+  const scout=role('survey','scout');
+  scout.memory.scoutSince=1;
+  scout.memory.scoutBlocked={};
+  for (const name of h.load('territory.policy').rooms(memory.block)) {
+    if (!memory.intel[name]) scout.memory.scoutBlocked[name]=500;
+  }
+  h.Game.time=251;
+  h.load('operations.scout').run(scout,memory);
+  assert.equal(scout.memory.targetRoom,undefined);
+  assert.equal(scout.calls.length,0);
+  h.Game.time++;
+  h.load('operations.scout').run(scout,memory);
+  assert.equal(scout.memory.targetRoom,away.room.name);
+  assert.equal(scout.memory.scoutSince,252);
+  assert.equal(scout.calls[0].path[0].roomName,away.room.name);
+});
+
+test('a rejected remote move reports the failure instead of following a route', () => {
+  const {h,role,memory,away}=setup();
+  const scout=role('survey','scout');
+  scout.moveByPath=()=>h.constants.ERR_NOT_FOUND;
+  h.load('movement.remote').travel(scout,away.room.name,memory,true);
+  assert.equal(scout.memory.lastMove,h.constants.ERR_NOT_FOUND);
+  assert.equal(scout.memory.moveReason,'PATH_REJECTED');
+});
+
 test('scout retreats on newly observed threats and does not count unseen rooms as surveyed',()=> {
   const {h,away,role,memory}=setup();const c=role('scout','scout',away.room);
+  c.pos=position(0,25,away.room.name);
   memory.intel[away.room.name].unsafeUntil=2000;
   h.load('operations.scout').run(c,memory);assert.equal(c.calls[0].path[0].roomName,'E23S47');
   assert.equal(memory.intel.E22S47,undefined);
@@ -137,7 +306,7 @@ test('spawn requests fund first transport, mining, reservation, then extra trans
   const reserver=role('reserve','reserver');assert.equal(req().body.length,16);
   const second=role('haul2','remoteHauler');second.body=Array.from({length:8},()=>({type:'carry',hits:100}));
   assert.equal(req(),null);reserver.ticksToLive=60;assert.equal(req().role,'reserver');
-  home.room.storage.store.energy=1999;assert.equal(req(),null);
+  home.room.energyCapacityAvailable=700;assert.equal(req(),null);
 });
 
 test('home recovery wins spawn arbitration even with an active funded remote',()=> {
@@ -146,12 +315,12 @@ test('home recovery wins spawn arbitration even with an active funded remote',()
   assert.equal(h.Memory.enclave.colonies[home.room.name].expansion.remote.spawnEnergy,0);
 });
 
-test('threat, stale vision and storage loss pause the operation without losing its source',()=> {
+test('threat and stale vision pause mining while storage loss preserves the home delivery route',()=> {
   const {h,home,away,memory,colony,record,activate}=setup();const op=activate();
   memory.intel[away.room.name].unsafeUntil=2000;h.load('operations.remote').update(colony(),memory,record);assert.equal(op.reason,'UNSAFE_REMOTE');
   h.Game.time=2001;h.load('operations.remote').update(colony(),memory,record);assert.equal(op.reason,'STALE_INTEL');
   h.load('territory.intel').observe(away.room,memory);h.load('operations.remote').update(colony(),memory,record);assert.equal(op.reason,'ACTIVE');
-  delete home.room.storage;h.load('operations.remote').update(colony(),memory,record);assert.equal(op.reason,'WAIT_STORAGE');assert.equal(op.room,away.room.name);
+  delete home.room.storage;h.load('operations.remote').update(colony(),memory,record);assert.equal(op.reason,'ACTIVE');assert.equal(op.room,away.room.name);
 });
 
 test('remote roles harvest, collect, deliver and reserve without claiming',()=> {
@@ -266,7 +435,8 @@ test('a failed optional remote survey cannot suppress emergency home spawning',(
 
 
 test('ordinary storage construction does not suppress a missing scout',()=> {
-  const {h,colony,memory,record}=setup();
+  const {h,home,colony,memory,record}=setup();
+  for(const id of [1,2])h.addWorker(home.room,'local'+id);
   record.layout={version:1,buildings:[{type:'storage',x:40,y:17}]};
   const request=h.load('operations.remote').request(colony(),memory,record);
   assert.equal(request && request.role,'scout');
@@ -274,7 +444,8 @@ test('ordinary storage construction does not suppress a missing scout',()=> {
 });
 
 test('storage construction allows aging scout replacement but counts pending scouts',()=> {
-  const {h,colony,memory,record,role}=setup();
+  const {h,home,colony,memory,record,role}=setup();
+  for(const id of [1,2])h.addWorker(home.room,'local'+id);
   record.layout={version:1,buildings:[{type:'storage',x:40,y:17}]};
   const scout=role('scout','scout');scout.body=[{type:'move',hits:100}];scout.ticksToLive=70;
   const request=()=>h.load('operations.remote').request(colony(),h.Memory.enclave,h.Memory.enclave.colonies.E23S47);
@@ -285,7 +456,7 @@ test('storage construction allows aging scout replacement but counts pending sco
 
 test('ordinary construction still defers remote crew spending after the scout is covered',()=> {
   const {h,colony,memory,record,role,activate}=setup();activate();role('scout','scout');
-  record.layout={version:1,buildings:[{type:'storage',x:40,y:17}]};
+  record.layout={version:1,buildings:[{type:'extension',x:40,y:17}]};
   assert.equal(h.load('operations.remote').request(colony(),memory,record),null);
 });
 
@@ -293,4 +464,62 @@ test('scouts do not follow an incomplete route into a cul-de-sac while refreshin
  const {h,memory,role}=setup(),c=role('scout','scout');
  h.context.PathFinder.search=()=>({incomplete:true,cost:25,path:[position(5,18,c.room.name)]});
  assert.equal(h.load('movement.remote').travel(c,'E24S47',memory,true),-2);assert.equal(c.calls.length,0);
+});
+
+test('a developed RCL3 spawn funds one adjacent mine and receives its first delivery before storage',()=>{
+  const {h,home,colony,memory,record,activate,role}=setup();
+  delete home.room.storage;
+  home.controller.level=3;
+  home.room.energyAvailable=home.room.energyCapacityAvailable=800;
+  const op=activate();
+  assert.ok(op);
+  role('survey','scout');
+  const request=h.load('operations.remote').request(colony(),memory,record);
+  assert.equal(request.role,'remoteHauler');
+  const haul=role('importer','remoteHauler',home.room,50);
+  haul.memory.sourceId=op.sourceId;
+  home.spawn.store.energy=150;
+  h.reset();
+  h.load('operations.roles').run(haul,h.Memory.enclave,new Map());
+  assert.equal(haul.calls[0].target,home.spawn);
+});
+
+test('after a reset remote crews path toward the work tile and respect remembered walls without vision',()=>{
+  const {h,away,home,role,memory,activate}=setup();activate();
+  const miner=role('miner','remoteMiner'),reserver=role('reserver','reserver');
+  const info=memory.intel[away.room.name];
+  info.wallAccess={home:home.room.name,tick:1,signature:'wall',walls:[{x:2,y:25}],blocked:[]};
+  delete h.Game.rooms[away.room.name];h.reset();
+  const goals=[];
+  h.context.PathFinder.search=(origin,goal,opts)=>{
+    assert.equal(opts.roomCallback(away.room.name).get(2,25),255);
+    goals.push([goal.pos.x,goal.pos.y,goal.range]);
+    return {incomplete:false,cost:45,path:[position(19,20,away.room.name)]};
+  };
+  for(const c of [miner,reserver])h.load('operations.roles').run(c,h.Memory.enclave,new Map());
+  const source=info.sources.find(s=>s.id===miner.memory.sourceId);
+  assert.deepEqual(goals,[[source.x,source.y,1],[info.controller.x,info.controller.y,1]]);
+});
+
+test('an impassable walled exit is skipped across a reset while the scout takes another survey',()=>{
+  const {h,home,away,role,memory}=setup(),target=away.room.name;
+  const scout=role('survey','scout');
+  h.Game.time=301;
+  scout.memory.scoutSince=h.Game.time;
+  memory.intel[target].wallAccess={signature:'wall',tick:300,home:home.room.name,walls:[{x:2,y:25}],blocked:[]};
+  h.context.PathFinder.search=()=>({incomplete:true,path:[],cost:0});
+  h.load('operations.scout').run(scout,memory);
+  assert.equal(scout.memory.targetRoom,undefined);
+  const edge=home.room.name+'/'+target;
+  assert.equal(scout.memory.scoutBlockedExits[edge],801);
+  h.reset();h.Game.time++;
+  const bot=h.Memory.enclave;
+  h.context.PathFinder.search=(pos,goal)=>({incomplete:false,path:[position(20,20,goal.pos.roomName)],cost:1});
+  const movement=h.load('movement.remote');
+  assert.equal(movement.route(home.room.name,target,bot,home.room.name,true,scout.memory.scoutBlockedExits),null);
+  h.load('operations.scout').run(scout,bot);
+  assert.equal(scout.memory.targetRoom,'E22S47');
+  assert.equal(scout.calls.at(-1).path[0].roomName,'E22S47');
+  h.Game.time=802;
+  assert.ok(movement.route(home.room.name,target,bot,home.room.name,true,scout.memory.scoutBlockedExits));
 });

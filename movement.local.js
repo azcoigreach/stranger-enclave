@@ -1,4 +1,5 @@
 'use strict';
+const cpu=require('core.cpu');
 
 const territory = require('territory.policy');
 const stations = require('economy.stations');
@@ -23,31 +24,37 @@ function moveToWork(creep,target,options,transitOptions,staticOptions) {
     const index=path.findIndex(p=>p.x===creep.pos.x && p.y===creep.pos.y);
     const next=path[index+1];
     if(!next || creep.pos.getRangeTo(next.x,next.y)!==1)return ERR_NOT_FOUND;
+    if (yielding.denied(creep,next)) return ERR_NOT_FOUND;
     const occupants=[...creep.room.find(FIND_CREEPS),...creep.room.find(FIND_POWER_CREEPS),
-      ...Object.values(Game.creeps).filter(c=>c.room.name===creep.room.name)];
+      ...snapshot.present(creep.room.name)];
     const blocker=occupants.find(c=>c!==creep && c.pos.x===next.x && c.pos.y===next.y);
     if(blocker){
       const step=creep.room.getPositionAt(next.x,next.y);
       if(step && (yielding.access(creep,step,0,snapshot.create(creep.room)) || yielding.pass(creep,step))){creep.memory.moveReason='YIELD_TRAFFIC';return OK;}
       creep.memory.moveReason='WAIT_TRAFFIC';return ERR_BUSY;
     }
-    creep.memory.moveReason='FOLLOW_ROUTE';return creep.moveByPath(path);
+    creep.memory.moveReason='FOLLOW_ROUTE';return cpu.probe('intent','local.moveByPath',()=>creep.moveByPath(path),undefined,creep);
   };
   const saved=workPaths.get(creep.name);
   if(saved && saved.goal===goal && (options.reusePath || 0)>0 && Game.time-saved.tick<=(options.reusePath || 0)){
     const result=follow(saved.path);
-    if(result!==ERR_NOT_FOUND)return result;
+    if(result!==ERR_NOT_FOUND){
+      cpu.hit('tiles','local.work',creep);
+      return result;
+    }
   }
   workPaths.delete(creep.name);
   const complete=(/** @type {PathStep[]} */ path)=>{
     const last=path[path.length-1];return Boolean(last && target.getRangeTo(last.x,last.y)<=range);
   };
-  let path=creep.pos.findPathTo(target,options);
-  if(!complete(path))path=creep.pos.findPathTo(target,{...options,maxOps:10000});
-  // Vacant reservations must not combine with displaced workers into a false wall.
-  // Keep real occupants blocked; relax only the empty reserved work positions.
-  if(!complete(path))path=creep.pos.findPathTo(target,{...transitOptions,maxOps:10000});
-  if(!complete(path))path=creep.pos.findPathTo(target,{...staticOptions,maxOps:10000,ignoreCreeps:true});
+  /** @param {MoveToOpts} opts @param {string} mode */
+  const search=(opts,mode)=>cpu.probe('tiles','local.work',()=>creep.pos.findPathTo(target,opts),
+    ()=>[cpu.point(creep.pos),goal,mode].join('/'),creep,steps=>!complete(steps));
+  let path=search(options,'normal');
+  if(!complete(path))path=search({...options,maxOps:10000},'extended');
+  // Relax only empty reservations before trying a static route.
+  if(!complete(path))path=search({...transitOptions,maxOps:10000},'transit');
+  if(!complete(path))path=search({...staticOptions,maxOps:10000,ignoreCreeps:true},'static');
   if(!complete(path)){creep.memory.moveReason='NO_COMPLETE_ROUTE';return ERR_NO_PATH;}
   if(workPaths.size>=256)workPaths.clear();
   workPaths.set(creep.name,{tick:Game.time,goal,path});
@@ -59,18 +66,26 @@ function moveToWork(creep,target,options,transitOptions,staticOptions) {
  * @param {Creep} creep @param {RoomPosition} target @param {number} range @param {BlockBounds} block
  */
 function move(creep, target, range, block) {
+  return require('core.cpu').measure('movement',()=>execute(creep,target,range,block));
+}
+/** @param {Creep} creep @param {RoomPosition} target @param {number} range @param {BlockBounds} block */
+function execute(creep, target, range, block) {
   if (!territory.contains(creep.room.name, block) || !territory.contains(target.roomName, block) ||
       target.roomName !== creep.room.name || creep.memory.home !== creep.room.name) {
     creep.memory.task = 'MOVEMENT_OUTSIDE_HOME_BLOCKED';
     return ERR_NO_PATH;
   }
   if(yielding.held(creep)) return OK;
+  // Native range-zero paths can append the destination even at cost 255.
+  if (!range && yielding.denied(creep,target)) return ERR_BUSY;
   creep.memory.moveGoal={x:target.x,y:target.y,roomName:target.roomName,range,tick:Game.time};
   if(range<=1 && yielding.access(creep,target,range,snapshot.create(creep.room))) return OK;
   const last = creep.memory.motion;
-  const stuck = last && last.tick === Game.time - 1 && ((last.x === creep.pos.x && last.y === creep.pos.y) || (last.previousX===creep.pos.x && last.previousY===creep.pos.y)) && !creep.fatigue
+  const inRange=creep.pos.inRangeTo(target,range);
+  if(inRange)creep.memory.moveReason='IN_RANGE';
+  const stuck = !inRange && last && last.tick === Game.time - 1 && ((last.x === creep.pos.x && last.y === creep.pos.y) || (last.previousX===creep.pos.x && last.previousY===creep.pos.y)) && !creep.fatigue
     ? last.stuck + 1 : 0;
-  const recoverUntil=stuck>=2 ? Game.time+100 : last?.recoverUntil || 0;
+  const recoverUntil=inRange ? 0 : stuck>=2 ? Game.time+100 : last?.recoverUntil || 0;
   creep.memory.motion = { x: creep.pos.x, y: creep.pos.y, previousX:last?.x,previousY:last?.y,recoverUntil,tick: Game.time, stuck };
   const controller = creep.room.controller;
   const carrier = (creep.memory.role === 'hauler' || creep.memory.role === 'distributor' || creep.memory.role === 'engineer' || creep.memory.role === 'remoteHauler') && controller && controller.my;
@@ -85,14 +100,17 @@ function move(creep, target, range, block) {
         matrix.set(i, 0, 255); matrix.set(i, 49, 255);
         matrix.set(0, i, 255); matrix.set(49, i, 255);
       }
+      yielding.avoid(creep,matrix);
       if (carrier && !staticRoute) stations.blockStations(snapshot.create(creep.room), matrix, occupiedOnly);
       return matrix;
   };
   /** @type {MoveToOpts} */
-  const options = {range,maxRooms:1,maxOps:1500,reusePath:stuck>=2 || nearFormation ? 0 : 5,
+  const options = {range,maxRooms:1,maxOps:1500,reusePath:stuck>=2 || nearFormation || yielding.avoid(creep) ? 0 : 5,
     ignoreCreeps:!carrier && stuck<2,costCallback:costs};
   const result=(creep.memory.role==='engineer' || recoverUntil>=Game.time) ? moveToWork(creep,target,options,{...options,costCallback:(room,matrix)=>costs(room,matrix,true)},
-    {...options,ignoreCreeps:true,costCallback:(room,matrix)=>costs(room,matrix,true,true)}) : creep.moveTo(target,options);
+    {...options,ignoreCreeps:true,costCallback:(room,matrix)=>costs(room,matrix,true,true)}) :
+    cpu.probe('intent','local.moveTo',()=>creep.moveTo(target,options),
+      ()=>[cpu.point(creep.pos),cpu.point(target),range].join('/'),creep);
   creep.memory.lastMove=result;
   return result;
 }

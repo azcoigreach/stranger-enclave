@@ -177,3 +177,52 @@ test('controller workers receive distinct positions in upgrade range with reserv
   spawn.pos.findPathTo = () => []; h.Game.time += 100;
   assert.equal(h.load('economy.stations').forWorker(snapshot.workers[0], snapshot), null);
 });
+
+test('hauler steps past a trickle for a full load and honors other pickup reservations after reset', () => {
+  const { h, room, objects } = developed();
+  const source = objects[h.constants.FIND_SOURCES][0];
+  const haul = specialist(h,room,'hauler',source,['carry','carry','carry','carry','carry','carry','move']);
+  haul.pos = position(source.pos.x,source.pos.y+2,room.name);
+  haul.store.energy = 155;
+  const pile = (id,dx,dy,amount) => ({id,amount,resourceType:'energy',pos:position(source.pos.x+dx,source.pos.y+dy,room.name)});
+  const trickle = pile('trickle',-1,1,3), backlog = pile('backlog',-1,0,3321);
+  objects[h.constants.FIND_DROPPED_RESOURCES] = [trickle,backlog];
+  const run = jobs => {
+    haul.calls = [];
+    h.load('economy.hauler').run(haul,h.load('colony.snapshot').create(room),h.load('territory.policy').blockFor(room.name),jobs);
+    return haul.calls[0].target.id;
+  };
+  haul.actionResults.pickup = -9;
+  const jobs = new Map();
+  assert.equal(run(jobs),'backlog');
+  assert.equal(jobs.get('pickup:backlog'),145);
+  assert.ok(haul.calls.some(call => call.action==='move'));
+  h.Game.time++; h.reset();
+  assert.equal(run(new Map([['pickup:backlog',3320]])),'trickle');
+  haul.store.energy=299;
+  assert.equal(run(new Map()),'trickle');
+});
+
+test('an empty source hauler can collect loose energy within reach away from its source', () => {
+  const {h,room,objects}=developed();
+  const haul=specialist(h,room,'hauler',objects[h.constants.FIND_SOURCES][0],['carry','move']);
+  haul.pos=position(30,30,room.name);
+  const loose={id:'loose',pos:position(31,30,room.name),resourceType:'energy',amount:100};
+  objects[h.constants.FIND_DROPPED_RESOURCES]=[loose];
+  h.load('economy.hauler').run(haul,h.load('colony.snapshot').create(room),h.load('territory.policy').blockFor(room.name),new Map());
+  assert.equal(haul.calls[0].target,loose);
+});
+
+test('an unreachable backlog leaves its energy unreserved and the nearby pile available', () => {
+  const {h,room,objects}=developed(), source=objects[h.constants.FIND_SOURCES][0];
+  const haul=specialist(h,room,'hauler',source,['carry','move']);
+  haul.pos=position(source.pos.x,source.pos.y+2,room.name);
+  const nearby={id:'near',resourceType:'energy',amount:2,pos:haul.pos};
+  const backlog={id:'far',resourceType:'energy',amount:500,pos:position(source.pos.x-1,source.pos.y,room.name)};
+  objects[h.constants.FIND_DROPPED_RESOURCES]=[nearby,backlog];
+  haul.pickup=drop => haul.pos.inRangeTo(drop,1) ? 0 : -9;
+  h.load('movement.local').move=()=>-2;
+  const jobs=new Map();
+  h.load('economy.hauler').run(haul,h.load('colony.snapshot').create(room),h.load('territory.policy').blockFor(room.name),jobs);
+  assert.equal(jobs.has('pickup:far'),false);assert.equal(jobs.get('pickup:near'),2);
+});

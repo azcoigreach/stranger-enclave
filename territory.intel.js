@@ -1,11 +1,33 @@
 'use strict';
 const territory = require('territory.policy');
 
+/** Only raw terrain belongs here. One entry per observed source in the fixed block and ring.
+ * @type {Map<string,{x:number,y:number,room:string,tick:number,tiles:{x:number,y:number}[]}>} */
+const geometry = new Map();
+/** @param {Room} room @param {Source} source */
+function sourceTiles(room, source) {
+  const saved = geometry.get(source.id), pos = source.pos;
+  // Re-survey after a vision gap or an explicit repeat observation.
+  if (saved && saved.tick === Game.time-1 && saved.room === room.name && saved.x === pos.x && saved.y === pos.y) {
+    saved.tick = Game.time;
+    return saved.tiles;
+  }
+  const terrain = room.getTerrain(), tiles = [];
+  for (let x = Math.max(1,pos.x-1); x <= Math.min(48,pos.x+1); x++) {
+    for (let y = Math.max(1,pos.y-1); y <= Math.min(48,pos.y+1); y++) {
+      if (x === pos.x && y === pos.y || terrain.get(x,y) & TERRAIN_MASK_WALL) continue;
+      tiles.push({x,y});
+    }
+  }
+  geometry.set(source.id,{x:pos.x,y:pos.y,room:room.name,tick:Game.time,tiles});
+  return tiles;
+}
+
 /** Persist only observed facts. Unknown rooms never acquire invented safety or sources.
  * @param {Room} room @param {BotMemory} memory
  */
 function observe(room, memory) {
-  if (!territory.contains(room.name, memory.block)) return;
+  if (!territory.operational(room.name, memory.block)) return;
   const controller = room.controller, structures = room.find(FIND_STRUCTURES);
   const hostiles = room.find(FIND_HOSTILE_CREEPS);
   /** @type {Record<string,number>} */
@@ -13,8 +35,18 @@ function observe(room, memory) {
   for (const creep of hostiles) for (const part of creep.body) if (part.hits > 0) hostileParts[part.type] = (hostileParts[part.type] || 0) + 1;
   const npc = structures.some(s => s.structureType === STRUCTURE_KEEPER_LAIR || s.structureType === STRUCTURE_INVADER_CORE);
   const previous = memory.intel[room.name];
-  const terrain = room.getTerrain();
+  // A single pass replaces an entire structure scan for every source neighbor.
+  const blocked = new Set();
+  for (const s of structures) {
+    if (s.structureType !== STRUCTURE_ROAD && s.structureType !== STRUCTURE_CONTAINER &&
+        !(s.structureType === STRUCTURE_RAMPART && s.my)) blocked.add(s.pos.y*50+s.pos.x);
+  }
+  const node=structures.find(s=>String(s.structureType)==='terminalNode');
+  const ruin=!node && typeof STRUCTURE_TERMINAL_NODE!=='undefined' &&
+    room.find(FIND_RUINS).find(r=>String(r.structure.structureType)==='terminalNode');
   memory.intel[room.name] = {
+    terminalNode:node ? {x:node.pos.x,y:node.pos.y,hits:node.hits,active:node.isActive(),state:node.isActive()?'active':'regrowing'} :
+      ruin ? {x:ruin.pos.x,y:ruin.pos.y,active:false,state:'ruin'} : undefined,
     lastSeen: Game.time, kind: controller ? (controller.my ? 'owned' : 'controller') : 'controllerless',
     owner: controller && controller.owner && controller.owner.username,
     reservation: controller && controller.reservation && controller.reservation.username,
@@ -25,33 +57,52 @@ function observe(room, memory) {
     claimSurvey:previous?.claimSurvey,
     hostileParts, npc,
     hostiles: hostiles.map(c => require('defense.threat').profile(c)).sort((a,b)=>a.id.localeCompare(b.id)),
-    unsafeUntil: hostiles.length || npc ? Game.time + 1500 : (previous && previous.unsafeUntil || 0),
+    unsafeUntil: hostiles.some(require('defense.threat').armed) || npc ? Game.time + 1500 : (previous && previous.unsafeUntil || 0),
     sources: room.find(FIND_SOURCES).map(source => {
-      const slots = [];
-      for (let x = Math.max(1,source.pos.x-1); x <= Math.min(48,source.pos.x+1); x++) {
-        for (let y = Math.max(1,source.pos.y-1); y <= Math.min(48,source.pos.y+1); y++) {
-          if (x === source.pos.x && y === source.pos.y || terrain.get(x,y) & TERRAIN_MASK_WALL) continue;
-          if (structures.some(s => s.pos.x === x && s.pos.y === y && s.structureType !== STRUCTURE_ROAD &&
-            s.structureType !== STRUCTURE_CONTAINER && !(s.structureType === STRUCTURE_RAMPART && s.my))) continue;
-          slots.push({x,y});
-        }
-      }
+      const slots = sourceTiles(room, source).filter(p => !blocked.has(p.y*50+p.x));
       return {id:source.id, x:source.pos.x, y:source.pos.y, capacity:source.energyCapacity, slots};
     }).sort((a,b) => a.id.localeCompare(b.id)),
   };
   const info=memory.intel[room.name];
+  // Transit vision supplies threat and exit evidence, never a work survey.
+  if(!territory.contains(room.name,memory.block)){
+    const walls=structures.filter(s=>s.structureType===STRUCTURE_WALL).map(s=>({x:s.pos.x,y:s.pos.y}));
+    if(walls.length)info.wallAccess={home:memory.home||'',signature:'',tick:Game.time,walls,blocked:[]};
+    return;
+  }
+  require('territory.access').observe(room,memory,info,structures,previous?.wallAccess);
   require('operations.keeper').observe(room,info,memory.block);
-  if(controller && !controller.my && (!info.claimSurvey || Game.time-info.claimSurvey.tick>=500) &&
+  if(controller && !controller.my && (!info.claimSurvey || Game.time-info.claimSurvey.tick>=require('core.config').intervals.claimSurvey) &&
     require('core.runtime').optionalWorkAllowed())
     info.claimSurvey={tick:Game.time,site:require('expansion.ranking').survey(room,info)};
   require('operations.campaign').observe(room,info);
 
 }
+/** @param {IntelRecord} intel @param {string} username */
+function uncontested(intel, username) {
+  return !(intel.unsafeUntil && intel.unsafeUntil > Game.time) &&
+    (!intel.owner || intel.owner === username) &&
+    (!intel.reservation || intel.reservation === username || (intel.reservationUntil || 0) <= Game.time);
+}
 /** @param {IntelRecord | undefined} intel @param {string} username @param {boolean} fresh */
 function safe(intel, username, fresh = true) {
-  return Boolean(intel && (!fresh || Game.time - intel.lastSeen <= 500) && !intel.npc &&
-    !(intel.unsafeUntil && intel.unsafeUntil > Game.time) &&
-    (!intel.owner || intel.owner === username) &&
-    (!intel.reservation || intel.reservation === username || (intel.reservationUntil || 0) <= Game.time));
+  return Boolean(intel && (!fresh || Game.time - intel.lastSeen <= 500) && !intel.npc && uncontested(intel, username));
 }
-module.exports = { observe, safe };
+/** A scout may recheck a temporary core at its destination. The saved observation
+ * stays unsafe for transit and mining until someone sees the room again.
+ * @param {IntelRecord | undefined} intel @param {string} username */
+function scoutDestination(intel, username) {
+  if (!intel) return true;
+  if (!uncontested(intel, username)) return false;
+  if (!intel.npc) return true;
+  return intel.kind === 'controller' && !intel.owner && Game.time - intel.lastSeen > 500 &&
+    intel.outpost?.kind === 'stronghold' && intel.outpost.lairs.length === 0;
+}
+/** Game-owned objects reflect the current player even after the original colony is lost. */
+function username() {
+  for (const room of Object.values(Game.rooms))
+    if (room.controller?.my && room.controller.owner) return room.controller.owner.username;
+  return Object.values(Game.spawns).find(s=>s.my && s.owner)?.owner.username ||
+    Object.values(Game.creeps).find(c=>c.my && c.owner)?.owner.username || '';
+}
+module.exports = { username, observe, safe, scoutDestination };

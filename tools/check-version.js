@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
 function validateVersions(version,pkg,lock){
-  if(typeof version!=='string'||!/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(version))throw new Error('version.js must export a stable MAJOR.MINOR.PATCH version');
+  if(typeof version!=='string'||!/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(version))throw new Error('version.js must export a stable MAJOR.MINOR.BUILD version');
   if(pkg.version!==version||lock.version!==version||lock.packages?.['']?.version!==version)throw new Error('Version mismatch: version.js, package.json and package-lock.json must agree');
   return version;
 }

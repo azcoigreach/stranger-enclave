@@ -42,7 +42,7 @@ function update(m){
     const claims=Math.min(12,Math.floor(home.energyCapacityAvailable/650));
     const wave=claims*650,limit=wave*3+2400;
     const budget=m.colonies[c.home]?.budget;
-    if(!claims||!budget||home.storage.store.energy<budget.reserveFloor+limit||route.cost+2>=CREEP_CLAIM_LIFE_TIME)return;
+    if(!claims||!budget||home.storage.store.energy<require('economy.funding').protectedCash(m.colonies[c.home])+limit||route.cost+2>=CREEP_CLAIM_LIFE_TIME)return;
     p=c.pressure={claims,cost:wave,guardCost:1200,limit,spent:0,attempts:0,next:Game.time,lastSeen:Game.time,level:ctrl.level,
       owner:ctrl.owner.username,deadline:Game.time+ctrl.ticksToDowngrade,blocked:ctrl.upgradeBlocked||0,reason:'PRESSURE_FUNDED',roster:{},losses:0};
     p.initialEscorts=Object.fromEntries(guards.map(b=>[b.name,Game.time+(b.ticksToLive||0)]));

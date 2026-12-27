@@ -58,9 +58,15 @@ function validate(block) {
 
 /** @param {string} name @param {BlockBounds} block */
 function contains(name, block) {
+  return within(name,block,0);
+}
+/** The saved rectangle is never extended in Memory.
+ * @param {string} name @param {BlockBounds} block @param {number} margin */
+function within(name,block,margin) {
   try {
     const { x, y } = coordinates(name);
-    return x >= block.minX && x <= block.maxX && y >= block.minY && y <= block.maxY;
+    return roomName(x,y)===name && x >= block.minX-margin && x <= block.maxX+margin &&
+      y >= block.minY-margin && y <= block.maxY+margin;
   } catch (_) { return false; }
 }
 
@@ -74,4 +80,9 @@ function rooms(block) {
   return result;
 }
 
-module.exports = { coordinates, roomName, blockFor, sameBlock, validate, contains, rooms };
+/** @param {string} name @param {BlockBounds} block */
+function operational(name,block){return within(name,block,1);}
+/** Includes all four intersections. @param {string} name @param {BlockBounds} block */
+function highway(name,block){return operational(name,block)&&!contains(name,block);}
+
+module.exports = { operational, highway, coordinates, roomName, blockFor, sameBlock, validate, contains, rooms };

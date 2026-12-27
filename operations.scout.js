@@ -1,61 +1,97 @@
 'use strict';
-const territory = require('territory.policy');
-const movement = require('movement.remote');
-const intel = require('territory.intel');
+const routes=require('territory.routes');
+const movement=require('movement.remote');
+const intel=require('territory.intel');
+const survey=require('operations.survey');
 
-/** Visit the oldest reachable rooms, favoring short routes among unseen rooms. A target persists until
- * actually observed; blocked routes and stuck targets get a bounded, per-room retry delay.
- * @param {Creep} creep @param {BotMemory} memory
- */
-function run(creep,memory) {
-  if (creep.spawning) return;
-  const home=creep.memory.home || '', username=memory.intel[home] && memory.intel[home].owner || '';
-  const current=memory.intel[creep.room.name];
-  if (creep.room.name !== home && current && !intel.safe(current,username,false)) {
-    creep.memory.task='SCOUT_RETREAT';
-    movement.travel(creep,home,memory,true); return;
-  }
-  const campaign=memory.campaign;
-  if(campaign?.recon&&campaign.home===home&&campaign.phase!=='recovery'&&
-    Game.time-(memory.intel[campaign.recon]?.lastSeen||0)>3){
-    const result=require('operations.corridor').search(creep.pos,new RoomPosition(25,25,campaign.recon),20,memory,home,campaign.recon,true,true);
-    if(result?.path.length){creep.memory.task='CAMPAIGN_RECON';creep.moveByPath(result.path);return;}
-  }
-  const blocked=creep.memory.scoutBlocked || (creep.memory.scoutBlocked={});
-  for (const name of Object.keys(blocked)) if (blocked[name] <= Game.time) delete blocked[name];
-  let target=creep.memory.targetRoom;
-  if (target && Game.time-(creep.memory.scoutSince || 0) > 300) {blocked[target]=Game.time+500;target=undefined;}
-  if (target === creep.room.name || target && !movement.route(creep.room.name,target,memory,home,true)) target=undefined;
-  if (!target) {
-    if (!require('core.runtime').optionalWorkAllowed()) {creep.memory.task='SCOUT_DEFERRED_CPU';return;}
-    const here=territory.coordinates(creep.room.name);
-    const distance=(/** @type {string} */ name) => {const p=territory.coordinates(name);return Math.abs(p.x-here.x)+Math.abs(p.y-here.y);};
-    const record=memory.colonies[home], state=record && record.expansion;
-    const ops=state && (state.remotes || (state.remote ? [state.remote] : [])) || [];
-    const needsRemote=record && record.budget && record.budget.remoteTarget>ops.filter(op=>!op.retiring).length;
-    const neighbors=new Set(Object.values(Game.map.describeExits(home)||{}));
-    const requested=new Set(Object.values(memory.colonies).reduce((/** @type {string[]} */ names,c)=>names.concat(c.expansion?.resurvey || []),[]));
-    for(const name of memory.claimRanking?.resurvey||[])requested.add(name);
-    const priority=(/** @type {string} */ name)=>(requested.has(name) || needsRemote && neighbors.has(name)) &&
-      (!memory.intel[name] || Game.time-memory.intel[name].lastSeen>250) ? 0 : 1;
-    const candidates=territory.rooms(memory.block).filter(name => name !== creep.room.name && !blocked[name] &&
-      (!memory.intel[name] || intel.safe(memory.intel[name],username,false)))
-      .sort((a,b) => priority(a)-priority(b) || (memory.intel[a] ? memory.intel[a].lastSeen : -1000000) -
-        (memory.intel[b] ? memory.intel[b].lastSeen : -1000000) || distance(a)-distance(b) || a.localeCompare(b));
-    // Prefer nearby unseen rooms without doing 81 expensive tile searches.
-    let bestLength=Infinity;
-    for (const name of candidates.slice(0,12)) {
-      if (target && memory.intel[name]) break;
-      const route=movement.route(creep.room.name,name,memory,home,true);
-      if (!route) {blocked[name]=Game.time+500;continue;}
-      if (route.length < bestLength) {target=name;bestLength=route.length;}
-      if (priority(name)===0 || memory.intel[name] || bestLength === 1) break;
+/** @param {Creep} creep @param {BotMemory} memory */
+function run(creep,memory){
+  if(creep.spawning)return;
+  const cm=creep.memory,home=cm.home||'',here=creep.room.name;
+  const username=intel.username(),info=memory.intel[here];
+  const state=survey.clean(memory);
+  for(const map of [cm.scoutBlocked,cm.scoutBlockedExits])if(map)
+    for(const [key,end] of Object.entries(map))if(end<=Game.time)delete map[key];
+  survey.progress(creep,memory);
+  if((here!==home||!creep.room.controller?.my)&&info&&!intel.safe(info,username,false)){
+    const entry=cm.surveyTrack?.crossings.slice(-1)[0];
+    const campaign=state.leases[here]?.scout===creep.name&&state.leases[here].kind==='campaign'&&memory.campaign?.recon===here;
+    const armed=!!(info.npc||info.hostiles?.some(require('defense.threat').armedProfile)||info.campaignSurvey?.towers.some(t=>t.energy>=10));
+    let delay=500;
+    if(campaign){
+      if(armed){
+        delay=survey.dangerRetry(state,here);
+      }else{delete state.campaignDanger;delay=250;}
+      state.campaignAfter=Game.time+delay;
     }
-    creep.memory.targetRoom=target;
-    creep.memory.scoutSince=Game.time;
+    if(entry?.tick===Game.time&&(!campaign||armed))survey.blockEdge(creep,memory,entry.from,here,'UNSAFE_ENTRY',delay);
+    survey.release(creep,memory);
+    let refuge=home;
+    if(!Game.rooms[home]?.controller?.my){
+      const distances=survey.distances(memory,[here],state.edges);
+      refuge=Object.keys(distances).filter(n=>routes.canReturn(here,n,memory)).sort((a,b)=>distances[a]-distances[b])[0];
+    }
+    cm.task='SCOUT_RETREAT';if(refuge)movement.travel(creep,refuge,memory,true);return;
   }
-  if (!target) {creep.memory.task='SCOUT_WAIT_ROUTE';return;}
-  creep.memory.task=`SCOUT_${target}`;
-  movement.travel(creep,target,memory,true);
+  let target=cm.targetRoom;
+  const lease=target&&state.leases[target];
+  const observed=target?memory.intel[target]?.lastSeen:undefined;
+  const refreshed=observed!==undefined&&(lease?observed>=lease.since:Game.time-observed<=250);
+  if(target&&(target===here||refreshed||
+    lease&&lease.scout!==creep.name||cm.scoutSince!==undefined&&Game.time-cm.scoutSince>300&&Game.time-(cm.surveyTrack?.advanced??cm.scoutSince)>65)){
+    if(lease&&lease.kind==='campaign')state.campaignAfter=Game.time+250;
+    survey.release(creep,memory);target=undefined;
+  }
+  // Always settle the border before selecting another approach, including campaign reconnaissance.
+  const {x,y}=creep.pos;
+  if(x===0||x===49||y===0||y===49){
+    cm.task='SCOUT_ENTER';
+    const result=movement.enterRoom(creep,memory);
+    if(result===ERR_NO_PATH&&cm.moveReason==='NO_COMPLETE_ROUTE'){
+      const side=x===0?7:x===49?3:y===0?1:5;
+      const from=Game.map.describeExits(here)?.[side];
+      if(from)survey.blockEdge(creep,memory,from,here,'BLOCKED_ENTRY');
+    }
+    return;
+  }
+  if(memory.defense?.rooms[here]?.reason==='VERIFYING_CLEARANCE'){
+    survey.release(creep,memory);cm.task='VERIFY_MINE_CLEARANCE';return;
+  }
+  if(target&&!lease)survey.claim(creep,memory,target,'priority'); // Migrate existing scout assignments after upload.
+  if(target&&state.leases[target]?.kind!=='campaign'&&!movement.route(here,target,memory,home,true,{...state.edges,...cm.scoutBlockedExits})){
+    cm.surveyRetries=[...(cm.surveyRetries||[]).slice(-11),{from:here,to:target,until:Game.time+100}];
+    survey.release(creep,memory);target=undefined;
+  }
+  if((creep.ticksToLive??CREEP_LIFE_TIME)<=10){
+    survey.release(creep,memory);cm.task='SCOUT_HANDOFF';return;
+  }
+  if(!target){
+    if(!require('core.runtime').optionalWorkAllowed()){cm.task='SCOUT_DEFERRED_CPU';return;}
+    survey.choose(creep,memory);target=cm.targetRoom;
+  }
+  if(!target){
+    if(require('territory.policy').highway(here,memory.block)&&routes.canReturn(here,cm.home||'',memory)){
+      cm.task='SCOUT_RETREAT';movement.travel(creep,cm.home||'',memory,true);
+    }else cm.task='SCOUT_WAIT_ROUTE';
+    return;
+  }
+  if(state.leases[target]?.kind==='campaign'){
+    if(memory.campaign?.recon===target&&memory.campaign.phase!=='recovery'){
+      const path=survey.reconPath(creep.pos,memory,home,target);
+      if(path?.path.length){
+        const step=path.path.find(p=>p.roomName!==here);
+        if(!step||!(state.edges[here+'/'+step.roomName]>Game.time)){
+          cm.task='CAMPAIGN_RECON';cm.moveGoal={x:25,y:25,roomName:step?.roomName||target,range:20,tick:Game.time};
+          cm.lastMove=creep.moveByPath(path.path);cm.moveReason=cm.lastMove===OK?'FOLLOW_ROUTE':'PATH_REJECTED';return;
+        }
+      }
+    }
+    state.campaignAfter=Game.time+100;survey.release(creep,memory);cm.task='SCOUT_WAIT_ROUTE';return;
+  }
+  cm.task='SCOUT_'+target;
+  const result=movement.travel(creep,target,memory,true);
+  const next=cm.moveGoal?.roomName;
+  if(result===ERR_NO_PATH&&cm.moveGoal?.tick===Game.time&&cm.moveReason==='NO_COMPLETE_ROUTE'&&next)
+    survey.blockEdge(creep,memory,here,next,'BLOCKED_APPROACH');
 }
 module.exports={run};
