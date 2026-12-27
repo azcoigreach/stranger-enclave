@@ -453,13 +453,19 @@ For a short comparative smoke test, run the normal 12-room CPU fixture described
 
 ### Assignment recovery (#158)
 
-Run `node --test tests/assignments.test.js`. Use the same topic fixture for both private runs, with separate empty directories and free loopback port pairs. The base checkout below is the pre-change dev revision. The launcher injects the fixture's observation wrapper only in the disposable databases.
+Run `node --test tests/assignments.test.js`. Use the same topic fixture for both private runs. Reserve free loopback ports 38500–38502 and 38504–38506. The third port in each group allows local storage to run where Unix sockets are unavailable. Run from the candidate checkout root with the pre-change dev commit available locally. The example uses the Linux Steam installation. For another installation, set `SCREEPS_SERVER_DIR` to the absolute path containing `resources/node` and `package/node_modules/@screeps/launcher`. The launcher injects the fixture's observation wrapper only in the disposable databases.
 
 ```sh
+set -e
+server="${SCREEPS_SERVER_DIR:-$HOME/.local/share/Steam/steamapps/common/Screeps/server}"
+lab=$(mktemp -d)
+base="$lab/base"
+git worktree add --detach "$base" de94b3345260dfbeccfc1d834bdf8a13e097a434
 fixture="$PWD/tests/fixtures/assignment-world.py"
-python3 "$base/tools/run-private-world.py" "$server" "$fixture" "$lab/control" salvage 38500 36
-python3 tools/run-private-world.py "$server" "$fixture" "$lab/subject" salvage 38504 36
+python3 tools/run-private-world.py --tcp-storage --bot-root "$base" "$server" "$fixture" "$lab/control" salvage 38500 36
+python3 tools/run-private-world.py --tcp-storage "$server" "$fixture" "$lab/subject" salvage 38504 36
 python3 tools/check-assignments.py "$lab/control" "$lab/subject"
+git worktree remove "$base"
 ```
 
 The seed starts two unfed workers closer to the same container, with one load in each of two containers. It restarts the VM after tick four. The checker counts static target probes separately from actual movement and uses settled transfer events to exclude passive spawn energy. Repeat the normal 12-room CPU smoke scenario under #148 with the profiler off to check overhead in colonies that already have haulers.
