@@ -1,4 +1,5 @@
 'use strict';
+const cpu=require('core.cpu');
 const territory = require('territory.policy');
 const intel = require('territory.intel');
 const routes=require('territory.routes');
@@ -101,12 +102,12 @@ function execute(creep,target,range,memory,scout=false){
         creep.memory.moveReason='WAIT_TRAFFIC';return ERR_BUSY;
       }
     }
-    const result=creep.moveByPath(steps);
+    const result=cpu.probe('intent','remote.moveByPath',()=>creep.moveByPath(steps),undefined,creep);
     creep.memory.moveReason=result===OK ? 'FOLLOW_ROUTE' : 'PATH_REJECTED';
     return result;
   };
   if(saved && saved.key===key && Game.time-saved.tick<=5){
-    const result=follow(saved.path);if(result!==ERR_NOT_FOUND && result!==ERR_BUSY){creep.memory.lastMove=result;return result;}
+    const result=follow(saved.path);if(result!==ERR_NOT_FOUND && result!==ERR_BUSY){cpu.hit('tiles','remote.search',creep);creep.memory.lastMove=result;return result;}
   }
   travelPaths.delete(creep.name);
   let result=search(creep.pos,target,range,true,undefined,creep);
@@ -136,14 +137,14 @@ function approach(creep,target,range,memory) {
     if(result===ERR_NO_PATH&&creep.memory.moveReason==='NO_COMPLETE_ROUTE'&&home!==creep.room.name)return travel(creep,home,memory);
     return result;
   }
-  return creep.moveTo(target,{range,maxRooms:1,reusePath:3,ignoreCreeps:false});
+  return cpu.probe('intent','remote.moveTo',()=>creep.moveTo(target,{range,maxRooms:1,reusePath:3,ignoreCreeps:false}),undefined,creep);
 }
 /** Actual terrain route, used before committing a remote. Impassable structures affect the estimate.
  * @param {RoomPosition} origin @param {RoomPosition} target @param {number} range @param {boolean} [occupied] @param {{x:number,y:number}[]} [slots] @param {Creep} [traveler]
  */
 function search(origin,target,range,occupied=false,slots,traveler) {
   const allowed = new Set([origin.roomName,target.roomName]);
-  return PathFinder.search(origin,{pos:target,range},{maxRooms:2,maxOps:20000,plainCost:1,swampCost:5,
+  return cpu.probe('tiles','remote.search',()=>PathFinder.search(origin,{pos:target,range},{maxRooms:2,maxOps:20000,plainCost:1,swampCost:5,
     roomCallback:name => {
       if (!allowed.has(name)) return false;
       const matrix = new PathFinder.CostMatrix(), room = Game.rooms[name];
@@ -169,7 +170,7 @@ function search(origin,target,range,occupied=false,slots,traveler) {
         }
       }
       return routes.borders(matrix,name,next=>allowed.has(next));
-    }});
+    }}),()=>JSON.stringify([cpu.point(origin),cpu.point(target),range,occupied,slots]),traveler,undefined,origin.roomName);
 }
 /** @param {RoomPosition} origin @param {RoomPosition} target @param {{x:number,y:number}[]} [slots] @param {()=>void} [onDeferred] @returns {number|null} */
 function distance(origin,target,slots,onDeferred){

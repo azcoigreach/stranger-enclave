@@ -220,7 +220,13 @@ interface DefenseIncident {
  clearance:string;clearSince?:number;lastClear?:number;age?:number;eta?:number;contactIn?:number;request?:SpawnRequest;fallbacks:string[];
 }
 
+interface ActorSample {
+  actor:string; role:string; room:string; caller:string; kind:string;
+  calls:number; cpu:number; ops:number; opsSamples:number; incomplete:number;
+  hits:number; repeated:number; lastFailure?:string;
+}
 interface CpuProfile {
+  actorRoom?:string; actors?:ActorSample[]; truncated?:boolean;
   jobs?:Record<string,{count:number;cpu:number}>;
   from:number; to:number; ticks:number; remaining:number;
   shared:Record<string,number>; rooms:Record<string,Record<string,number>>;
@@ -228,5 +234,6 @@ interface CpuProfile {
 }
 interface BotMemory {
   profileTicks?:number;
+  profileRoom?:string;
   cpu?: {target:number; deferred:Record<string,{since:number;reason:string;force?:string}>; last?:Record<string,number>; scope?:string;mission?:string;changed?:number;pending?:string; profile?:CpuProfile};
 }

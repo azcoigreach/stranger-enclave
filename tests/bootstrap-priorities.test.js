@@ -118,3 +118,21 @@ test('a progressing builder reuses reachability only while the same site wins', 
   assert.ok(emergency.some(a=>a.action==='move' && a.target.inRangeTo(room.controller,3)));
   assert.ok(!emergency.some(a=>a.action==='build'));
 });
+
+test('a moving builder reports one probe, a cache hit and two movement intents',()=>{
+  const {h,room,workers,run}=setup(),c=workers[1],cpu=h.load('core.cpu');
+  c.actionResults.build=h.constants.ERR_NOT_IN_RANGE;
+  h.Memory.enclave.profileTicks=2;
+  for(const x of [10,11]){
+    h.Game.time++;
+    c.pos=position(x,25,room.name);
+    const m=h.Memory.enclave;
+    cpu.begin(m,1);
+    cpu.measure('worker:'+c.name,()=>run(c),true);
+    cpu.finish(m);
+    h.persistMemory();
+  }
+  const rows=cpu.report().profile.actors.filter(a=>a.actor===c.name);
+  assert.ok(rows.some(a=>a.kind==='reach'&&a.calls===1&&a.hits===1));
+  assert.ok(rows.some(a=>a.kind==='intent'&&a.calls===2));
+});

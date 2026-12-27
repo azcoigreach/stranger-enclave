@@ -424,3 +424,16 @@ for (const actor of ['hauler','visitor','power creep']) test('replacement leaves
   assert.ok(incoming.calls.some(c=>c.action==='move' && c.target.getRangeTo(10,30)===0 && c.opts.range===1));
   assert.equal(miner.calls[0].action,'harvest');
 });
+
+test('congested mining reports the miner and the blocker separately',()=>{
+  const {h,miner,haul,run}=setup();
+  const cpu=h.load('core.cpu'),m=h.load('core.memory').initialize();
+  m.profileTicks=1;cpu.begin(m,1);
+  cpu.measure('mining-access:'+miner.room.name,run,true);
+  cpu.finish(m);
+  const rows=cpu.report().profile.actors;
+  for(const c of [miner,haul]){
+    assert.ok(rows.some(a=>a.actor===c.name&&a.role===c.memory.role&&a.kind==='intent'&&a.calls===1));
+  }
+  assert.ok(rows.some(a=>a.actor===miner.name&&a.caller==='mining-access/mining.assign'));
+});

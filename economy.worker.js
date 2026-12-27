@@ -1,4 +1,5 @@
 'use strict';
+const cpu=require('core.cpu');
 
 const construction = require('economy.construction');
 const config = require('core.config');
@@ -32,8 +33,15 @@ function perform(creep, target, range, task, action, block) {
 function reachable(creep, targets, range, compare, verified) {
   const ordered = targets.slice().sort((a, b) => (compare && compare(a, b)) || creep.pos.getRangeTo(a) - creep.pos.getRangeTo(b));
   for (const target of ordered) {
-    if (creep.pos.inRangeTo(target, range) || verified?.(target)) return target;
-    const path = creep.pos.findPathTo(target.pos, { range, maxRooms: 1, ignoreCreeps: true, maxOps: 1500 });
+    if (creep.pos.inRangeTo(target, range)) return target;
+    if (verified?.(target)) {
+      cpu.hit('reach','worker.reachable',creep);
+      return target;
+    }
+    const path = cpu.probe('reach','worker.reachable',
+      ()=>creep.pos.findPathTo(target.pos, { range, maxRooms: 1, ignoreCreeps: true, maxOps: 1500 }),
+      ()=>[cpu.point(creep.pos),cpu.point(target.pos),range].join('/'),creep,
+      steps=>!steps.length || target.pos.getRangeTo(steps[steps.length-1].x,steps[steps.length-1].y)>range);
     const end = path[path.length - 1];
     if (end && Math.max(Math.abs(end.x - target.pos.x), Math.abs(end.y - target.pos.y)) <= range) return target;
   }

@@ -1,4 +1,5 @@
 'use strict';
+const cpu=require('core.cpu');
 const territory=require('territory.policy');
 const intel=require('territory.intel');
 
@@ -61,10 +62,13 @@ function find(from,to,m,home,user,kind,blocked){
   if(saved&&Game.time>=saved.tick&&Game.time-saved.tick<require('core.config').intervals.roomRoute&&saved.path.every(({room,exit},i)=>{
     const prev=i?saved.path[i-1].room:from;
     return Game.map.describeExits(prev)?.[exit]===room&&allowed(room,prev);
-  }))return saved.path;
+  })){
+    cpu.hit('routes','territory.find',undefined,from);
+    return saved.path;
+  }
   cache.delete(key);
-  const path=require('core.cpu').measure('routes',()=>Game.map.findRoute(from,to,
-    {routeCallback:(name,prev)=>allowed(name,prev)?1:Infinity}));
+  const path=cpu.probe('routes','territory.find',()=>Game.map.findRoute(from,to,
+    {routeCallback:(name,prev)=>allowed(name,prev)?1:Infinity}),()=>key,undefined,p=>!Array.isArray(p)||p[p.length-1]?.room!==to,from);
   if(!Array.isArray(path)||path[path.length-1]?.room!==to)return null;
   let previous=from;
   for(const step of path){

@@ -93,7 +93,10 @@ function run(creep,memory){
       memory.defense?.rooms[creep.room.name]?.lastThreat===Game.time||
       room.find(FIND_HOSTILE_CREEPS).some(threat.armed)||
       creep.room.find(FIND_HOSTILE_CREEPS).some(threat.armed);
-    if(!urgent&&retry?.key===key&&Game.time<retry.next)return;
+    if(!urgent&&retry?.key===key&&Game.time<retry.next){
+      require('core.cpu').hit('tiles','guard.backoff',creep);
+      return;
+    }
     const result=movement.move(creep,post,1,memory,true);
     creep.memory.lastMove=result;
     if(result===ERR_NO_PATH&&!urgent){
@@ -123,7 +126,7 @@ function run(creep,memory){
     const range=creep.pos.inRangeTo(target,3)&&!target.getActiveBodyparts(ATTACK)?2:3;
     if(creep.fatigue||creep.pos.inRangeTo(target,range))return;
     const path=movement.path(creep.pos,target.pos,range,memory,username,true,false,undefined,post);
-    if(path?.path.length)creep.memory.lastMove=creep.moveByPath(path.path);
+    if(path?.path.length)creep.memory.lastMove=require('core.cpu').probe('intent','guard.moveByPath',()=>creep.moveByPath(path.path),undefined,creep);
     return;
   }
   if(creep.pos.getRangeTo(post)===1)return;
@@ -134,6 +137,6 @@ function run(creep,memory){
     if((dx||dy)&&x>0&&x<49&&y>0&&y<49)goals.push({pos:new RoomPosition(x,y,room.name),range:0});
   }
   const path=movement.path(creep.pos,post,1,memory,username,true,false,goals,post);
-  if(path?.path.length)creep.memory.lastMove=creep.moveByPath(path.path);
+  if(path?.path.length)creep.memory.lastMove=require('core.cpu').probe('intent','guard.moveByPath',()=>creep.moveByPath(path.path),undefined,creep);
 }
 module.exports={plan,run};

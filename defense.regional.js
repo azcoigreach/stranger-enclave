@@ -22,12 +22,15 @@ function accessibility(memory,user){
   }).join('|');
 }
 /** @param {RoomPosition} from @param {RoomPosition} to @param {number} range
- * @param {BotMemory} memory @param {string} user @param {boolean} spawn */
-function travel(from,to,range,memory,user,spawn){
+ * @param {BotMemory} memory @param {string} user @param {boolean} spawn @param {Creep} [actor] */
+function travel(from,to,range,memory,user,spawn,actor){
   if(from.roomName===to.roomName&&from.inRangeTo(to,range))return 0;
   const key=[from.roomName,from.x,from.y,to.roomName,to.x,to.y,range,user].join('/');
   const old=spawn?routes.get(key):undefined;
-  if(old?.blocked!==undefined&&Game.time-old.tick<config.blockedRetry&&old.blocked===accessibility(memory,user))return Infinity;
+  if(old?.blocked!==undefined&&Game.time-old.tick<config.blockedRetry&&old.blocked===accessibility(memory,user)){
+    require('core.cpu').hit('tiles','defense.blocked',undefined,from.roomName);
+    return Infinity;
+  }
   if(old&&old.blocked===undefined&&Game.time-old.tick<config.routeTicks){
     const names=new Set(old.path.map(p=>p.roomName));
     let previous=from.roomName;
@@ -40,9 +43,12 @@ function travel(from,to,range,memory,user,spawn){
     if(routes.has(key)&&[...names].every(n=>(n===from.roomName||n===to.roomName||movement.safeTransit(n,memory,user))&&
       require('territory.routes').transit(n,memory)&&!Game.rooms[n]?.find(FIND_STRUCTURES).some(s=>
         s.structureType!==STRUCTURE_ROAD&&s.structureType!==STRUCTURE_CONTAINER&&!(s.structureType===STRUCTURE_RAMPART&&s.my)&&
-        old.path.some(p=>p.roomName===n&&p.x===s.pos.x&&p.y===s.pos.y))))return old.travel;
+        old.path.some(p=>p.roomName===n&&p.x===s.pos.x&&p.y===s.pos.y)))){
+      require('core.cpu').hit('tiles','defense.path',undefined,from.roomName);
+      return old.travel;
+    }
   }
-  const path=movement.path(from,to,range,memory,user,true);
+  const path=movement.path(from,to,range,memory,user,true,false,undefined,undefined,false,actor);
   const travel=path?Math.max(path.path.length,Math.ceil(path.cost/2)):Infinity;
   if(spawn){
     if(routes.size>=config.cacheSize)routes.clear();
@@ -134,7 +140,7 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user,deadline){
       threat.needsRecovery(c,profile,memory.intel[c.room.name]?.hostiles||[]))continue;
     const range=profile.attack&&!profile.ranged?1:3;
     if(profile.ttl<=config.reserveTicks)continue;
-    const distance=travel(c.pos,pos,range,memory,user,false);
+    const distance=travel(c.pos,pos,range,memory,user,false,c);
     if((guard||range===1&&!melee)&&distance>0)continue;
     const eta=Math.ceil((distance*Math.max(profile.move,profile.weight*2)+profile.fatigue)/profile.move);
     if(eta>=Math.min(profile.ttl-config.reserveTicks,target.ttl)||range===1&&distance>0&&!intercept&&eta>=towerUntil)continue;

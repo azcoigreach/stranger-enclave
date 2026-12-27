@@ -120,7 +120,7 @@ function update(colonies,memory){
       const own=threat.profile(c);
       const local=memory.intel[c.room.name]?.hostiles||[];
       if(threat.needsRecovery(c,own,local)||!threat.holds(own,profiles,0))return {c,own,travel:Infinity};
-      const path=movement.path(c.pos,target.pos,1,memory,username,true);
+      const path=movement.path(c.pos,target.pos,1,memory,username,true,false,undefined,undefined,false,c);
       const travel=path?Math.max(path.path.length,Math.ceil(path.cost/2)):Infinity;
       return {c,own,travel};
     }).filter(({own,travel})=>Number.isFinite(travel)&&threat.holds(own,profiles,travel))
