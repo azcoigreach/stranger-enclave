@@ -26,12 +26,13 @@ function perform(creep, target, range, task, action, block) {
 /** Returns a reachable target, ignoring temporary creep congestion.
  * @template {{pos: RoomPosition}} T @param {Creep} creep @param {T[]} targets @param {number} range
  * @param {(a:T,b:T)=>number} [compare]
+ * @param {(target:T)=>boolean} [verified] Reuse only after applying current priorities.
  * @returns {T | null}
  */
-function reachable(creep, targets, range, compare) {
+function reachable(creep, targets, range, compare, verified) {
   const ordered = targets.slice().sort((a, b) => (compare && compare(a, b)) || creep.pos.getRangeTo(a) - creep.pos.getRangeTo(b));
   for (const target of ordered) {
-    if (creep.pos.inRangeTo(target, range)) return target;
+    if (creep.pos.inRangeTo(target, range) || verified?.(target)) return target;
     const path = creep.pos.findPathTo(target.pos, { range, maxRooms: 1, ignoreCreeps: true, maxOps: 1500 });
     const end = path[path.length - 1];
     if (end && Math.max(Math.abs(end.x - target.pos.x), Math.abs(end.y - target.pos.y)) <= range) return target;
@@ -95,9 +96,25 @@ function run(creep, colony, block, deliveries) {
     const index = order.findIndex(type => type === site.structureType);
     return index < 0 ? order.length : index;
   };
-  const buildSite = () => reachable(creep, colony.sites, 3, focused
-    ? (a, b) => rank(a) - rank(b) || (b.progress || 0) - (a.progress || 0)
-    : undefined);
+  const buildSite = () => {
+    const {buildProof, task, motion, lastMove, moveGoal} = creep.memory;
+    const site = reachable(creep, colony.sites, 3, focused
+      ? (a, b) => rank(a) - rank(b) || (b.progress || 0) - (a.progress || 0)
+      : undefined, candidate => {
+        // Skip only the static reachability probe. Movement still owns traffic and safety.
+        const p = candidate.pos;
+        return !!buildProof && buildProof.id === candidate.id &&
+          Game.time >= buildProof.tick && Game.time - buildProof.tick < config.intervals.buildProof &&
+          task === 'BUILD' && lastMove === OK && motion?.tick === Game.time - 1 &&
+          moveGoal?.tick === motion.tick && moveGoal.roomName === p.roomName &&
+          moveGoal.x === p.x && moveGoal.y === p.y &&
+          creep.pos.getRangeTo(p) < Math.max(Math.abs(p.x-motion.x), Math.abs(p.y-motion.y));
+      });
+    if (!site || creep.pos.inRangeTo(site, 3)) delete creep.memory.buildProof;
+    else if (!buildProof || site.id !== buildProof.id || Game.time-buildProof.tick >= config.intervals.buildProof)
+      creep.memory.buildProof = {id:site.id,tick:Game.time};
+    return site;
+  };
   const upgrade = () => {
     const result = creep.upgradeController(colony.controller);
     if (result === OK && creep.pos.inRangeTo(colony.controller, 3)) (colony.upgraders ??= []).push(creep);

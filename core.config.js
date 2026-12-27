@@ -16,6 +16,7 @@ module.exports = Object.freeze({
   // Processing periods in game ticks. Deadlines, safety cutoffs, freshness
   // and economic measurement horizons are independent of this table.
   intervals: Object.freeze({
+    buildProof: 5, guardRetry: 5, guardRetryMax: 20,
     assessment: 10, recovery: 100, workforce: 10, profitability: 100,
     regional: 100, market: 100, ranking: 250, claimRetry: 25, childIncome: 300,
     planning: 25, passage: 10, wallSurvey: 100, wallProposal: 25,
@@ -24,6 +25,7 @@ module.exports = Object.freeze({
     survey: 25, claimSurvey: 500, roomRoute: 15, surveyPaths: 151,
     signApproach: 50, crewSample: 11, report: 100, alert: 100,
   }),
+  guardLocalAfterFailures: 3,
   maxWorkerUnits: 3,
   downgradeUrgency: 3000,
   storageWorkerRefillTicks: 15,

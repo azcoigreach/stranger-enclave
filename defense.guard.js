@@ -1,4 +1,5 @@
 'use strict';
+const config=require('core.config');
 const movement=require('defense.movement');
 const territory=require('territory.policy');
 const routes=require('territory.routes');
@@ -8,6 +9,21 @@ const threat=require('defense.threat');
 function needsGuard(room,memory){
   return room.controller?.my&&room.name!==memory.home&&territory.contains(room.name,memory.block)&&
     !room.find(FIND_STRUCTURES).some(s=>s.structureType===STRUCTURE_TOWER&&s.my);
+}
+
+/** @param {Room} room @param {BotMemory} memory */
+function guardPost(room,memory){
+  const spawn=Object.values(Game.spawns).find(s=>s.room.name===room.name);
+  const sites=room.find(FIND_MY_CONSTRUCTION_SITES);
+  const site=spawn?(sites.find(s=>s.structureType===STRUCTURE_TOWER)||sites[0]):
+    sites.find(s=>s.structureType===STRUCTURE_SPAWN);
+  const planned=memory.intel[room.name]?.claimSurvey?.site;
+  return {spawn,post:site?.pos||spawn?.pos||(planned?new RoomPosition(planned.x,planned.y,room.name):room.controller?.pos)};
+}
+
+/** @param {RoomPosition} origin @param {RoomPosition} post */
+function trip(origin,post){
+  return [origin.roomName,origin.x,origin.y,post.roomName,post.x,post.y].join('/');
 }
 
 /** Permit the owned destination during combat, but only surveyed safe transit rooms.
@@ -33,7 +49,12 @@ function planRoom(room,colonies,memory){
     const pending=s.spawning&&Memory.creeps?.[s.spawning.name];
     return pending?.role==='spawnGuard'&&pending.targetRoom===room.name;
   }))return;
-  const candidates=colonies.filter(c=>c.room.energyAvailable>=Math.min(1000,Math.floor(c.room.energyCapacityAvailable/200)*200)&&
+  const {post}=guardPost(room,memory);
+  const stranded=guards.filter(c=>c.room.name!==room.name&&post&&c.memory.guardRetry&&
+    c.memory.guardRetry.failures>=config.guardLocalAfterFailures&&c.memory.guardRetry.key===trip(c.pos,post));
+  // A failed traveler near expiry must not trigger another order from its blocked origin.
+  const candidates=colonies.filter(c=>!stranded.some(g=>g.room.name===c.room.name)&&
+    c.room.energyAvailable>=Math.min(1000,Math.floor(c.room.energyCapacityAvailable/200)*200)&&
     c.room.energyAvailable>=200&&c.spawns.some(s=>!s.spawning)&&
     !c.hostiles.some(threat.armed)&&!Object.values(memory.defense?.rooms||{}).some(i=>i.request?.sponsor===c.room.name||i.requests?.some(r=>r.sponsor===c.room.name)));
   const sources=candidates.flatMap(c=>{
@@ -45,7 +66,10 @@ function planRoom(room,colonies,memory){
   const pairs=Math.min(5,Math.floor(source.c.room.energyAvailable/200));
   const body=[...Array(pairs).fill(MOVE),...Array(pairs).fill(RANGED_ATTACK)];
   const lead=source.distance*50+body.length*CREEP_SPAWN_TIME+25;
-  if(guards.some(c=>c.getActiveBodyparts(RANGED_ATTACK)>0&&(c.ticksToLive||0)>lead))return;
+  // Only a ready local spawn can bypass a stranded guard. Never order a
+  // duplicate down the same unverified corridor on the strength of a timeout.
+  if(guards.some(c=>c.getActiveBodyparts(RANGED_ATTACK)>0&&(c.ticksToLive||0)>lead&&
+    (source.distance!==0||!stranded.includes(c))))return;
   return {role:'spawnGuard',body,priority:2.5,reason:'PROTECT_EXPANSION_ROOM',targetRoom:room.name,sponsor:source.c.room.name};
 }
 
@@ -54,22 +78,33 @@ function run(creep,memory){
   if(creep.spawning)return;
   const room=creep.memory.targetRoom&&Game.rooms[creep.memory.targetRoom];
   if(!room||!needsGuard(room,memory)){
+    delete creep.memory.guardRetry;
     creep.memory.role='defender';delete creep.memory.targetRoom;
     return;
   }
-  const spawn=Object.values(Game.spawns).find(s=>s.room.name===room.name);
-  const sites=room.find(FIND_MY_CONSTRUCTION_SITES);
-  const site=spawn?(sites.find(s=>s.structureType===STRUCTURE_TOWER)||sites[0]):
-    sites.find(s=>s.structureType===STRUCTURE_SPAWN);
-  const planned=memory.intel[room.name]?.claimSurvey?.site;
-  const post=site?.pos||spawn?.pos||(planned?new RoomPosition(planned.x,planned.y,room.name):room.controller?.pos);
+  const {post,spawn}=guardPost(room,memory);
   if(!post)return;
   const username=movement.username(creep,memory);
   if(creep.room.name!==room.name){
     creep.memory.task='TRAVEL_TO_GUARD_POST';
-    creep.memory.lastMove=movement.move(creep,post,1,memory,true);
+    const key=trip(creep.pos,post);
+    const retry=creep.memory.guardRetry;
+    const urgent=memory.defense?.rooms[room.name]?.lastThreat===Game.time||
+      memory.defense?.rooms[creep.room.name]?.lastThreat===Game.time||
+      room.find(FIND_HOSTILE_CREEPS).some(threat.armed)||
+      creep.room.find(FIND_HOSTILE_CREEPS).some(threat.armed);
+    if(!urgent&&retry?.key===key&&Game.time<retry.next)return;
+    const result=movement.move(creep,post,1,memory,true);
+    creep.memory.lastMove=result;
+    if(result===ERR_NO_PATH&&!urgent){
+      const failures=retry?.key===key?retry.failures+1:1;
+      const {guardRetry,guardRetryMax}=config.intervals;
+      const delay=Math.min(guardRetryMax,guardRetry*2**(failures-1));
+      creep.memory.guardRetry={key,failures,next:Game.time+delay};
+    }else if(result!==ERR_TIRED||retry?.key!==key)delete creep.memory.guardRetry;
     return;
   }
+  delete creep.memory.guardRetry;
   creep.memory.task=spawn?'GUARD_FIRST_TOWER':'GUARD_FIRST_SPAWN';
   const enemies=room.find(FIND_HOSTILE_CREEPS)
     .sort((a,b)=>post.getRangeTo(a)-post.getRangeTo(b)||a.hits-b.hits||a.id.localeCompare(b.id));

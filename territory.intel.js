@@ -1,6 +1,28 @@
 'use strict';
 const territory = require('territory.policy');
 
+/** Only raw terrain belongs here. One entry per observed source in the fixed block and ring.
+ * @type {Map<string,{x:number,y:number,room:string,tick:number,tiles:{x:number,y:number}[]}>} */
+const geometry = new Map();
+/** @param {Room} room @param {Source} source */
+function sourceTiles(room, source) {
+  const saved = geometry.get(source.id), pos = source.pos;
+  // Re-survey after a vision gap or an explicit repeat observation.
+  if (saved && saved.tick === Game.time-1 && saved.room === room.name && saved.x === pos.x && saved.y === pos.y) {
+    saved.tick = Game.time;
+    return saved.tiles;
+  }
+  const terrain = room.getTerrain(), tiles = [];
+  for (let x = Math.max(1,pos.x-1); x <= Math.min(48,pos.x+1); x++) {
+    for (let y = Math.max(1,pos.y-1); y <= Math.min(48,pos.y+1); y++) {
+      if (x === pos.x && y === pos.y || terrain.get(x,y) & TERRAIN_MASK_WALL) continue;
+      tiles.push({x,y});
+    }
+  }
+  geometry.set(source.id,{x:pos.x,y:pos.y,room:room.name,tick:Game.time,tiles});
+  return tiles;
+}
+
 /** Persist only observed facts. Unknown rooms never acquire invented safety or sources.
  * @param {Room} room @param {BotMemory} memory
  */
@@ -13,7 +35,12 @@ function observe(room, memory) {
   for (const creep of hostiles) for (const part of creep.body) if (part.hits > 0) hostileParts[part.type] = (hostileParts[part.type] || 0) + 1;
   const npc = structures.some(s => s.structureType === STRUCTURE_KEEPER_LAIR || s.structureType === STRUCTURE_INVADER_CORE);
   const previous = memory.intel[room.name];
-  const terrain = room.getTerrain();
+  // A single pass replaces an entire structure scan for every source neighbor.
+  const blocked = new Set();
+  for (const s of structures) {
+    if (s.structureType !== STRUCTURE_ROAD && s.structureType !== STRUCTURE_CONTAINER &&
+        !(s.structureType === STRUCTURE_RAMPART && s.my)) blocked.add(s.pos.y*50+s.pos.x);
+  }
   const node=structures.find(s=>String(s.structureType)==='terminalNode');
   const ruin=!node && typeof STRUCTURE_TERMINAL_NODE!=='undefined' &&
     room.find(FIND_RUINS).find(r=>String(r.structure.structureType)==='terminalNode');
@@ -32,15 +59,7 @@ function observe(room, memory) {
     hostiles: hostiles.map(c => require('defense.threat').profile(c)).sort((a,b)=>a.id.localeCompare(b.id)),
     unsafeUntil: hostiles.some(require('defense.threat').armed) || npc ? Game.time + 1500 : (previous && previous.unsafeUntil || 0),
     sources: room.find(FIND_SOURCES).map(source => {
-      const slots = [];
-      for (let x = Math.max(1,source.pos.x-1); x <= Math.min(48,source.pos.x+1); x++) {
-        for (let y = Math.max(1,source.pos.y-1); y <= Math.min(48,source.pos.y+1); y++) {
-          if (x === source.pos.x && y === source.pos.y || terrain.get(x,y) & TERRAIN_MASK_WALL) continue;
-          if (structures.some(s => s.pos.x === x && s.pos.y === y && s.structureType !== STRUCTURE_ROAD &&
-            s.structureType !== STRUCTURE_CONTAINER && !(s.structureType === STRUCTURE_RAMPART && s.my))) continue;
-          slots.push({x,y});
-        }
-      }
+      const slots = sourceTiles(room, source).filter(p => !blocked.has(p.y*50+p.x));
       return {id:source.id, x:source.pos.x, y:source.pos.y, capacity:source.energyCapacity, slots};
     }).sort((a,b) => a.id.localeCompare(b.id)),
   };

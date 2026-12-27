@@ -79,3 +79,42 @@ test('after a controller delivery gap a hauler refills the protected upgrader an
   assert.equal(run(hauler, jobs)[0].target, workers[0]);
   assert.equal(run(secondHauler, jobs)[0].target, workers[1]);
 });
+
+test('a progressing builder reuses reachability only while the same site wins', () => {
+  const {h,room,workers,sites,run}=setup(),c=workers[1];
+  c.actionResults.build=h.constants.ERR_NOT_IN_RANGE;
+  let probes=0;
+  function step(x){
+    h.Game.time++;
+    c.pos=position(x,25,room.name);
+    const search=c.pos.findPathTo.bind(c.pos);
+    c.pos.findPathTo=(target,opts)=>{
+      if(opts?.range===3)probes++;
+      return search(target,opts);
+    };
+    const calls=run(c);
+    assert.ok(calls.some(a=>a.action==='move'));
+    h.persistMemory();
+    return calls.find(a=>a.action==='build')?.target.id;
+  }
+  assert.equal(step(10),'tower');
+  assert.equal(step(11),'tower');
+  assert.equal(step(12),'tower');
+  assert.equal(probes,1);
+  assert.equal(step(13),'tower');
+  assert.equal(step(14),'tower');
+  assert.equal(probes,1);
+  assert.equal(step(15),'tower');
+  assert.equal(probes,2,'a progressing worker still rechecks at the deadline');
+  assert.equal(step(15),'tower');
+  assert.equal(probes,3,'stationary workers recheck');
+  sites.pop();
+  assert.equal(step(16),'extension');
+  assert.equal(probes,4,'the next site needs a new proof');
+  room.controller.ticksToDowngrade=100;
+  h.Game.time++;
+  const emergency=run(c);
+  assert.equal(c.memory.task,'MOVE_UPGRADE_STATION');
+  assert.ok(emergency.some(a=>a.action==='move' && a.target.inRangeTo(room.controller,3)));
+  assert.ok(!emergency.some(a=>a.action==='build'));
+});
