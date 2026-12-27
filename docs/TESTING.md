@@ -372,6 +372,19 @@ For historical controls substitute `37257d3` and `960bdc8` as detached bases and
 
 `trace` wraps selected functions in the disposable VM and records exclusive CPU and operation counts. `profile` uses the deployed-code profiler for the first 100 ticks. `quiet` skips the dedicated remote CPU timing calls only. `poll` times a serialized scout report and all room policy queries outside the loop every 100 ticks. It makes no external calls. Compare totals, gameplay, deferrals and bucket intervals with the [reference results](validation/2026-12-25-cpu.md). Investigate any gap or alert before comparing runs.
 
+### Phase 1 defense and 15-room traces (#148)
+
+The paired check uses the modules stored in each private launcher's database to identify regional defense. Before #152 the siege had to produce `NO_AFFORDABLE_COUNTER`. For the current 12-room seed, require `PROTECT_ASSETS` on contact, attack events after both injections, clearance verification and a later safe route. The event counter covers the whole simulated world. It cannot identify a specific tower or prove a kill. Run `python3 -B tests/test_cpu_replay.py` to test missing responses, incorrect ordering and legacy behavior.
+
+For a separate short comparison at the live room count, use the same candidate fixture on both sides. Use a detached baseline at `58b0593` (0.2.152) in `$lab/base` and a detached candidate at `46303e8` (0.2.170) in `$lab/subject`. The instrumented trace is a diagnostic. The 1,500-tick paired acceptance run above still uses the 12-room workload and normal mode. The 15-room trace adds three RCL4 rooms with a low-stock receiver in the original block.
+
+```sh
+fixture="$PWD/tests/fixtures/cpu-world.py"
+python3 "$lab/base/tools/run-private-world.py" "$server" "$fixture" "$lab/base15" trace-15 35614 120
+python3 "$lab/subject/tools/run-private-world.py" "$server" "$fixture" "$lab/subject15" trace-15 35616 120
+python3 tools/check-cpu.py "$lab/base15" "$lab/subject15"
+```
+
 ### Processing schedules (#148)
 
 See [CPU tuning](CPU_TUNING.md) and [validation](validation/2026-12-25-schedules.md). Use a stock launcher path, fresh private directories and unused loopback ports. The base and topic must both run the topic fixture. No live connection is required.

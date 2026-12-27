@@ -17,12 +17,29 @@ def timing(rows):
                 peak=round(values[-1], 2), above=sum(v > target for v in values))
 
 
+def verify_defense(rows, regional):
+    """The fixture injects the first raid after tick 900 and the siege after 1000."""
+    assert rows[901].get('hit', 0) > 0, 'no attack event after the first raid'
+    if not regional:
+        assert any(r.get('siege') == 'NO_AFFORDABLE_COUNTER' for r in rows[1000:1220]), (
+            'missing legacy siege response')
+        return
+
+    # Regional defense (#152) replaced the old generic hold in owned rooms.
+    assert rows[1000].get('siege') == 'PROTECT_ASSETS', 'no asset protection on contact'
+    assert rows[1001].get('hit', 0) > 0, 'no attack event following siege contact'
+    verifying = next((r['t'] for r in rows[1001:1220] if r.get('siege') == 'VERIFYING_CLEARANCE'), None)
+    assert verifying is not None, 'missing clearance verification'
+    assert any(r.get('siege') == 'FRESH_SAFE_ROUTE' for r in rows[verifying:]), (
+        'no confirmed safe route after clearance verification')
+
+
 def analyze(path, paired):
     rows = [json.loads(s) for s in (path / 'samples.jsonl').read_text().splitlines()]
     assert rows and all(r['t'] == i for i, r in enumerate(rows, 1)), 'missing or duplicate ticks'
     assert not (path / 'errors.log').exists() and not any(r['alerts'] for r in rows)
     scale = rows[0]['rooms']
-    assert scale in (12, 13, 20, 24)
+    assert scale in (12, 13, 15, 20, 24)
     assert all(r['rooms'] == scale and r['limit'] == 260 for r in rows)
     last = rows[-1]
     bucket = [r['bucket'] for r in rows]
@@ -97,20 +114,28 @@ def analyze(path, paired):
                                and o.get('ageTime', 0) >= 1500 and o['ageTime'] - 1500 <= 1300)
         stats['localBy1300'] = {role: replacements[role] for role in ['miner', 'hauler', 'worker']}
         assert all(stats['localBy1300'].values())
-        assert stats['sequence'] > 100 and rows[901]['hit'] and stats['siege']['NO_AFFORDABLE_COUNTER']
+        assert stats['sequence'] > 100
+        modules = next(c['modules'] for c in tables['users.code'] if 'bot' in c['modules'])
+        stats['regionalDefense'] = 'defense$DOT$regional' in modules or 'defense.regional' in modules
+        verify_defense(rows, stats['regionalDefense'])
         assert stats['oldestWait'] <= 25 + 3 * scale + 1
     return stats
 
 
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('world', type=Path, nargs='+')
-parser.add_argument('--paired', action='store_true', help='require full 1500-tick exercise in both worlds')
-args = parser.parse_args()
-if args.paired and len(args.world) != 2:
-    parser.error('supply baseline and candidate directories')
-reports = [analyze(directory, args.paired) for directory in args.world]
-if args.paired:
-    for key in ('ticks', 'rooms', 'target'):
-        assert reports[0]['all'][key] == reports[1]['all'][key]
-for directory, report in zip(args.world, reports):
-    print(directory.name, json.dumps(report))
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('world', type=Path, nargs='+')
+    parser.add_argument('--paired', action='store_true', help='require full 1500-tick exercise in both worlds')
+    args = parser.parse_args()
+    if args.paired and len(args.world) != 2:
+        parser.error('supply baseline and candidate directories')
+    reports = [analyze(directory, args.paired) for directory in args.world]
+    if args.paired:
+        for key in ('ticks', 'rooms', 'target'):
+            assert reports[0]['all'][key] == reports[1]['all'][key]
+    for directory, report in zip(args.world, reports):
+        print(directory.name, json.dumps(report))
+
+
+if __name__ == '__main__':
+    main()
