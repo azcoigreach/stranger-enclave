@@ -101,3 +101,34 @@ test('completed structures and duplicate plan entries do not consume the overlay
   assert.deepEqual(marks,['T','R']);
   assert.equal(checks,1);
 });
+
+test('a partial overlay resumes across suppression and reset and clears its wait after a complete pass',()=>{
+  const {h,home}=world(),room=home.room,marks=[];
+  room.visual={text:(_,x)=>marks.push(x)};
+  const batch=h.load('core.config').pressure.visualBatch;
+  const record={layout:{buildings:Array.from({length:batch+3},(_,i)=>({x:i+1,y:15,type:'tower'}))}};
+  const key='visual:'+room.name;
+  for(let t=1;t<=4;t++){
+    h.Game.time=t;
+    if(t===2)h.reset();
+    const cpu=h.load('core.cpu'),m=h.Memory.enclave;
+    const colony=h.load('colony.snapshot').create(room);
+    h.Game.cpu.bucket=t===2?500:10000;
+    marks.length=0;
+    cpu.begin(m,1);
+    const schedule=cpu.scheduler(m);
+    schedule.visual(room.name,(allowed,offset)=>h.load('planning.visual').draw(colony,record,
+      ()=>allowed()&&(t===4||marks.length<batch),offset));
+    cpu.finish(m);
+    if(t<4){
+      assert.equal(m.cpu.deferred[key].reason,t===2?'LOW_BUCKET':'VISUAL_PARTIAL');
+      assert.equal(cpu.report().schedule[key].age,t-1);
+    }else{
+      assert.equal(m.cpu.deferred[key],undefined);
+      assert.equal(marks.length,batch+3);
+    }
+    if(t===1)assert.equal(marks.length,batch);
+    if(t===2)assert.deepEqual(marks,[]);
+    if(t===3)assert.deepEqual(marks.slice(0,3),[batch+1,batch+2,batch+3]);
+  }
+});

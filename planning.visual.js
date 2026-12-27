@@ -5,8 +5,8 @@ const labels = {spawn:'Sp',extension:'E',tower:'T',storage:'St',link:'Li',lab:'L
   constructedWall:'W',rampart:'R'};
 
 /** Draw the unbuilt portion of the adopted plan. A site remains visible until it becomes a structure.
- * @param {ColonySnapshot} colony @param {ColonyRecord} record @param {()=>boolean} [allowed] */
-function draw(colony,record,allowed) {
+ * @param {ColonySnapshot} colony @param {ColonyRecord} record @param {()=>boolean} [allowed] @param {number} [offset] */
+function draw(colony,record,allowed,offset=0) {
   const batch=require('core.config').pressure.visualBatch;
   let checked=0;
   const visual=colony.room.visual;
@@ -20,10 +20,14 @@ function draw(colony,record,allowed) {
   const links=record.links ? [record.links.hub,record.links.controller].map(p=>({...p,type:STRUCTURE_LINK})) : [];
   // The perimeter already supplies all authorized barriers, including any in the historical layout.
   const established=(record.layout?.buildings||[]).filter(p=>p.type!==STRUCTURE_WALL && p.type!==STRUCTURE_RAMPART);
-  for (const p of [...established,...mature,...links,...(perimeter?.tiles||[])]) {
+  const plan=[...established,...mature,...links,...(perimeter?.tiles||[])];
+  // Re-evaluate completed structures and duplicates even when resuming.
+  for(let i=0;i<plan.length;i++){
+    const index=(offset+i)%plan.length;
+    const p=plan[index];
     const id=key(p.type,p);
     if (drawn.has(id)) continue;
-    if(allowed && checked++%batch===0 && !allowed())return;
+    if(allowed && checked++%batch===0 && !allowed())return index;
     drawn.add(id);
     const color=sites.has(id)?'#ffe083':p.type===STRUCTURE_WALL?'#eb9090':p.type===STRUCTURE_RAMPART?'#78e8a6':'#90d8ff';
     visual.text(labels[p.type] || p.type.slice(0,2),p.x,p.y+0.17,{font:0.46,color,stroke:'#15212c',strokeWidth:0.08,opacity:0.85});

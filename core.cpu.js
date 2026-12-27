@@ -309,6 +309,23 @@ function scheduler(memory) {
     if(!name)(cpu.last ||= {})[job]=Game.time;
     return true;
   };
+  /** The offset is only a starting point. Draw up to one full cycle of
+   * the current plan, even if its contents have changed since the last tick.
+   * @param {string} name @param {(allowed:()=>boolean,offset:number)=>number|undefined} draw */
+  schedule.visual=(name,draw)=>{
+    const key='visual:'+name;
+    const previous=prior[key];
+    /** @type {number|undefined} */
+    let cursor;
+    if(!schedule(key,allowed=>{cursor=draw(allowed,previous?.cursor ?? 0);})){
+      if(previous?.cursor!==undefined)cpu.deferred[key].cursor=previous.cursor;
+      return;
+    }
+    if(cursor!==undefined){
+      cpu.deferred[key]={since:previous?.since ?? Game.time,reason:'VISUAL_PARTIAL',cursor};
+      stats(key).deferred++;
+    }
+  };
   schedule.late=()=>{
     const measured=Game.cpu.getUsed()-beginEarly-earlyOptional;
     pressure.early=Math.max(cfg.earlyFloor,measured,pressure.early*cfg.reserveDecay);

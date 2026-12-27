@@ -196,8 +196,14 @@ module.exports.loop = function loop() {
   for(let i=0;i<colonies.length;i++){
     const colony=colonies[(Game.time+i)%colonies.length];
     const name=colony.room.name;
-    schedule('visual:'+name,allowed=>runtime.guard(memory,'visual:'+name,()=>
-      require('planning.visual').draw(colony,memory.colonies[name],allowed)));
+    schedule.visual(name,(allowed,offset)=>{
+      /** @type {number|undefined} */
+      let next;
+      runtime.guard(memory,'visual:'+name,()=>{
+        next=require('planning.visual').draw(colony,memory.colonies[name],allowed,offset);
+      });
+      return next;
+    });
   }
   cpu.finish(memory);
 };
