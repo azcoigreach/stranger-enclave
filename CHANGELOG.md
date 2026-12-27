@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.168]
+
 - Bound repeated guard route failures and allow a local replacement for a stranded guard. Reuse building reachability while advancing and source terrain during continuous vision. See [validation and follow-up work](docs/OVERMIND_REVIEW.md) for #155 and #148.
+
+[PR #168](https://github.com/azcoigreach/stranger-enclave/pull/168)
 
 ## [0.2.167]
 
