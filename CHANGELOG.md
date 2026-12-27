@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.3.179]
+
+- Start the 0.3 development series from the published v0.2 release. Carry forward CPU checks for pull requests and phase reviews (#175). No gameplay or Memory changes.
+
+[PR #179](https://github.com/azcoigreach/stranger-enclave/pull/179)
+
 ## [0.2.178]
 
 - Check actual open and closed milestone items before publishing when GitHub summary counters lag (#177).
