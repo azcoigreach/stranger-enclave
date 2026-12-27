@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Publish the Phase 1 CPU stabilization and diagnostics release. Track CPU impact in future PRs and compare each phase against the room budget and shard allocation (#175).
+
 ## [0.2.173]
 
 - Delay repeat attempts after inconclusive access searches or failed perimeter designs. Recheck safety and changes to blocked entrances before resuming work (#172).
