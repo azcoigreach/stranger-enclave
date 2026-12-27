@@ -5,7 +5,7 @@ homes = dict(zip(['W7N6','W8N6','W9N6','W9N5','W9N4','W8N4','W7N4','W6N4','W5N4'
                  [6,6,6,5,4,4,5,4,3,4,4,3]))
 # Keep the original 12-room regression available. Add a low-stock regional receiver.
 scale = int(variant.split('-')[-1]) if '-' in variant else 12
-assert scale in (12, 13, 20, 24)
+assert scale in (12, 13, 15, 20, 24)
 extra = ['W6N6','W5N6','W4N6','W3N6','W2N6','W2N5','W2N4','W2N3','W3N3','W4N3','W5N3','W6N3']
 homes.update(dict.fromkeys(extra[:scale-12], 4))
 mines = ['W7N7','W8N7','W9N7','W9N3','W8N3']

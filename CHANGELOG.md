@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Validate regional defense in private CPU replays and enable 15-room diagnostic traces (#148). No game logic changes.
+
 ## [0.2.170]
 
 - Reserve CPU for mandatory work, run building overlays last without borrowing, and report scheduler pressure, cost and recovery in cpuReport() (#157).
