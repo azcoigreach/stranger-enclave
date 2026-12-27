@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.3.183]
+
 - Keep builders, engineers and general workers on their chosen destinations through travel and resets. Recheck priorities, stock and access before acting (#159).
+
+[PR #183](https://github.com/azcoigreach/stranger-enclave/pull/183)
 
 ## [0.3.182]
 
