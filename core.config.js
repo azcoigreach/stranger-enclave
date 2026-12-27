@@ -6,6 +6,11 @@ module.exports = Object.freeze({
   baseCpu: 20,
   cpuPerRoom: 10,
   emergencyCpu: 5,
+  pressure: Object.freeze({
+    smoothing: 0.15, reserveDecay: 0.9, reserveFloor: 1, earlyFloor: 4,
+    visualCutoff: 0.95, visualResume: 0.85, bucketCutoff: 4000, bucketResume: 6000,
+    visualBatch: 16,
+  }),
   overdueCpu: 5,
   maxDeferral: 25, // ticks before the oldest waiting job can borrow CPU
   profileLimit: 100,

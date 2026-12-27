@@ -198,9 +198,9 @@ function next(category,name,tick){
   return tick+(phase(category,name)-tick%period+period)%period;
 }
 
-// Counts since global reset. Only optional profiling samples CPU or serializes
-// timing totals. Scheduled timings are inclusive and separate from the ledger.
-/** @typedef {{executions:number,last?:number,next?:number,forced:number,reason?:string,deferred:number,interval:number}} Activity */
+// Counts and the last admission cost live on the heap. Only optional
+// profiling serializes job timing totals. Job costs overlap the ledger.
+/** @typedef {{executions:number,last?:number,lastCpu?:number,next?:number,forced:number,reason?:string,deferred:number,interval:number}} Activity */
 /** @type {Map<string,Activity>} */
 const activity=new Map();
 let since=0;
@@ -238,8 +238,17 @@ function scheduler(memory) {
   if (!memory.cpu) throw new Error('CPU budget not initialized');
   const cpu=memory.cpu;
   const prior = cpu.deferred;
+  const cfg=config.pressure;
+  const pressure=cpu.pressure ||= {average:0,early:cfg.earlyFloor,tail:cfg.reserveFloor,suppressed:false};
+  const limitRatio=pressure.suppressed?cfg.visualResume:cfg.visualCutoff;
+  const bucketFloor=pressure.suppressed?cfg.bucketResume:cfg.bucketCutoff;
+  pressure.suppressed=pressure.average>=cpu.target*limitRatio || Game.cpu.bucket<bucketFloor;
+  const beginEarly=Game.cpu.getUsed();
+  let earlyOptional=0,reportStart=0;
+  // Only unfinished mandatory phases contribute to admission reserves.
+  let reserve=pressure.early+pressure.tail;
   cpu.deferred = {};
-  const aged = Object.keys(prior).filter(k => Game.time - prior[k].since >= config.maxDeferral)
+  const aged = Object.keys(prior).filter(k => !k.startsWith('visual:') && Game.time - prior[k].since >= config.maxDeferral)
     .sort((a,b) => prior[a].since - prior[b].since || a.localeCompare(b));
   // A market bid held at the stricter early ceiling cannot block late work.
   const oldest=aged[0];
@@ -249,20 +258,34 @@ function scheduler(memory) {
    * @param {string} [force] @param {number} [eligible] @param {boolean} [early] */
   function schedule(job, run, force, eligible, early=false) {
     const start = Game.cpu.getUsed();
-    const ceiling=Math.min(Game.cpu.tickLimit-config.emergencyCpu,early?Game.cpu.limit*config.optionalCpuFraction:Infinity);
-    const borrow=!borrowed && (job===oldest || !early && job===late);
-    const limit = Math.min(ceiling, borrow ? Math.max(cpu.target, start + config.overdueCpu) : cpu.target);
-    const allowed = () => Game.cpu.bucket >= config.minimumBucket && Game.cpu.getUsed() < limit;
+    const visual=job.startsWith('visual:');
+    const hard=Game.cpu.tickLimit-config.emergencyCpu-reserve;
+    const ceiling=Math.min(hard,early?Game.cpu.limit*config.optionalCpuFraction:Infinity);
+    const borrow=!visual && !borrowed && (job===oldest || !early && job===late);
+    const normal=cpu.target-reserve;
+    const soft=visual?cpu.target*cfg.visualCutoff-reserve:normal;
+    const limit=Math.min(ceiling,borrow ? Math.max(normal,start+config.overdueCpu) : soft);
+    const allowed=()=>Game.cpu.bucket>=config.minimumBucket && !(visual&&pressure.suppressed) && Game.cpu.getUsed()<limit;
+    const row=stats(job);
     if (!allowed()) {
-      const row=stats(job);
       row.deferred++;
       row.next=Game.time+1;
       cpu.deferred[job] = {since:prior[job]?.since ?? Game.time,force:force || prior[job]?.force,
-        reason:Game.cpu.bucket < config.minimumBucket ? 'LOW_BUCKET' : start >= Game.cpu.tickLimit-config.emergencyCpu ? 'TICK_LIMIT' : 'ROOM_BUDGET'};
+        reason:Game.cpu.bucket<config.minimumBucket ? 'LOW_BUCKET' : start>=hard ? 'TICK_LIMIT' :
+          visual&&pressure.suppressed ? 'VISUAL_PRESSURE' : start>=cpu.target ? 'ROOM_BUDGET' :
+          early&&start>=Game.cpu.limit*config.optionalCpuFraction ? 'EARLY_LIMIT' :
+          visual&&start>=soft ? 'VISUAL_LIMIT' : 'MANDATORY_RESERVE'};
       return false;
     }
-    if(start>=cpu.target)borrowed=true;
-    track(job,()=>run(allowed),force || prior[job]?.force,eligible);
+    if(borrow && start+config.overdueCpu>normal)borrowed=true;
+    const before=Game.cpu.getUsed();
+    const reason=force || prior[job]?.force;
+    row.reason=reason || (borrow&&start>=normal?'OVERDUE':prior[job]?'RETRY':'DUE');
+    try{track(job,()=>run(allowed),reason,eligible ?? Game.time+1);}
+    finally{
+      row.lastCpu=Game.cpu.getUsed()-before;
+      if(early)earlyOptional+=row.lastCpu;
+    }
     return true;
   }
   /** @param {Category} category @param {string|undefined} name
@@ -286,6 +309,33 @@ function scheduler(memory) {
     if(!name)(cpu.last ||= {})[job]=Game.time;
     return true;
   };
+  /** The offset is only a starting point. Draw up to one full cycle of
+   * the current plan, even if its contents have changed since the last tick.
+   * @param {string} name @param {(allowed:()=>boolean,offset:number)=>number|undefined} draw */
+  schedule.visual=(name,draw)=>{
+    const key='visual:'+name;
+    const previous=prior[key];
+    /** @type {number|undefined} */
+    let cursor;
+    if(!schedule(key,allowed=>{cursor=draw(allowed,previous?.cursor ?? 0);})){
+      if(previous?.cursor!==undefined)cpu.deferred[key].cursor=previous.cursor;
+      return;
+    }
+    if(cursor!==undefined){
+      cpu.deferred[key]={since:previous?.since ?? Game.time,reason:'VISUAL_PARTIAL',cursor};
+      stats(key).deferred++;
+    }
+  };
+  schedule.late=()=>{
+    const measured=Game.cpu.getUsed()-beginEarly-earlyOptional;
+    pressure.early=Math.max(cfg.earlyFloor,measured,pressure.early*cfg.reserveDecay);
+    reserve=pressure.tail;
+  };
+  schedule.reporting=()=>{reportStart=Game.cpu.getUsed();};
+  schedule.cosmetics=()=>{
+    pressure.tail=Math.max(cfg.reserveFloor,Game.cpu.getUsed()-reportStart,pressure.tail*cfg.reserveDecay);
+    reserve=cfg.reserveFloor;
+  };
   return schedule;
 }
 
@@ -308,6 +358,9 @@ function finish(memory) {
     profile.unattributed += used - accounted;
     profile = undefined;
   }
+  const pressure=memory.cpu?.pressure;
+  if(pressure)pressure.average=pressure.average>0?
+    pressure.average+(used-pressure.average)*config.pressure.smoothing:used;
   const sample = memory.samples[memory.samples.length - 1];
   if (sample?.tick === Game.time) sample.cpu = used;
 }
@@ -339,7 +392,9 @@ function report() {
   const s = m.samples, last = s[s.length-1];
   const schedule=Object.fromEntries(Array.from(activity,([key,row])=>{
     const p=m.cpu?.profile,sample=p?.jobs?.[key];
-    return [key,{...row,perExecution:sample ? sample.cpu/sample.count : null,
+    const waiting=m.cpu?.deferred[key];
+    return [key,{...row,age:waiting?Game.time-waiting.since:0,
+      reason:waiting?.reason ?? row.reason,perExecution:sample ? sample.cpu/sample.count : null,
       perTick:sample && p ? sample.cpu/p.ticks : null}];
   }));
   // Console only. RawMemory is the most recently loaded serialized input.

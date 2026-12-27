@@ -136,7 +136,7 @@ test('soft budget ages jobs across resets while bucket and tick headroom stay ma
     cpu.finish(m);
     h.persistMemory();
   }
-  assert.deepEqual(calls,[['claim-ranking',28],['planning:W5N1',29],['visual:W5N1',30]]);
+  assert.deepEqual(calls,[['claim-ranking',28],['planning:W5N1',29]]);
 });
 
 test('over-budget essential work runs and deferred construction retries off cadence',()=>{
@@ -152,7 +152,9 @@ test('over-budget essential work runs and deferred construction retries off cade
   objects[h.constants.FIND_STRUCTURES].pop();
   h.Game.time=13;h.reset();h.Game.cpu.getUsed=()=>1;h.tick();
   assert.deepEqual(room.siteCalls,[{x:29,y:26,type:'extension'}]);
-  assert.deepEqual(Object.keys(h.context.cpuReport().deferred),[]);
+  const pending=h.context.cpuReport().deferred;
+  assert.deepEqual(Object.keys(pending),['visual:W5N1']);
+  assert.equal(pending['visual:W5N1'].reason,'VISUAL_PRESSURE');
 });
 
 test('station geometry survives a same-size handoff and invalidates on new obstacles',()=>{

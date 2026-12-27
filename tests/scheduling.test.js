@@ -207,7 +207,8 @@ test('over-budget early safety gates cannot starve overdue late work',()=>{
     cpu.begin(m,1);
     const schedule=cpu.scheduler(m);
     schedule.periodic('market',undefined,()=>assert.fail('must preserve 70% ceiling'));
-    schedule('visual:W5N1',()=>calls.push(tick));
+    schedule('visual:W5N1',()=>assert.fail('visuals cannot borrow'));
+    schedule('planning:W5N1',()=>calls.push(tick));
     cpu.finish(m);
   }
   assert.deepEqual(calls,[26]);
