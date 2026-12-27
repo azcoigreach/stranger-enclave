@@ -142,3 +142,82 @@ test('a wounded expansion guard fires while withdrawing from an armed intruder a
   assert.ok(c.calls.some(call=>call.action==='rangedAttack'&&call.target===attacker));
   assert.ok(c.calls.some(call=>call.action==='path'&&call.path[0]===next));
 });
+
+function stranded(){
+  const w=claim(),{h,remote}=w;
+  w.observe();
+  const c=defender(w,['move','ranged_attack'],'traveler');
+  Object.assign(c.memory,{role:'spawnGuard',targetRoom:remote.room.name});
+  c.ticksToLive=1200;
+  let searches=0;
+  function fail(){
+    h.context.PathFinder.search=()=>{searches++;return {incomplete:true,path:[position(21,20,c.room.name)]};};
+  }
+  fail();
+  const run=()=>h.load('defense.guard').run(c,h.Memory.enclave);
+  return {...w,c,run,fail,count:()=>searches};
+}
+
+test('unchanged failed guard trips back off through resets and retry successfully',()=>{
+  const w=stranded(),{h,c}=w;
+  for(let i=0;i<30;i++){
+    if(i===2){w.reset();w.fail();}
+    w.run();h.persistMemory();h.Game.time++;
+  }
+  assert.equal(w.count(),3); // 0, 5, 15. Next retry at 35.
+  assert.equal(c.calls.length,0);
+  assert.equal(c.memory.moveReason,'NO_COMPLETE_ROUTE');
+  h.Game.time+=5;w.reset();w.run();
+  assert.equal(c.memory.moveReason,'FOLLOW_ROUTE');
+  assert.equal(c.memory.guardRetry,undefined);
+});
+
+test('post changes, displacement and armed contact wake a waiting guard immediately',()=>{
+  const w=stranded(),{h,c,site,remote}=w;
+  w.run();h.Game.time++;site.pos=position(24,21,remote.room.name);w.run();
+  assert.equal(w.count(),2);
+  h.Game.time++;c.pos=position(15,12,c.room.name);w.run();
+  assert.equal(w.count(),3);
+  h.Game.time++;enemy(w,remote);w.run();
+  assert.equal(w.count(),4);
+  h.Game.time++;remote.controller.my=false;w.run();
+  assert.equal(c.memory.role,'defender');assert.equal(c.memory.guardRetry,undefined);
+});
+
+test('repeated failed transit permits a local guard without another stranded remote order',()=>{
+  const w=stranded(),{h,remote,home}=w;
+  const plan=()=>h.load('defense.guard').plan([home,remote].map(r=>h.load('colony.snapshot').create(r.room)),h.Memory.enclave);
+  for(let i=0;i<16;i++){w.run();h.Game.time++;}
+  assert.equal(plan(),undefined);
+  remote.objects[h.constants.FIND_STRUCTURES]=[remote.spawn];
+  h.Game.spawns[remote.spawn.name]=remote.spawn;
+  remote.room.energyAvailable=remote.room.energyCapacityAvailable=300;
+  assert.equal(plan()?.sponsor,remote.room.name);
+  const local=defender(w,['move','ranged_attack'],'local',remote);
+  Object.assign(local.memory,{role:'spawnGuard',targetRoom:remote.room.name});
+  local.ticksToLive=1200;
+  assert.equal(plan(),undefined);
+});
+
+test('a stale failure cannot bypass a traveling guard after displacement or a changed post',()=>{
+  const w=stranded(),{h,c,remote,site}=w;
+  remote.objects[h.constants.FIND_STRUCTURES]=[remote.spawn];
+  h.Game.spawns[remote.spawn.name]=remote.spawn;
+  remote.room.energyAvailable=remote.room.energyCapacityAvailable=300;
+  const plan=()=>h.load('defense.guard').plan([w.home,remote].map(r=>h.load('colony.snapshot').create(r.room)),h.Memory.enclave);
+  for(let i=0;i<16;i++){w.run();h.Game.time++;}
+  assert.equal(plan()?.sponsor,remote.room.name);
+  const origin=c.pos;
+  c.pos=position(21,21,c.room.name);
+  assert.equal(plan(),undefined);
+  c.pos=origin;
+  site.pos=position(30,30,remote.room.name);
+  assert.equal(plan(),undefined);
+});
+
+test('a short-lived guard stuck at home cannot trigger a duplicate trip from that spawn',()=>{
+  const w=stranded(),{h,c}=w;
+  for(let i=0;i<16;i++){w.run();h.Game.time++;}
+  c.ticksToLive=20;
+  assert.equal(w.update(),null);
+});

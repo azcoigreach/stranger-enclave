@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Bound repeated guard route failures and allow a local replacement for a stranded guard. Reuse building reachability while advancing and source terrain during continuous vision. See [validation and follow-up work](docs/OVERMIND_REVIEW.md) for #155 and #148.
+
 ## [0.2.167]
 
 - Separate public phase releases from internal PR builds and advance the next dev series after publication (#154).
