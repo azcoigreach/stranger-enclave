@@ -214,3 +214,21 @@ test('a retreat with a partial load finishes delivery even if the operation reop
   assert.equal(tick(c).job.target,home.spawn.id);
   assert.equal(c.calls[0].amount,15);
 });
+
+for(const ownerFirst of [true,false]) test('adjacent pickup honors retained cargo after reset, owner first='+ownerFirst,()=>{
+  const {actor,at,pile,drops,tick}=setup();
+  const owner=actor('z-owner');
+  drops.push(pile('reserved',19));
+  assert.equal(tick(owner).job.target,'reserved');
+  owner.pos=at(23);
+  drops.push(pile('adjacent',22));
+  const other=actor('a-adjacent');
+  other.pos=at(18);
+  const state=ownerFirst ? tick(owner,other) : tick(other,owner);
+  assert.equal(owner.calls[0].target.id,'reserved');
+  assert.equal(other.calls[0].target.id,'adjacent');
+  assert.equal(state.reserved,100);
+  assert.equal(state.map.get('pickup:reserved'),50);
+  assert.equal(state.map.get('pickup:adjacent'),50);
+  assert.equal(state.reasons.PRIORITY,undefined);
+});

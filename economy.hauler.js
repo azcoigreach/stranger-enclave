@@ -261,7 +261,7 @@ function waitForOutput(creep,colony,source,block,reservations) {
  * containers behind drops, including loose energy within immediate reach.
  * @param {Creep} creep @param {Source} source @param {Resource[]} drops
  * @param {StructureContainer[]} containers @param {Map<string,number>} reservations
- * @param {WorkerTurn} [work]
+ * @param {WorkerTurn} work
  * @returns {LocalPickup[]} */
 function pickups(creep,source,drops,containers,reservations,work) {
   const free=creep.store.getFreeCapacity(RESOURCE_ENERGY);
@@ -270,12 +270,12 @@ function pickups(creep,source,drops,containers,reservations,work) {
     const key='pickup:'+target.id;
     const stock='structureType' in target ? target.store.getUsedCapacity(RESOURCE_ENERGY) : target.amount;
     // Adjacent collectors are planned before travelers as in #139.
-    const held=work?.assignments?.outstanding(creep.name,'COLLECT',target.id) || 0;
+    const held=work.assignments?.outstanding(creep.name,'COLLECT',target.id) || 0;
     const amount=Math.min(free,stock-(reservations.get(key) || 0)-held);
     const range=creep.pos.getRangeTo(target);
     return {target,key,amount,range,score:amount/Math.max(1,range)};
   };
-  const saved=work?.assignments?.current(creep.name);
+  const saved=work.assignments?.current(creep.name);
   const jobs=drops.filter(d=>d.pos.inRangeTo(source,2) || creep.pos.inRangeTo(d,1))
     .map(job).filter(j=>j.amount>0);
   const bins=containers.map(job).filter(j=>j.amount>0);
@@ -293,8 +293,9 @@ function pickups(creep,source,drops,containers,reservations,work) {
 /** Reserve one actual first choice for each adjacent empty carrier before
  * travelers compete for the remainder. Only the owner executes its intent.
  * @param {ColonySnapshot} colony @param {Source} source @param {Resource[]} drops
- * @param {StructureContainer[]} containers @param {Map<string,number>} reservations */
-function adjacentPickups(colony,source,drops,containers,reservations) {
+ * @param {StructureContainer[]} containers @param {Map<string,number>} reservations
+ * @param {WorkerTurn} work */
+function adjacentPickups(colony,source,drops,containers,reservations,work) {
   if (!drops.length && !containers.length) return;
   if (colony.pickups?.reservations!==reservations)
     colony.pickups={reservations,planned:new Set(),claims:new Map()};
@@ -304,9 +305,12 @@ function adjacentPickups(colony,source,drops,containers,reservations) {
   for (const c of colony.workers) {
     if (c.memory.role!=='hauler' || c.memory.sourceId!==source.id || c.store.energy ||
         !demand.canCarry(c) || require('movement.yield').held(c) || reservations.has('traffic:'+c.id)) continue;
+    // Existing owners revalidate their own trip at dispatch. New local
+    // claims can cover only the stock remaining after pending trips.
+    if (work.assignments?.current(c.name)) continue;
     if (!drops.some(d=>c.pos.inRangeTo(d,1)) && !containers.some(s=>c.pos.inRangeTo(s,1))) continue;
-    const best=pickups(c,source,drops,containers,reservations)[0];
-    if (!best || best.range>1) continue;
+    const best=pickups(c,source,drops,containers,reservations,work)[0];
+    if (!best || best.range>1 || travel.blocked(c,work,best.target.id)) continue;
     reservations.set(best.key,(reservations.get(best.key) || 0)+best.amount);
     claims.set(c.name,best);
   }
@@ -340,7 +344,7 @@ function run(creep, colony, block, reservations, work = {}) {
     const drops=colony.room.find(FIND_DROPPED_RESOURCES).filter(d=>d.resourceType===RESOURCE_ENERGY);
     const containers=colony.structures.filter(/** @returns {s is StructureContainer} */ s=>
       s.structureType===STRUCTURE_CONTAINER && s.pos.inRangeTo(source,2));
-    const claim=adjacentPickups(colony,source,drops,containers,reservations)?.get(creep.name);
+    const claim=adjacentPickups(colony,source,drops,containers,reservations,work)?.get(creep.name);
     const jobs=claim ? [claim] : pickups(creep,source,drops,containers,reservations,work);
     for (const job of jobs) {
       const {target,amount,key}=job;
