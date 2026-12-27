@@ -450,3 +450,16 @@ For medic survivability, run `node --test tests/defense-medic.test.js` and the o
 Run `node --test tests/cpu-history.test.js` and `python3 -B -m unittest discover -s tests -p 'test_cpu_history.py'`. The JS fixture compares 1,500 known readings with an independent full sort, resets mid-window, rolls over 14 complete windows and exercises interrupted profiles. The Python fixture checkpoints at tick 502, disconnects, recovers overlapping reports, then checks stale data, gaps and build changes.
 
 For a short comparative smoke test, run the normal 12-room CPU fixture described above for 120 ticks on each build. Use `tools/check-cpu.py` without `--paired` for short runs. Compare colony outcomes and serialized Memory as well as wall time. This smoke test does not establish phase-level performance or cover later raids.
+
+### Assignment recovery (#158)
+
+Run `node --test tests/assignments.test.js`. Use the same topic fixture for both private runs, with separate empty directories and free loopback port pairs. The base checkout below is the pre-change dev revision. The launcher injects the fixture's observation wrapper only in the disposable databases.
+
+```sh
+fixture="$PWD/tests/fixtures/assignment-world.py"
+python3 "$base/tools/run-private-world.py" "$server" "$fixture" "$lab/control" salvage 38500 36
+python3 tools/run-private-world.py "$server" "$fixture" "$lab/subject" salvage 38504 36
+python3 tools/check-assignments.py "$lab/control" "$lab/subject"
+```
+
+The seed starts two unfed workers closer to the same container, with one load in each of two containers. It restarts the VM after tick four. The checker counts static target probes separately from actual movement and uses settled transfer events to exclude passive spawn energy. Repeat the normal 12-room CPU smoke scenario under #148 with the profiler off to check overhead in colonies that already have haulers.

@@ -1,6 +1,7 @@
 'use strict';
 
 const cpu = require('core.cpu');
+const tasks = require('core.assignments');
 const config = require('core.config');
 const memorySystem = require('core.memory');
 const runtime = require('core.runtime');
@@ -65,6 +66,7 @@ module.exports.loop = function loop() {
   for(const creep of ordered) {
     runtime.guard(memory, `evacuation:${creep.name}`,()=>{if(!evacuated.has(creep.name)&&require('defense.civilian').run(creep,memory)){evacuated.add(creep.name);require('movement.yield').hold(creep);}});
   }
+  const assignments = tasks.create(memory, evacuated);
   for(const creep of ordered){
     if(creep.memory.role==='spawnGuard'){
       runtime.guard(memory, `spawn-guard:${creep.name}`,()=>require('defense.guard').run(creep,memory));
@@ -119,10 +121,11 @@ module.exports.loop = function loop() {
     runtime.guard(memory, `mining-access:${name}`, () => require('economy.mining').prepare(colony,record));
     runtime.guard(memory, `controller-traffic:${name}`, () => controllerTraffic.run(colony, memory.block, deliveries));
     for (const creep of colony.workers) {
-      runtime.guard(memory, `worker:${creep.name}`, () => workers.run(creep, colony, memory.block, deliveries));
+      runtime.guard(memory, `worker:${creep.name}`, () => workers.run(creep, colony, memory.block, deliveries, assignments));
     }
     runtime.guard(memory, `sign:${name}`, () => require('reporting.signs').owned(colony, record));
   }
+  assignments.finish();
   // The engine can expose new spawns this tick. Rebuild before crew and
   // industry reconciliation so reservations include newly accepted bodies.
   snapshot.indexHomes(Object.values(Game.creeps));

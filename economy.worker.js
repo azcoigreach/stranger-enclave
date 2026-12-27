@@ -48,20 +48,51 @@ function reachable(creep, targets, range, compare, verified) {
   return null;
 }
 
-/** Worker gathers from salvage/containers before harvesting. Only source ID is persisted.
+/** @typedef {Tombstone | Ruin | StructureContainer | StructureStorage} EnergyStore */
+/** @typedef {ReturnType<typeof import('./core.assignments').create>} Assignments */
+
+/** Bootstrap workers keep their withdrawal target until the trip ends.
+ * Reservations for accepted intents stay in the shared tick-local pickup map.
  * @param {Creep} creep @param {ColonySnapshot} colony @param {BlockBounds} block
- */
-function gather(creep, colony, block) {
+ * @param {Map<string,number>} deliveries @param {Assignments} assignments */
+function gather(creep, colony, block, deliveries, assignments) {
   const drop = reachable(creep, colony.room.find(FIND_DROPPED_RESOURCES).filter(r =>
     r.resourceType === RESOURCE_ENERGY && r.amount >= 20), 1);
-  if (drop) return perform(creep, drop, 1, 'PICKUP', () => creep.pickup(drop), block);
-  const stores = [
-    ...colony.room.find(FIND_TOMBSTONES), ...colony.room.find(FIND_RUINS),
-    ...colony.structures.filter(s => s.structureType === STRUCTURE_CONTAINER ||
-      (s.structureType === STRUCTURE_STORAGE && s.my)),
-  ].filter(s => 'store' in s && s.store.getUsedCapacity(RESOURCE_ENERGY) > 0);
-  const store = reachable(creep, stores, 1);
-  if (store) return perform(creep, store, 1, 'WITHDRAW', () => creep.withdraw(store, RESOURCE_ENERGY), block);
+  if (drop) {
+    assignments.interrupt(creep.name);
+    return perform(creep, drop, 1, 'PICKUP', () => creep.pickup(drop), block);
+  }
+
+  /** @type {AssignmentPolicy<EnergyStore>} */
+  const withdrawal = {
+    type:'WITHDRAW', priority:0, demand:creep.store.getFreeCapacity(RESOURCE_ENERGY),
+    capacity(target) {
+      if (target.pos.roomName !== creep.room.name ||
+          ('structureType' in target && target.structureType === STRUCTURE_STORAGE && !target.my)) return 0;
+      return target.store.getUsedCapacity(RESOURCE_ENERGY) - (deliveries.get('pickup:' + target.id) || 0);
+    },
+    select(available) {
+      const stores = [
+        ...colony.room.find(FIND_TOMBSTONES), ...colony.room.find(FIND_RUINS),
+        ...colony.structures.filter(/** @returns {s is StructureStorage|StructureContainer} */ s =>
+          s.structureType === STRUCTURE_CONTAINER || s.structureType === STRUCTURE_STORAGE && s.my),
+      ];
+      return reachable(creep, stores.filter(s => available(s) > 0), 1);
+    },
+    remaining: target => creep.pos.getRangeTo(target),
+    execute(target, amount) {
+      creep.memory.task = 'WITHDRAW';
+      const result = creep.memory.lastAction = creep.withdraw(target, RESOURCE_ENERGY, amount);
+      if (result === OK) {
+        const key = 'pickup:' + target.id;
+        deliveries.set(key, (deliveries.get(key) || 0) + amount);
+        return 'COMPLETE';
+      }
+      if (result !== ERR_NOT_IN_RANGE) return 'REJECTED';
+      return movement.move(creep, target.pos, 1, block) === ERR_NO_PATH ? 'BLOCKED' : 'TRAVEL';
+    },
+  };
+  if (assignments.run(creep, withdrawal)) return;
 
   const assignment = mining.assign(colony).get(creep.name);
   if (!assignment) {
@@ -83,11 +114,15 @@ function gather(creep, colony, block) {
  * Runs every tick even at low bucket. No inter-room travel or military behavior yet.
  * @param {Creep} creep @param {ColonySnapshot} colony @param {BlockBounds} block
  * @param {Map<string, number>} deliveries Tick-local reservations, shared by the colony.
+ * @param {Assignments} [assignments]
  */
-function run(creep, colony, block, deliveries) {
+function run(creep, colony, block, deliveries, assignments) {
+  if (assignments?.taken(creep.name)) return;
   if (!colony.miningPrepared) mining.prepare(colony);
-  if (yielding.held(creep)) return;
-  if (creep.spawning || deliveries.has(`traffic:${creep.id}`)) return;
+  if (yielding.held(creep) || creep.spawning || deliveries.has(`traffic:${creep.id}`)) {
+    assignments?.interrupt(creep.name);
+    return;
+  }
   if (creep.room.name !== creep.memory.home) { creep.memory.task = 'OUTSIDE_HOME'; return; }
   if (creep.memory.role === 'miner') return miner.run(creep, colony, block);
   if (creep.memory.role === 'hauler' || creep.memory.role === 'distributor') return hauler.run(creep, colony, block, deliveries);
@@ -99,6 +134,7 @@ function run(creep, colony, block, deliveries) {
   if (creep.store.getUsedCapacity(RESOURCE_ENERGY) === 0) creep.memory.working = false;
   else if (creep.store.getFreeCapacity(RESOURCE_ENERGY) === 0) creep.memory.working = true;
   if (fed && creep.store.getUsedCapacity(RESOURCE_ENERGY) > 0) creep.memory.working = true;
+  if (fed || creep.memory.working) assignments?.skip(creep.name);
   const builder = fed && builders.has(creep.name);
   const rank = (/** @type {ConstructionSite} */ site) => {
     const index = order.findIndex(type => type === site.structureType);
@@ -145,7 +181,8 @@ function run(creep, colony, block, deliveries) {
     return;
   }
   if (!creep.memory.working) {
-    if (!fed) return gather(creep, colony, block);
+    if (!fed) return gather(creep, colony, block, deliveries,
+      assignments || require('core.assignments').create(Memory.enclave || require('core.memory').initialize()));
     if (receiver && (!builder || creep.pos.inRangeTo(receiver, 1))) {
       const reserved=deliveries.get(`pickup:${receiver.id}`)||0;
       const amount=Math.min(creep.store.getFreeCapacity(RESOURCE_ENERGY),receiver.store.getUsedCapacity(RESOURCE_ENERGY)-reserved);

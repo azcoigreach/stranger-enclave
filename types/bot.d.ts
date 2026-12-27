@@ -156,6 +156,7 @@ interface ColonySnapshot {
   hostiles: Creep[];
 }
 declare const global: {
+  assignmentReport: typeof import('../core.assignments').report;
   defenseReport: typeof import('../reporting.console').defenseReport;
   cpuReport: typeof import('../core.cpu').report;
   scoutReport: typeof import('../reporting.survey').report;
