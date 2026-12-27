@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Check actual open and closed milestone items before publishing when GitHub summary counters lag (#177).
+
 ## [0.2.176]
 
 - Publish the Phase 1 CPU stabilization and diagnostics release. Track CPU impact in future PRs and compare each phase against the room budget and shard allocation (#175).
