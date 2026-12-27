@@ -239,7 +239,7 @@ function update(m){
   const retry=j.retryPlan;
   if(retry){
     if(Game.time<retry.at && retry.wall===wall?.id &&
-      retry.wallCount===access?.walls.length && retry.sealed===sealed(g)){
+      retry.signature===access?.signature && retry.sealed===sealed(g)){
       j.reason='DEFERRED';
       return;
     }
@@ -279,7 +279,7 @@ function update(m){
       delete m.passage;
     }else if(g.kind==='access'){
       j.retryPlan={at:Game.time+require('core.config').intervals.passage,
-        wall:wall?.id,wallCount:access?.walls.length,sealed:sealed(g)};
+        wall:wall?.id,signature:access?.signature,sealed:sealed(g)};
     }
     return;
   }

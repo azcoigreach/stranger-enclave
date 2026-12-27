@@ -283,3 +283,24 @@ test('a missing target wall breaks the retry delay and requires fresh route proo
   assert.equal(m.passage,undefined);
   assert.equal(m.lastPassage.reason,'OPEN');
 });
+
+test('replacing a surveyed wall invalidates a failed access proof even at the same wall count',()=>{
+  const w=scenario(),{h,name}=w,goal={...w.goal,kind:'access'};
+  const walls=w.line(4),p=h.load('operations.passage'),m=h.Memory.enclave;
+  w.observe();
+  p.propose(m,goal);
+  const original=m.intel[name].wallAccess;
+  assert.equal(m.passage.wall,walls[3].id);
+  h.context.PathFinder.search=()=>({incomplete:true,path:[],ops:30000,cost:0});
+  p.update(m);
+  assert.equal(m.passage.reason,'DEFERRED');
+  w.objects.splice(w.objects.indexOf(walls[1]),1);
+  w.wall(2,6);
+  h.Game.time++;w.install();w.observe();
+  const changed=m.intel[name].wallAccess;
+  assert.equal(changed.walls.length,original.walls.length);
+  assert.notEqual(changed.signature,original.signature);
+  p.update(m);
+  assert.equal(m.passage,undefined);
+  assert.equal(m.lastPassage.reason,'OPEN');
+});
