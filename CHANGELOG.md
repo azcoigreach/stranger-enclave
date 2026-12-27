@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.3.186]
+
 - Keep scout and defense missions across room borders and resets. Cancel revoked trips, prioritize live threats and show actual arrivals separately from survey coverage (#161).
+
+[PR #186](https://github.com/azcoigreach/stranger-enclave/pull/186)
 
 ## [0.3.185]
 
