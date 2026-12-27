@@ -6,7 +6,7 @@ An autonomous Screeps bot for terrain-adaptive colonies, coordinated defense, an
 
 Version 0.2.0 adds funded expansion, guarded Source Keeper outposts, mobile defense, and player campaigns with siege, salvage and controller pressure. Industry operation and complete sector control remain future milestones.
 
-The bot discovers its starting 9×9 sector from the initial owned spawn and persists that boundary. Runtime modules contain no deployment room/account/shard configuration. `version.js` defines the software version and the Screeps console prints it once after each runtime/global restart. See [CHANGELOG.md](CHANGELOG.md), [release notes](docs/releases/0.2.0.md), and [GitHub Issues](https://github.com/azcoigreach/stranger-enclave/issues) for scope and progress.
+The bot discovers its starting 9×9 sector from the initial owned spawn and persists that boundary. Runtime modules contain no deployment room/account/shard configuration. `version.js` defines the software version and the Screeps console prints it once after each runtime/global restart. See [CHANGELOG.md](CHANGELOG.md), [phase roadmap](docs/RELEASING.md#phase-releases), and [GitHub Issues](https://github.com/azcoigreach/stranger-enclave/issues) for scope and progress.
 
 Read the [implementation plan](docs/IMPLEMENTATION_PLAN.md) for architecture, milestones, and acceptance criteria.
 
@@ -55,4 +55,4 @@ Use `feature → dev → release/<version> → main`:
 
 Use a GitHub issue for each problem or planned change, with acceptance criteria and validation evidence. Link issues from commits and PRs. Keep user-visible changes in the changelog; the release tag identifies the final promoted commit.
 
-After promotion, the release workflow revalidates the exact `main` commit, creates `v<version>`, and publishes notes plus a ZIP of all root game modules and a checksum. Existing published releases are left unchanged. See [release procedure](docs/RELEASING.md) and [validation discipline](docs/IMPLEMENTATION_PLAN.md#validation-and-release-discipline).
+After promotion and milestone closure, manually run the release workflow. It revalidates the exact `main` commit, creates `v<major>.<minor>`, and publishes notes plus a ZIP of all root game modules and a checksum. Existing published releases are left unchanged. See [release procedure](docs/RELEASING.md) and [validation discipline](docs/IMPLEMENTATION_PLAN.md#validation-and-release-discipline).
