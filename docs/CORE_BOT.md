@@ -411,6 +411,10 @@ A role supplies a priority, demand, live capacity check, remaining distance, sel
 
 The first user is an unfed bootstrap worker withdrawing energy from a tombstone, ruin, container or owned storage. Loose energy keeps priority. Traveling claims divide the available stock between participating workers. An accepted withdrawal releases the persistent claim and reserves the amount in the existing pickup map for the rest of that tick. Acceptance does not credit delivered energy. The next tick reads the actual store. Scout and defense task migration remains separate under #161.
 
+Room missions use the same ledger. A scout renews a SURVEY job from its live lease, a defender renews DEFEND from the incident and a spawn guard keeps GUARD until the room gains a tower or loses eligibility. The destination is a room name. Crossing a border or losing vision of that room does not invalidate it. Each role must validate its order again every tick. Only the dispatchers issue orders. The ledger cannot recreate canceled orders. Missions use the existing assignment expiry setting, reserve zero energy and require no additional route search.
+
+Use `assignmentReport(creepName)` to compare the active `job.target` and `task` with `lastArrival` (mission type, room and tick). A responder can be recovering while assigned to another room. A scout may finish one survey and receive a different destination on the same tick. Arrival records physical presence while assigned. It remains visible after completion. Only observations in `intel` count toward `scoutReport()` coverage, including observations made by other actors.
+
 Use `assignmentReport()` for active claim count, reserved units, acquisitions, cumulative release counts, the last release and serialized ledger bytes. Use `assignmentReport(creepName)` to include one job. Both are read-only. Byte accounting runs only on request.
 
 

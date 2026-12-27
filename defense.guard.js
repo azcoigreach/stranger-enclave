@@ -73,15 +73,22 @@ function planRoom(room,colonies,memory){
   return {role:'spawnGuard',body,priority:2.5,reason:'PROTECT_EXPANSION_ROOM',targetRoom:room.name,sponsor:source.c.room.name};
 }
 
-/** @param {Creep} creep @param {BotMemory} memory */
-function run(creep,memory){
+/** @param {Creep} creep @param {BotMemory} memory @param {WorkerTurn} [work] */
+function run(creep,memory,work={}){
   if(creep.spawning)return;
+  const jobs=work.assignments ||= require('core.assignments').create(memory,work.evacuated);
+  if(jobs.taken(creep.name))return;
   const room=creep.memory.targetRoom&&Game.rooms[creep.memory.targetRoom];
   if(!room||!needsGuard(room,memory)){
+    jobs.end(creep.name,room&&room.controller?.my?'COMPLETE':'INVALID');
+    creep.memory.task='DEFENSE_RESERVE';
     delete creep.memory.guardRetry;
     creep.memory.role='defender';delete creep.memory.targetRoom;
     return;
   }
+  const prior=jobs.current(creep.name);
+  const since=prior?.type==='GUARD'&&prior.target===room.name?prior.missionSince:undefined;
+  jobs.mission(creep,'GUARD',room.name,since??Game.time);
   const {post,spawn}=guardPost(room,memory);
   if(!post)return;
   const username=movement.username(creep,memory);

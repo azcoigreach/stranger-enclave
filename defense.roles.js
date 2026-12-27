@@ -4,10 +4,19 @@ const threat=require('defense.threat');
 const movement=require('defense.movement');
 /** A defender never chases beyond its assigned room. A lost
  * advantage causes retreat; pending reinforcements are not counted as cover.
- * @param {Creep} creep @param {BotMemory} memory */
-function run(creep,memory){
+ * @param {Creep} creep @param {BotMemory} memory @param {WorkerTurn} [work] */
+function run(creep,memory,work={}){
   if(creep.spawning||!territory.operational(creep.room.name,memory.block))return;
+  const jobs=work.assignments ||= require('core.assignments').create(memory,work.evacuated);
+  if(jobs.taken(creep.name))return;
   const name=creep.memory.defenseRoom,incident=name&&territory.contains(name,memory.block)&&memory.defense?.rooms[name];
+  const reserve=!name||!incident||incident.mode==='clear'||incident.mode==='tower'||
+    (!incident.assigned.includes(creep.name)&&incident.reason!=='AWAIT_FRESH_VISION'&&
+      !(incident.reason==='VERIFYING_CLEARANCE'&&creep.room.name===name));
+  if(reserve){
+    jobs.end(creep.name,incident&&(incident.mode==='clear'||incident.mode==='tower')?'COMPLETE':'INVALID');
+    delete creep.memory.defenseRoom;
+  }else jobs.mission(creep,'DEFEND',name,incident.since);
   const profile=threat.profile(creep);
   const supporting=incident&&incident.coordinated&&memory.defense?.tick===Game.time&&
     incident.assigned.includes(creep.name)&&threat.medic(creep);
@@ -23,8 +32,8 @@ function run(creep,memory){
     }
     retreat(creep,memory);return;
   }
-  if(!name||!incident||incident.mode==='clear'){
-    delete creep.memory.defenseRoom;creep.memory.task='DEFENSE_RESERVE';retreat(creep,memory);return;
+  if(reserve){
+    creep.memory.task='DEFENSE_RESERVE';retreat(creep,memory);return;
   }
   const info=memory.intel[name],room=Game.rooms[name],target=room&&threat.targets(room.find(FIND_HOSTILE_CREEPS),room)[0];
   if(!target){

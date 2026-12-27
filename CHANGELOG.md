@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Keep scout and defense missions across room borders and resets. Cancel revoked trips, prioritize live threats and show actual arrivals separately from survey coverage (#161).
+
 ## [0.3.185]
 
 - Retain local and remote hauling trips through resets, bound cargo reservations and protect miners approaching their stations. Retreating haulers finish bringing partial loads home (#160).
