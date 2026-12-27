@@ -22,6 +22,7 @@ interface ColonyRecord {
   signTarget?: SignTarget;
   perimeterMigration?: PerimeterMigration;
   perimeterProposal?: PerimeterPlan;
+  envelopeRetry?: {at:number;reason:'ROOM_ENVELOPE_IMPOSSIBLE'|'ROOM_ENVELOPE_ACCESS_INVALID'};
   mature?: MaturePlan;
   controllerStations?: Array<{x:number;y:number}>;
   expansion?: { investmentRetry?:{sourceId:Id<Source>;after:number}; reason: string; remote?: RemoteOperation; remotes?: RemoteOperation[]; scoutRetry?: number; capacityReason?: string; capacityChanged?: number; candidate?: RemoteCandidate; ranking?: RemoteCandidate[]; surveyedAt?: number; resurvey?: string[] };

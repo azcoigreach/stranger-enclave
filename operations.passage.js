@@ -234,6 +234,17 @@ function update(m){
     }
     return;
   }
+  // An inconclusive access proof grants no permission to move or dismantle.
+  // Keep cancellation, worker accounting and out-of-vision travel above this gate.
+  const retry=j.retryPlan;
+  if(retry){
+    if(Game.time<retry.at && retry.wall===wall?.id &&
+      retry.signature===access?.signature && retry.sealed===sealed(g)){
+      j.reason='DEFERRED';
+      return;
+    }
+    delete j.retryPlan;
+  }
   // Only reuse an approach for a worker already standing at a single
   // verified opening. Re-prove the local blockage and authorization each tick.
   const adjacent=c && !c.spawning && wall && wall.structureType===STRUCTURE_WALL &&
@@ -261,7 +272,17 @@ function update(m){
     if(m.claimDecision?.target===g.room&&m.claimDecision.reason==='ROUTE_OR_SURVEY')m.claimDecision.retry=Game.time;
     return;
   }
-  if(result.reason!=='WALL'){j.reason=result.reason;if(result.reason==='NO_PASSAGE'){if(c)c.memory.passageReturn=true;delete m.passage;}return;}
+  if(result.reason!=='WALL'){
+    j.reason=result.reason;
+    if(result.reason==='NO_PASSAGE'){
+      if(c)c.memory.passageReturn=true;
+      delete m.passage;
+    }else if(g.kind==='access'){
+      j.retryPlan={at:Game.time+require('core.config').intervals.passage,
+        wall:wall?.id,signature:access?.signature,sealed:sealed(g)};
+    }
+    return;
+  }
   if(j.wall!==result.wall.id&&j.wall&&!wall)j.opened++;
   j.wall=result.wall.id;j.approach=result.wall.pos;j.walls=result.walls;j.expected=result.ticks;
   if(access?.plan){access.plan.wall=result.wall.id;access.plan.hits=result.wall.hits;}

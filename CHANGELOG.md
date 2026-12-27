@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.173]
+
+- Delay repeat attempts after inconclusive access searches or failed perimeter designs. Recheck safety and changes to blocked entrances before resuming work (#172).
+
+[PR #173](https://github.com/azcoigreach/stranger-enclave/pull/173)
+
 ## [0.2.171]
 
 - Validate regional defense in private CPU replays and enable 15-room diagnostic traces (#148). No game logic changes.

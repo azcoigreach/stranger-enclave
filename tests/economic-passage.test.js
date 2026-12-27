@@ -224,3 +224,83 @@ test('a sealed controller avoids an exhausted sector search but an open neighbor
   assert.equal(hits.length,3);
   assert.equal(m.lastPassage.reason,'OPEN');
 });
+
+test('exhausted access searches back off across resets and accept a newly opened route at retry',()=>{
+  const w=scenario(),{h,home}=w, goal={...w.goal,kind:'access'};
+  const walls=w.line(4),start=h.Game.time;
+  h.load('operations.passage').propose(h.Memory.enclave,goal);
+  const worker=h.addWorker(home.room,'opener',0);
+  worker.memory.role='passageWorker';worker.pos.isNearTo=()=>false;
+  h.Memory.enclave.passage.worker=worker.name;
+  let searches=0;
+  const interval=h.load('core.config').intervals.passage;
+  for(let t=0;t<interval;t++){
+    h.Game.time=start+t;
+    if(t===2){h.reset();w.install();}
+    w.observe();
+    h.context.PathFinder.search=()=>{searches++;return {incomplete:true,path:[],ops:30000,cost:0};};
+    h.load('operations.passage').update(h.Memory.enclave);
+    assert.equal(h.Memory.enclave.passage.reason,'DEFERRED');
+    assert.equal(worker.calls.length,0);
+    h.persistMemory();
+  }
+  assert.equal(searches,1);
+  h.Game.time=start+interval;
+  w.install();w.observe();
+  w.objects.splice(w.objects.indexOf(walls[1]),1);
+  h.load('operations.passage').update(h.Memory.enclave);
+  assert.equal(h.Memory.enclave.passage,undefined);
+  assert.equal(h.Memory.enclave.lastPassage.reason,'OPEN');
+  assert.equal(worker.calls.length,0);
+});
+
+test('ownership cancels an access attempt even during retry delay',()=>{
+  const w=scenario(),{h,remote}=w, goal={...w.goal,kind:'access'};
+  w.line(4);
+  const p=h.load('operations.passage'),m=h.Memory.enclave;
+  p.propose(m,goal);
+  h.context.PathFinder.search=()=>({incomplete:true,path:[],ops:30000,cost:0});
+  p.update(m);
+  assert.equal(m.passage.reason,'DEFERRED');
+  remote.controller.owner={username:'other'};
+  h.Game.time++;
+  h.context.PathFinder.search=()=>assert.fail('no search in an owned room');
+  p.update(m);
+  assert.equal(m.passage,undefined);
+});
+
+test('a missing target wall breaks the retry delay and requires fresh route proof',()=>{
+  const w=scenario(),{h}=w, goal={...w.goal,kind:'access'};
+  const walls=w.line(4),p=h.load('operations.passage'),m=h.Memory.enclave;
+  p.propose(m,goal);
+  assert.equal(m.passage.wall,walls[3].id);
+  h.context.PathFinder.search=()=>({incomplete:true,path:[],ops:30000,cost:0});
+  p.update(m);
+  assert.equal(m.passage.reason,'DEFERRED');
+  w.objects.splice(w.objects.indexOf(walls[3]),1);
+  h.Game.time++;w.install();w.observe();
+  p.update(m);
+  assert.equal(m.passage,undefined);
+  assert.equal(m.lastPassage.reason,'OPEN');
+});
+
+test('replacing a surveyed wall invalidates a failed access proof even at the same wall count',()=>{
+  const w=scenario(),{h,name}=w,goal={...w.goal,kind:'access'};
+  const walls=w.line(4),p=h.load('operations.passage'),m=h.Memory.enclave;
+  w.observe();
+  p.propose(m,goal);
+  const original=m.intel[name].wallAccess;
+  assert.equal(m.passage.wall,walls[3].id);
+  h.context.PathFinder.search=()=>({incomplete:true,path:[],ops:30000,cost:0});
+  p.update(m);
+  assert.equal(m.passage.reason,'DEFERRED');
+  w.objects.splice(w.objects.indexOf(walls[1]),1);
+  w.wall(2,6);
+  h.Game.time++;w.install();w.observe();
+  const changed=m.intel[name].wallAccess;
+  assert.equal(changed.walls.length,original.walls.length);
+  assert.notEqual(changed.signature,original.signature);
+  p.update(m);
+  assert.equal(m.passage,undefined);
+  assert.equal(m.lastPassage.reason,'OPEN');
+});
