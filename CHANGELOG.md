@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.170]
+
 - Reserve CPU for mandatory work, run building overlays last without borrowing, and report scheduler pressure, cost and recovery in cpuReport() (#157).
+
+[PR #170](https://github.com/azcoigreach/stranger-enclave/pull/170)
 
 ## [0.2.169]
 
