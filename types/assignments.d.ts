@@ -1,0 +1,33 @@
+type ReleaseReason = 'DEATH' | 'TARGET_LOST' | 'TIMEOUT' | 'PREEMPTED' | 'PRIORITY' |
+  'INVALID' | 'BLOCKED' | 'COMPLETE' | 'REJECTED' | 'FAULT';
+
+interface Assignment {
+  owner: Id<Creep>;
+  role?: string;
+  home?: string;
+  type: string;
+  target: string;
+  priority: number;
+  amount: number;
+  progress: number;
+  expires: number;
+}
+
+interface AssignmentLedger {
+  jobs: Record<string, Assignment>;
+  acquired: number;
+  reasons: Partial<Record<ReleaseReason, number>>;
+  last?: {name:string; tick:number; reason:ReleaseReason; type:string; target:string};
+}
+
+interface BotMemory { assignments?: AssignmentLedger }
+
+interface AssignmentPolicy<T extends {id:string}> {
+  type: string;
+  priority: number;
+  demand: number;
+  capacity: (target:T) => number;
+  select: (available:(target:T)=>number) => T|null;
+  remaining: (target:T) => number;
+  execute: (target:T, amount:number) => 'TRAVEL'|'COMPLETE'|'BLOCKED'|'REJECTED';
+}

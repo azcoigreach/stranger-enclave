@@ -1,6 +1,7 @@
 'use strict';
 
 const cpu = require('core.cpu');
+const tasks = require('core.assignments');
 const config = require('core.config');
 const memorySystem = require('core.memory');
 const runtime = require('core.runtime');
@@ -65,6 +66,10 @@ module.exports.loop = function loop() {
   for(const creep of ordered) {
     runtime.guard(memory, `evacuation:${creep.name}`,()=>{if(!evacuated.has(creep.name)&&require('defense.civilian').run(creep,memory)){evacuated.add(creep.name);require('movement.yield').hold(creep);}});
   }
+  // Rehydrate existing claims before workers compete. Otherwise the first
+  // participating worker creates the coordinator shared by the whole tick.
+  const work = {evacuated, assignments:memory.assignments && Object.keys(memory.assignments.jobs).length
+    ? tasks.create(memory, evacuated) : undefined};
   for(const creep of ordered){
     if(creep.memory.role==='spawnGuard'){
       runtime.guard(memory, `spawn-guard:${creep.name}`,()=>require('defense.guard').run(creep,memory));
@@ -119,10 +124,11 @@ module.exports.loop = function loop() {
     runtime.guard(memory, `mining-access:${name}`, () => require('economy.mining').prepare(colony,record));
     runtime.guard(memory, `controller-traffic:${name}`, () => controllerTraffic.run(colony, memory.block, deliveries));
     for (const creep of colony.workers) {
-      runtime.guard(memory, `worker:${creep.name}`, () => workers.run(creep, colony, memory.block, deliveries));
+      runtime.guard(memory, `worker:${creep.name}`, () => workers.run(creep, colony, memory.block, deliveries, work));
     }
     runtime.guard(memory, `sign:${name}`, () => require('reporting.signs').owned(colony, record));
   }
+  work.assignments?.finish();
   // The engine can expose new spawns this tick. Rebuild before crew and
   // industry reconciliation so reservations include newly accepted bodies.
   snapshot.indexHomes(Object.values(Game.creeps));

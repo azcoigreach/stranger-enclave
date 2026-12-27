@@ -86,6 +86,7 @@ function defenseReport(name){
   return /** @type {typeof reports} */ (JSON.parse(JSON.stringify(reports)));
 }
 function install() {
+  global.assignmentReport = require('core.assignments').report;
   global.defenseReport=defenseReport;
   global.cpuReport = require('core.cpu').report;
   global.scoutReport = require('reporting.survey').report;

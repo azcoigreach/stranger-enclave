@@ -450,3 +450,22 @@ For medic survivability, run `node --test tests/defense-medic.test.js` and the o
 Run `node --test tests/cpu-history.test.js` and `python3 -B -m unittest discover -s tests -p 'test_cpu_history.py'`. The JS fixture compares 1,500 known readings with an independent full sort, resets mid-window, rolls over 14 complete windows and exercises interrupted profiles. The Python fixture checkpoints at tick 502, disconnects, recovers overlapping reports, then checks stale data, gaps and build changes.
 
 For a short comparative smoke test, run the normal 12-room CPU fixture described above for 120 ticks on each build. Use `tools/check-cpu.py` without `--paired` for short runs. Compare colony outcomes and serialized Memory as well as wall time. This smoke test does not establish phase-level performance or cover later raids.
+
+### Assignment recovery (#158)
+
+Run `node --test tests/assignments.test.js`. Use the same topic fixture for both private runs. Reserve free loopback ports 38500–38502 and 38504–38506. The third port in each group allows local storage to run where Unix sockets are unavailable. Run from the candidate checkout root with the pre-change dev commit available locally. The example uses the Linux Steam installation. For another installation, set `SCREEPS_SERVER_DIR` to the absolute path containing `resources/node` and `package/node_modules/@screeps/launcher`. The launcher injects the fixture's observation wrapper only in the disposable databases.
+
+```sh
+set -e
+server="${SCREEPS_SERVER_DIR:-$HOME/.local/share/Steam/steamapps/common/Screeps/server}"
+lab=$(mktemp -d)
+base="$lab/base"
+git worktree add --detach "$base" de94b3345260dfbeccfc1d834bdf8a13e097a434
+fixture="$PWD/tests/fixtures/assignment-world.py"
+python3 tools/run-private-world.py --tcp-storage --bot-root "$base" "$server" "$fixture" "$lab/control" salvage 38500 36
+python3 tools/run-private-world.py --tcp-storage "$server" "$fixture" "$lab/subject" salvage 38504 36
+python3 tools/check-assignments.py "$lab/control" "$lab/subject"
+git worktree remove "$base"
+```
+
+The seed starts two unfed workers closer to the same container, with one load in each of two containers. It restarts the VM after tick four. The checker counts static target probes separately from actual movement and uses settled transfer events to exclude passive spawn energy. Repeat the normal 12-room CPU smoke scenario under #148 with the profiler off to check overhead in colonies that already have haulers.
