@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.178]
+
+- Check actual open and closed milestone items before publishing when GitHub summary counters lag (#177).
+
+[PR #178](https://github.com/azcoigreach/stranger-enclave/pull/178)
+
 ## [0.2.176]
 
 - Publish the Phase 1 CPU stabilization and diagnostics release. Track CPU impact in future PRs and compare each phase against the room budget and shard allocation (#175).

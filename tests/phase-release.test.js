@@ -46,3 +46,19 @@ test('drafts and prereleases cannot masquerade as a successful publication',()=>
     assert.equal(result.status,expected,state);
   }
 });
+
+test('live publication checks milestone membership even when the summary is stale',()=>{
+  const {verifiedPhaseTag}=require('../tools/phase-release');
+  const stale={...phase,open_issues:2,closed_issues:4};
+  const done=[{state:'closed',milestone:{number:1}}];
+  const check=(m,open,closed)=>verifiedPhaseTag('0.2.176',m,'1',state=>state==='open'?open:closed);
+  assert.equal(check(stale,[],done),'v0.2');
+  assert.equal(check({...phase,closed_issues:0},[],done),'v0.2');
+  for(const [open,closed] of [[[{state:'open'}],done],[[],[]],[null,done],[[],null],
+    [[],[{state:'closed',milestone:{number:2}}]],[[],[{state:'open',milestone:{number:1}}]]])
+    assert.throws(()=>check(phase,open,closed));
+  for(const change of [{number:2},{state:'open'},{title:'Phase 1 · 0.3 · Wrong series'}])
+    assert.throws(()=>check({...phase,...change},[],done));
+  assert.throws(()=>verifiedPhaseTag('0.2.176',phase,'2',()=>done));
+  assert.throws(()=>verifiedPhaseTag('0.2.176',phase,'1',()=>{throw Error('API failure');}),/API failure/);
+});
