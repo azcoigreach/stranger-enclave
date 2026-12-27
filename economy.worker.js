@@ -114,9 +114,10 @@ function gather(creep, colony, block, deliveries, assignments) {
  * Runs every tick even at low bucket. No inter-room travel or military behavior yet.
  * @param {Creep} creep @param {ColonySnapshot} colony @param {BlockBounds} block
  * @param {Map<string, number>} deliveries Tick-local reservations, shared by the colony.
- * @param {Assignments} [assignments]
+ * @param {{assignments?:Assignments, evacuated?:Set<string>}} [work]
  */
-function run(creep, colony, block, deliveries, assignments) {
+function run(creep, colony, block, deliveries, work) {
+  const assignments = work?.assignments;
   if (assignments?.taken(creep.name)) return;
   if (!colony.miningPrepared) mining.prepare(colony);
   if (yielding.held(creep) || creep.spawning || deliveries.has(`traffic:${creep.id}`)) {
@@ -181,8 +182,12 @@ function run(creep, colony, block, deliveries, assignments) {
     return;
   }
   if (!creep.memory.working) {
-    if (!fed) return gather(creep, colony, block, deliveries,
-      assignments || require('core.assignments').create(Memory.enclave || require('core.memory').initialize()));
+    if (!fed) {
+      const coordinator = assignments || require('core.assignments').create(
+        Memory.enclave || require('core.memory').initialize(), work?.evacuated);
+      if (work) work.assignments = coordinator;
+      return gather(creep, colony, block, deliveries, coordinator);
+    }
     if (receiver && (!builder || creep.pos.inRangeTo(receiver, 1))) {
       const reserved=deliveries.get(`pickup:${receiver.id}`)||0;
       const amount=Math.min(creep.store.getFreeCapacity(RESOURCE_ENERGY),receiver.store.getUsedCapacity(RESOURCE_ENERGY)-reserved);

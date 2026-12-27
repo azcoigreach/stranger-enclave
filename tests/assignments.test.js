@@ -260,7 +260,7 @@ test('a live assignment yields to earlier pickup commitments and revalidates sto
     const m=h.Memory.enclave;
     const jobs=h.load('core.assignments').create(m);
     const colony=h.load('colony.snapshot').create(a.room);
-    h.load('economy.worker').run(a,colony,m.block,new Map([['pickup:bin',30]]),jobs);
+    h.load('economy.worker').run(a,colony,m.block,new Map([['pickup:bin',30]]),{assignments:jobs});
     jobs.finish();
   };
   act();
@@ -270,4 +270,38 @@ test('a live assignment yields to earlier pickup commitments and revalidates sto
   assert.equal(a.calls[0].target,alternate);
   assert.equal(h.load('core.assignments').report().reasons.INVALID,1);
   assert.equal(b.calls.length,0);
+});
+
+test('fed colonies skip the coordinator even after the last claim has closed',()=>{
+  const {h,a,b,next}=setup();
+  const tasks=h.load('core.assignments'), create=tasks.create;
+  let starts=0;
+  tasks.create=(...args)=>{starts++;return create(...args);};
+  a.actionResults.withdraw=0;
+  h.tick();
+  assert.equal(starts,1);
+  assert.equal(h.context.assignmentReport().active,0);
+  next();
+  a.store.energy=50; b.store.energy=50;
+  const miner=h.addWorker(a.room,'miner');
+  miner.memory.role='miner';
+  const haul=h.addWorker(a.room,'haul');
+  haul.memory.role='hauler';
+  h.tick();
+  assert.equal(starts,1);
+  assert.deepEqual(Object.keys(h.Memory.enclave.alerts),[]);
+});
+
+test('travel and accepted quantities together cannot exceed a single tombstone',()=>{
+  const {h,a,b,objects,structures}=setup();
+  structures.pop();
+  const tomb={id:'tomb',store:store(100,100),pos:position(23,25)};
+  objects[h.constants.FIND_TOMBSTONES]=[tomb];
+  b.store.energy=26;
+  const c=h.addWorker(a.room,'c');
+  a.pos=position(16,18); b.pos=position(18,18);
+  h.tick();
+  assert.deepEqual([a,b,c].map(x=>x.calls[0].amount),[50,24,26]);
+  assert.equal(h.context.assignmentReport().reserved,74);
+  assert.equal(h.context.assignmentReport().reasons.COMPLETE,1);
 });
