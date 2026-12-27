@@ -30,3 +30,19 @@ test('the release gate checks actual open work even when the milestone count lag
   assert.match(yaml,/issues\?milestone=\$PHASE&state=open&per_page=1/);
   assert.ok(yaml.indexOf('issues?milestone=')<yaml.indexOf('gh release create'));
 });
+
+test('drafts and prereleases cannot masquerade as a successful publication',()=>{
+  const fs=require('node:fs'), {spawnSync}=require('node:child_process');
+  const yaml=fs.readFileSync('.github/workflows/release.yml','utf8');
+  const retry=yaml.slice(yaml.indexOf('          if ',yaml.indexOf('tag_args=(--verify-tag)')),yaml.indexOf('          archive='));
+  for(const [state,expected] of [['draft',1],['prerelease',1],['published',0],['absent',42]]){
+    const result=spawnSync('bash',['-c',`
+      set -euo pipefail
+      tag=v0.2
+      gh() { [[ "$STATE" != absent ]] || return 1; echo "$STATE"; }
+      ${retry}
+      exit 42
+    `],{env:{STATE:state}});
+    assert.equal(result.status,expected,state);
+  }
+});

@@ -71,7 +71,11 @@ jobs:
             }
             tag_args=(--verify-tag)
           fi
-          if gh release view "$tag" >/dev/null 2>&1; then
+          if state=$(gh release view "$tag" --json isDraft,isPrerelease --jq 'if .isDraft then "draft" elif .isPrerelease then "prerelease" else "published" end'); then
+            if [[ "$state" != published ]]; then
+              echo "::error::$tag exists as a $state. Verify its revision and assets and recover it before retrying."
+              exit 1
+            fi
             echo "Existing release $tag left unchanged."
             exit 0
           fi
