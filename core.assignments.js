@@ -17,6 +17,7 @@ function create(memory, preempted) {
 
   /** @param {Assignment} job @param {number} amount */
   function adjust(job, amount) {
+    if (job.shared) return;
     const key = job.type + ':' + job.target;
     const next = (totals.get(key) || 0) + amount;
     if (next > 0) totals.set(key, next);
@@ -81,13 +82,14 @@ function create(memory, preempted) {
     // callback also validates the target against current room/role constraints.
     let target = /** @type {T|undefined} */ (pending.get(name));
     if (job && (job.type !== policy.type || job.priority !== policy.priority)) {
-      release(name, 'PRIORITY');
+      release(name, !job.shared && policy.shared ? 'PREEMPTED' : 'PRIORITY');
       job = undefined;
     }
     const stalled = expired.get(name);
     /** @param {T} candidate */
     function available(candidate) {
       if (stalled?.type === policy.type && stalled.target === candidate.id) return 0;
+      if (policy.shared) return Math.min(policy.demand, policy.capacity(candidate));
       const held = totals.get(policy.type + ':' + candidate.id) || 0;
       const own = job?.target === candidate.id ? job.amount : 0;
       return Math.max(0, Math.min(policy.demand, policy.capacity(candidate) - held + own));
@@ -120,6 +122,7 @@ function create(memory, preempted) {
       job = {owner:creep.id, role:creep.memory.role, home:creep.memory.home,
         type:policy.type, target:target.id, priority:policy.priority, amount,
         progress:policy.remaining(target), expires:Game.time + config.intervals.assignmentStall};
+      if (policy.shared) job.shared = true;
       state.jobs[key] = job;
       state.acquired++;
       adjust(job, amount);
@@ -147,7 +150,11 @@ function create(memory, preempted) {
   function taken(name) { return handled.has(name) || preempted?.has(name) === true; }
   /** @param {string} name */
   function skip(name) { if (pending.has(name)) interrupt(name); }
-  return {run, interrupt, skip, finish, taken};
+  /** @param {string} name */
+  function current(name) { return pending.has(name) ? memory.assignments?.jobs['@' + name] : undefined; }
+  /** @param {string} name */
+  function stalled(name) { return expired.get(name)?.target; }
+  return {run, interrupt, skip, finish, taken, current, stalled};
 }
 
 /** On demand only. Serialize the ledger, never live targets or the entire bot.
@@ -156,7 +163,7 @@ function report(name) {
   const state = Memory.enclave?.assignments;
   const rows = Object.values(state?.jobs || {});
   const job = name && state?.jobs['@' + name];
-  return {active:rows.length, reserved:rows.reduce((n,j)=>n+j.amount,0),
+  return {active:rows.length, reserved:rows.reduce((n,j)=>n+(j.shared ? 0 : j.amount),0),
     acquired:state?.acquired || 0, reasons:{...state?.reasons},
     last:state?.last && {...state.last}, job:job ? {...job} : undefined,
     bytes:state ? encodeURIComponent(JSON.stringify(state)).replace(/%[0-9A-F]{2}/g,'x').length : 0};

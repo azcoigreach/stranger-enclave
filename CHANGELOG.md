@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Keep builders, engineers and general workers on their chosen destinations through travel and resets. Recheck priorities, stock and access before acting (#159).
+
 ## [0.3.182]
 
 - Keep bootstrap withdrawals assigned during travel, reserve available energy across resets, and release claims on interruption. Inspect reassignment reasons and serialized bytes with `assignmentReport()` (#158).

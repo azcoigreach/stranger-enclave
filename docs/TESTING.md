@@ -469,3 +469,23 @@ git worktree remove "$base"
 ```
 
 The seed starts two unfed workers closer to the same container, with one load in each of two containers. It restarts the VM after tick four. The checker counts static target probes separately from actual movement and uses settled transfer events to exclude passive spawn energy. Repeat the normal 12-room CPU smoke scenario under #148 with the profiler off to check overhead in colonies that already have haulers.
+
+### Worker travel (#159)
+
+Run `node --test tests/worker-travel.test.js` for competing sites, changes in priority, shared work, resets, starvation, depletion, lost access, expiry and recovery. Run the two-container scenario above as well. Its checker now expects two completed withdrawals followed by two completed refills, with no stock held during the return trips.
+
+For the focused replay, run these commands from the topic checkout with the previous dev commit available. Each directory must be new. The fixture calls the real worker dispatcher with a shared coordinator and deliveries map. It isolates workers from spawning, tower actions and new site placement. The private server settles the actions. The VM restarts after tick 4.
+
+```sh
+set -e
+server="${SCREEPS_SERVER_DIR:-$HOME/.local/share/Steam/steamapps/common/Screeps/server}"
+lab=$(mktemp -d)
+git worktree add --detach "$lab/base" 5930328b9e62c46e210497279dc80cdae84af568
+fixture="$PWD/tests/fixtures/worker-world.py"
+python3 tools/run-private-world.py --tcp-storage --bot-root "$lab/base" "$server" "$fixture" "$lab/before" normal 38500 36
+python3 tools/run-private-world.py --tcp-storage "$server" "$fixture" "$lab/after" normal 38504 36
+python3 tools/check-worker-travel.py "$lab/before" "$lab/after"
+git worktree remove "$lab/base"
+```
+
+Count consecutive same-action target changes separately from task transitions. Count static worker reachability probes separately from the engineer's local work path searches. The salvage measure is the highest observed energy carried by the initially empty collector. Compare event totals for repair, build and transfer, plus actual controller progress. Run the 12-room whole-bot smoke check separately to cover scheduling, deliveries and CPU.
