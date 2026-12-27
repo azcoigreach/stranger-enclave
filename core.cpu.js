@@ -13,7 +13,79 @@ let profile;
 let room;
 let accounted = 0;
 
-/** Arm for at most 100 ticks, retaining only sums across resets.
+/** Tick-local candidates. Only the hottest rows survive serialization.
+ * @type {Map<string,ActorSample>} */
+const candidates=new Map();
+/** @type {Creep|undefined} */
+let currentActor;
+let scope='shared';
+
+/** @param {ActorSample} r */
+function identity(r){return JSON.stringify([r.actor,r.role,r.room,r.caller,r.kind]);}
+
+/** @param {string} kind @param {string} caller @param {Creep} [creep] @param {string} [origin] */
+function sample(kind,caller,creep=currentActor,origin){
+  const actor=creep?.name || '(shared)', role=creep?.memory.role || 'shared';
+  const location=creep?.room.name || origin || room || '(shared)';
+  if(profile?.actorRoom && profile.actorRoom!==location)return;
+  const source=scope+'/'+caller;
+  const key=JSON.stringify([actor,role,location,source,kind]);
+  let row=candidates.get(key);
+  if(!row){
+    row={actor,role,room:location,caller:source,kind,calls:0,cpu:0,ops:0,opsSamples:0,incomplete:0,hits:0,repeated:0};
+    candidates.set(key,row);
+  }
+  return row;
+}
+
+/** Timed like any nested section. Bookkeeping stays outside the measured call.
+ * @template T
+ * @param {string} kind @param {string} caller @param {()=>T} action
+ * @param {()=>string} [signature] @param {Creep} [creep]
+ * @param {(result:T)=>boolean} [failed] @param {string} [origin] */
+function probe(kind,caller,action,signature,creep,failed,origin){
+  if(!profile)return action();
+  const before=Game.cpu.getUsed(), children=accounted;
+  const row=sample(kind,caller,creep,origin);
+  try{
+    const result=measure(kind,action,false,row);
+    if(!row)return result;
+    const value=/** @type {{ops?:number,incomplete?:boolean}|null} */(result);
+    if(typeof value?.ops==='number'){row.ops+=value.ops;row.opsSamples++;}
+    const incomplete=failed?failed(result):typeof result==='number'?result<0:!!value?.incomplete;
+    if(incomplete){
+      row.incomplete++;
+      const key=signature?.();
+      if(key && key.length<=config.failureKeyLimit){
+        if(row.lastFailure===key)row.repeated++;
+        row.lastFailure=key;
+      }else delete row.lastFailure;
+    }else delete row.lastFailure;
+    return result;
+  }finally{
+    const after=Game.cpu.getUsed();
+    const extra=after-before-(accounted-children);
+    profile.overhead+=extra;
+    accounted+=extra;
+  }
+}
+
+/** Cache reuse does not count as a new path search.
+ * @param {string} kind @param {string} caller @param {Creep} [creep] @param {string} [origin] */
+function hit(kind,caller,creep,origin){
+  if(!profile)return;
+  const before=Game.cpu.getUsed();
+  const row=sample(kind,caller,creep,origin);
+  if(row){row.hits++;delete row.lastFailure;}
+  const elapsed=Game.cpu.getUsed()-before;
+  profile.overhead+=elapsed;
+  accounted+=elapsed;
+}
+
+/** @param {RoomPosition} p */
+function point(p){return p.roomName+'/'+p.x+'/'+p.y;}
+
+/** Arm for at most 100 ticks, retaining sums and bounded diagnostics across resets.
  * The first read includes module startup and lazy Memory parsing.
  * @param {BotMemory} memory @param {number} owned */
 function begin(memory, owned) {
@@ -23,11 +95,16 @@ function begin(memory, owned) {
   profile = undefined;
   room = undefined;
   accounted = 0;
+  candidates.clear();
+  currentActor=undefined;
+  scope='shared';
   const ticks = Math.min(config.profileLimit, Math.floor(memory.profileTicks || 0));
   if (!(ticks > 0)) return;
   memory.profileTicks = ticks - 1;
   if (!cpu.profile || cpu.profile.to !== Game.time - 1 || cpu.profile.ticks >= config.profileLimit || !cpu.profile.remaining) {
-    cpu.profile = {from:Game.time, to:Game.time, ticks:0, remaining:0, shared:{}, rooms:{}, total:0, overhead:0, unattributed:0};
+    const selected=memory.profileRoom;
+    const actorRoom=typeof selected==='string' && selected.length<=16 && /^[WE]\d+[NS]\d+$/.test(selected)?selected:undefined;
+    cpu.profile = {actorRoom,from:Game.time, to:Game.time, ticks:0, remaining:0, shared:{}, rooms:{}, total:0, overhead:0, unattributed:0};
   }
   profile = cpu.profile;
   profile.remaining = ticks - 1;
@@ -35,12 +112,18 @@ function begin(memory, owned) {
   profile.ticks++;
   accounted = Game.cpu.getUsed();
   profile.shared.init = (profile.shared.init || 0) + accounted;
+  const before=accounted;
+  for(const row of profile.actors || [])candidates.set(identity(row),{...row});
+  accounted=Game.cpu.getUsed();
+  profile.overhead+=accounted-before;
 }
 
 /** @param {string} key */
 function section(key) {
-  const [name, id] = key.split(':');
-  const actor = id && Game.creeps[id];
+  const offset=key.indexOf(':');
+  const name=offset<0?key:key.slice(0,offset),id=offset<0?'':key.slice(offset+1);
+  scope=name;
+  const actor = currentActor = id ? Game.creeps[id] : undefined;
   const role = actor && actor.memory.role;
   room = actor ? actor.room.name : id && Game.rooms[id] ? id : undefined;
   if (name === 'worker' || name === 'traveler') {
@@ -63,18 +146,23 @@ function section(key) {
 }
 
 /** Nested timers subtract the full child interval, including its bookkeeping.
- * @template T @param {string} key @param {()=>T} fn @param {boolean} [guard] */
-function measure(key, fn, guard = false) {
+ * @template T @param {string} key @param {()=>T} fn @param {boolean} [guard] @param {ActorSample} [sampleRow] */
+function measure(key, fn, guard = false, sampleRow) {
   const p = profile;
   if (!p) return fn();
   const before = Game.cpu.getUsed(), previous = room, children = accounted;
+  const previousActor=currentActor, previousScope=scope;
   const label = guard ? section(key) : key;
   const row = room ? (p.rooms[room] ||= {}) : p.shared;
   const start = Game.cpu.getUsed();
   try { return fn(); }
   finally {
     const end = Game.cpu.getUsed();
-    row[label] = (row[label] || 0) + end - start - (accounted - children);
+    const elapsed=end-start-(accounted-children);
+    row[label]=(row[label]||0)+elapsed;
+    if(sampleRow){sampleRow.cpu+=elapsed;sampleRow.calls++;}
+    currentActor=previousActor;
+    scope=previousScope;
     room = previous;
     const after = Game.cpu.getUsed();
     p.overhead += start - before + after - end;
@@ -203,6 +291,17 @@ function scheduler(memory) {
 
 /** @param {BotMemory} memory */
 function finish(memory) {
+  if(profile){
+    const start=Game.cpu.getUsed();
+    const ranked=Array.from(candidates.entries()).sort(([a,x],[b,y])=>
+      y.cpu-x.cpu || y.calls-x.calls || (a<b?-1:a>b?1:0));
+    if(ranked.length>config.actorLimit)profile.truncated=true;
+    profile.actors=ranked.slice(0,config.actorLimit).map(([,row])=>row);
+    candidates.clear();
+    const cost=Game.cpu.getUsed()-start;
+    profile.overhead+=cost;
+    accounted+=cost;
+  }
   const used = Game.cpu.getUsed();
   if (profile) {
     profile.total += used;
@@ -269,4 +368,4 @@ function derived(category){
   };
 }
 
-module.exports = {derived, target, begin, measure, changes, phase, slot, next, track, scheduler, finish, report};
+module.exports = {probe, hit, point, derived, target, begin, measure, changes, phase, slot, next, track, scheduler, finish, report};

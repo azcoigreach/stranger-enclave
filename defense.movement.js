@@ -1,4 +1,5 @@
 'use strict';
+const cpu=require('core.cpu');
 const territory=require('territory.policy');
 const routes=require('territory.routes');
 const intel=require('territory.intel');
@@ -26,8 +27,8 @@ function safeTransit(name,memory,username){
  * Spawn guards retain their existing surveyed corridor freshness threshold.
  * @param {RoomPosition} origin @param {RoomPosition} target @param {number} range
  * @param {BotMemory} memory @param {string} username @param {boolean} combat @param {boolean} homeRally
- * @param {Array<{pos:RoomPosition,range:number}>} [rallyGoals] @param {RoomPosition} [blockedTile] @param {boolean} [guard] */
-function path(origin,target,range,memory,username,combat=false,homeRally=false,rallyGoals,blockedTile,guard=false){
+ * @param {Array<{pos:RoomPosition,range:number}>} [rallyGoals] @param {RoomPosition} [blockedTile] @param {boolean} [guard] @param {Creep} [actor] */
+function path(origin,target,range,memory,username,combat=false,homeRally=false,rallyGoals,blockedTile,guard=false,actor){
   if(!territory.operational(origin.roomName,memory.block)||!routes.destination(target.roomName,memory))return null;
   const ownedRally=homeRally && Game.rooms[target.roomName]?.controller?.my;
   if(!combat&&!ownedRally&&!safe(target.roomName,memory,username))return null;
@@ -36,7 +37,7 @@ function path(origin,target,range,memory,username,combat=false,homeRally=false,r
   const local=origin.roomName===target.roomName;
   const permit=(/** @type {string} */ name)=>name===origin.roomName||name===target.roomName||
     !local&&(guard?routes.transit(name,memory)&&intel.safe(memory.intel[name],username):safeTransit(name,memory,username));
-  const result=require('core.cpu').measure('routes',()=>PathFinder.search(origin,rallyGoals || {pos:target,range},{maxRooms:local?1:16,maxOps:10000,plainCost:2,swampCost:10,
+  const result=cpu.probe('tiles','defense.path',()=>PathFinder.search(origin,rallyGoals || {pos:target,range},{maxRooms:local?1:16,maxOps:10000,plainCost:2,swampCost:10,
     roomCallback:name=>{
       if(!permit(name))return false;
       const matrix=new PathFinder.CostMatrix(),room=Game.rooms[name];
@@ -58,7 +59,8 @@ function path(origin,target,range,memory,username,combat=false,homeRally=false,r
       if(!room)for(const wall of memory.intel[name]?.wallAccess?.walls||[])matrix.set(wall.x,wall.y,255);
       if(blockedTile?.roomName===name)matrix.set(blockedTile.x,blockedTile.y,255);
       return routes.borders(matrix,name,permit);
-    }}));
+    }}),()=>JSON.stringify([cpu.point(origin),cpu.point(target),range,combat,homeRally,guard,
+      blockedTile && cpu.point(blockedTile),rallyGoals?.map(g=>[cpu.point(g.pos),g.range])]),actor,undefined,origin.roomName);
   return result.incomplete?null:result;
 }
 /** @param {Creep} creep @param {RoomPosition} target @param {number} range @param {BotMemory} memory @param {boolean} combat @param {boolean} homeRally */
@@ -66,10 +68,10 @@ function move(creep,target,range,memory,combat=false,homeRally=false){
   if(creep.fatigue){creep.memory.moveReason='FATIGUE';return ERR_TIRED;}
   if(creep.pos.roomName===target.roomName&&creep.pos.inRangeTo(target,range))return OK;
   const result=path(creep.pos,target,range,memory,username(creep,memory),combat,homeRally && target.roomName===creep.memory.home,
-    undefined,undefined,creep.memory.role==='spawnGuard');
+    undefined,undefined,creep.memory.role==='spawnGuard',creep);
   creep.memory.moveGoal={x:target.x,y:target.y,roomName:target.roomName,range,tick:Game.time};
   if(!result||!result.path.length){creep.memory.moveReason='NO_COMPLETE_ROUTE';return ERR_NO_PATH;}
-  creep.memory.moveReason='FOLLOW_ROUTE';return creep.moveByPath(result.path);
+  creep.memory.moveReason='FOLLOW_ROUTE';return cpu.probe('intent','defense.moveByPath',()=>creep.moveByPath(result.path),undefined,creep);
 }
 /** @param {Creep} creep @param {RoomPosition} [blockedTile] */
 function escapeMatrix(creep,blockedTile){
@@ -91,8 +93,8 @@ function flee(creep,goals,blockedTile,allowStep=false){
   delete creep.memory.moveGoal;
   if(goals.every(g=>creep.pos.getRangeTo(g.pos)>=g.range)){creep.memory.moveReason='IN_RANGE';return OK;}
   const matrix=escapeMatrix(creep,blockedTile);
-  const result=PathFinder.search(creep.pos,goals,{flee:true,maxRooms:1,maxOps:2000,
-    roomCallback:name=>name===creep.room.name?matrix:false});
+  const result=cpu.probe('tiles','defense.flee',()=>PathFinder.search(creep.pos,goals,{flee:true,maxRooms:1,maxOps:2000,
+    roomCallback:name=>name===creep.room.name?matrix:false}),()=>JSON.stringify([cpu.point(creep.pos),goals.map(g=>[cpu.point(g.pos),g.range])]),creep);
   let step=result.incomplete?undefined:result.path[0];
   if(!step && allowStep){
     // A pocket can exclude the final safe tile yet still allow escape from melee.
@@ -111,7 +113,7 @@ function flee(creep,goals,blockedTile,allowStep=false){
   }
   if(!step){creep.memory.moveReason='NO_COMPLETE_ROUTE';return ERR_NO_PATH;}
   creep.memory.moveGoal={x:step.x,y:step.y,roomName:step.roomName,range:0,tick:Game.time};
-  const code=creep.moveByPath([step]);
+  const code=cpu.probe('intent','defense.flee',()=>creep.moveByPath([step]),undefined,creep);
   creep.memory.moveReason=code===OK?'FOLLOW_ROUTE':'PATH_REJECTED';
   return code;
 }

@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.169]
+
+- Attribute path searches, reachability checks, cache hits and movement commands to bounded per-room actor profiles in [cpuReport()](docs/CPU_TUNING.md#identifying-repeated-searches-156) (#156).
+
+[PR #169](https://github.com/azcoigreach/stranger-enclave/pull/169)
+
 ## [0.2.168]
 
 - Bound repeated guard route failures and allow a local replacement for a stranded guard. Reuse building reachability while advancing and source terrain during continuous vision. See [validation and follow-up work](docs/OVERMIND_REVIEW.md) for #155 and #148.

@@ -1,4 +1,5 @@
 'use strict';
+const cpu=require('core.cpu');
 /** Higher-priority adjacent access can displace owned ranged workers. Reservations are
  * tick-local; the displaced worker cannot overwrite its move later in role execution. */
 let tick=-1;
@@ -71,9 +72,9 @@ function swap(miner,blocker,colony,retry) {
   hold(blocker);
   miner.memory.task='CLAIM_MINING_SLOT';
   blocker.memory.task='YIELD_MINING_SLOT';
-  miner.memory.lastMove=miner.move(miner.pos.getDirectionTo(blocker.pos));
+  miner.memory.lastMove=cpu.probe('intent','yield.move',()=>miner.move(miner.pos.getDirectionTo(blocker.pos)),undefined,miner);
   if (miner.memory.lastMove!==OK) return 'REJECTED';
-  blocker.memory.lastMove=blocker.move(blocker.pos.getDirectionTo(to));
+  blocker.memory.lastMove=cpu.probe('intent','yield.move',()=>blocker.move(blocker.pos.getDirectionTo(to)),undefined,blocker);
   return blocker.memory.lastMove!==OK ? 'REJECTED' : exit ? 'YIELD' : 'SWAP';
 }
 
@@ -114,8 +115,8 @@ function access(creep,target,range,colony) {
   heldNames.add(creep.name);
   heldNames.add(worker.name);reservedTiles.add(key(choice.p));reservedTiles.add(key(worker.pos));
   worker.memory.yieldUntil=Game.time+5;worker.memory.task='YIELD_ADJACENT_ACCESS';
-  worker.memory.lastMove=worker.move(worker.pos.getDirectionTo(choice.p));
-  creep.memory.lastMove=creep.move(creep.pos.getDirectionTo(worker.pos));
+  worker.memory.lastMove=cpu.probe('intent','yield.move',()=>worker.move(worker.pos.getDirectionTo(choice.p)),undefined,worker);
+  creep.memory.lastMove=cpu.probe('intent','yield.move',()=>creep.move(creep.pos.getDirectionTo(worker.pos)),undefined,creep);
   return true;
 }
 /** Reserve externally coordinated movement against later role intents.
@@ -160,8 +161,8 @@ function pass(creep,next){
   });
   const p=choices[0];if(!p)return false;
   hold(creep);hold(other);reservedTiles.add(key(p));reservedTiles.add(key(next));
-  other.memory.lastMove=other.move(other.pos.getDirectionTo(p));other.memory.moveReason='YIELD_TRANSIT';
-  creep.memory.lastMove=creep.move(creep.pos.getDirectionTo(next));return true;
+  other.memory.lastMove=cpu.probe('intent','yield.move',()=>other.move(other.pos.getDirectionTo(p)),undefined,other);other.memory.moveReason='YIELD_TRANSIT';
+  creep.memory.lastMove=cpu.probe('intent','yield.move',()=>creep.move(creep.pos.getDirectionTo(next)),undefined,creep);return true;
 }
 
 /** A stationary worker on an obstacle site prevents every builder from working on it.
@@ -183,7 +184,7 @@ function clearSites(colony) {
       .map(i=>colony.room.getPositionAt(i%50,Math.floor(i/50)))
       .find(p=>p && p.x>0 && p.y>0 && p.x<49 && p.y<49 && !(terrain.get(p.x,p.y)&TERRAIN_MASK_WALL) &&
         !blocked.has(key(p)) && !reservedTiles.has(key(p)));
-    if (dest && worker.move(worker.pos.getDirectionTo(dest)) === OK) {
+    if (dest && cpu.probe('intent','yield.move',()=>worker.move(worker.pos.getDirectionTo(dest)),undefined,worker) === OK) {
       hold(worker); reservedTiles.add(key(dest)); worker.memory.task='CLEAR_CONSTRUCTION_SITE';
     }
   }

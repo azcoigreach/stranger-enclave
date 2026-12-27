@@ -1,4 +1,5 @@
 'use strict';
+const cpu=require('core.cpu');
 
 /** Geometry caches contain plain positions only. Assignments live on the tick snapshot. */
 /** @type {Map<string, {tick:number, key:string, slots:Map<string, Array<{x:number,y:number}>>}>} */
@@ -21,6 +22,7 @@ function slots(colony) {
   const saved = cache.get(colony.room.name);
   if (saved && saved.key === key && Game.time - saved.tick < require('core.config').intervals.miningGeometry) {
     if(require('colony.snapshot').active())colony.miningSlots=saved.slots;
+    cpu.hit('reach','mining.geometry',undefined,colony.room.name);
     return saved.slots;
   }
   const blocked = new Set(structures.filter(s => s.structureType !== STRUCTURE_ROAD && s.structureType !== STRUCTURE_CONTAINER &&
@@ -32,7 +34,10 @@ function slots(colony) {
     for (let x = source.pos.x - 1; x <= source.pos.x + 1; x++) for (let y = source.pos.y - 1; y <= source.pos.y + 1; y++) {
       if (x <= 0 || y <= 0 || x >= 49 || y >= 49 || blocked.has(`${x},${y}`) || (terrain.get(x, y) & TERRAIN_MASK_WALL)) continue;
       const reachable = origins.some(origin => {
-        const path = origin.findPathTo(x, y, { range: 0, maxRooms: 1, ignoreCreeps: true, maxOps: 3000 });
+        const path = cpu.probe('reach','mining.geometry',
+          ()=>origin.findPathTo(x, y, { range: 0, maxRooms: 1, ignoreCreeps: true, maxOps: 3000 }),
+          ()=>[cpu.point(origin),x,y].join('/'),undefined,
+          steps=>origin.getRangeTo(x,y)!==0 && (steps[steps.length-1]?.x!==x || steps[steps.length-1]?.y!==y),colony.room.name);
         const end = path[path.length - 1];
         return origin.getRangeTo(x, y) === 0 || Boolean(end && end.x === x && end.y === y);
       });
@@ -92,14 +97,15 @@ function assign(colony) {
         if (taken.has(tile(pos)) || (occupant && occupant !== creep.id && !mobile.has(occupant))) continue;
         let next;
         if (!creep.spawning && creep.pos.getRangeTo(pos.x, pos.y) !== 0) {
-          const path = creep.pos.findPathTo(pos.x, pos.y, { range: 0, maxRooms: 1, ignoreCreeps: true, maxOps: 1500,
+          const path = cpu.probe('reach','mining.assign',()=>creep.pos.findPathTo(pos.x, pos.y, { range: 0, maxRooms: 1, ignoreCreeps: true, maxOps: 1500,
             costCallback(roomName, matrix) {
               for (const other of harvesters) {
                 if (other !== creep && rank(other) === 0 && (other.memory.role === 'miner' || creep.memory.role !== 'miner')) matrix.set(other.pos.x, other.pos.y, 255);
               }
               return matrix;
             },
-          });
+          }),()=>[cpu.point(creep.pos),pos.x,pos.y].join('/'),creep,
+          steps=>steps[steps.length-1]?.x!==pos.x || steps[steps.length-1]?.y!==pos.y);
           next = path[0];
           const end = path[path.length - 1];
           if (!end || end.x !== pos.x || end.y !== pos.y) continue;

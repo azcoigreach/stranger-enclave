@@ -105,3 +105,23 @@ Full decisions are disposable. The planner recomputes tower state, threats, usab
 - `intervals.guardRetry` starts at 5 ticks and doubles to `intervals.guardRetryMax` (20). Only failed travel to a different room by a spawn guard qualifies. An armed contact or current threat at either end bypasses the wait. A change in origin tile or destination post starts a fresh attempt. A corridor opening elsewhere can take up to 20 ticks to discover. Inspect the creep's `guardRetry.next` and `guardRetry.failures`. After `guardLocalAfterFailures` (3) a ready local spawn may replace the stranded guard. A sponsor in the failed origin room cannot repeat that trip while the same failure remains active, including near expiry. A changed position or post invalidates that evidence.
 - `intervals.buildProof` (5 ticks) caps reuse of a builder's successful static site check. Site order, emergency priorities, movement and collisions remain live. The previous move must have succeeded and reduced range to the same site.
 - Source terrain reuse requires consecutive observations. No new survey timer or permanent terrain data in Memory. Fresh structures are checked on every sighting.
+
+## Identifying repeated searches (#156)
+
+In a disposable world, set `Memory.enclave.profileRoom = "E41S17"` before arming a new window with `Memory.enclave.profileTicks = 30`. Use the room you want to inspect. Delete `Memory.enclave.profileRoom` before starting an unrestricted window. This setting filters the actor ranking only. Whole-shard accounting stays active for the same window. The profiler stops automatically and keeps a single frozen report. No creep memory is written by these diagnostics.
+
+These console expressions read the latest sample without arming the profiler or issuing intents.
+
+```js
+cpuReport().profile?.actors?.filter(a => a.role === 'spawnGuard')
+cpuReport().profile?.actors?.filter(a => a.caller.endsWith('/worker.reachable'))
+cpuReport().profile?.actors?.filter(a => /mining\.|yield\.move/.test(a.caller))
+cpuReport().profile?.actors?.filter(a => /defense|defender/.test(a.caller))
+```
+
+Each row groups an actor, physical room, role, caller and operation. Spawn estimates and other work without a creep are shared. The instrumented paths include territory routing, defense dispatch and travel, local work, remote travel, mining assignments, traffic swaps and worker reachability. Uninstrumented paths remain in the parent ledger.
+
+- `routes` counts map searches. `tiles` measures explicit tile searches. `reach` covers static access checks. `intent` measures movement commands including any pathfinding hidden inside native `moveTo`. An accepted command does not prove that the creep moved.
+- `calls` excludes cache hits. `hits` includes avoided calls such as guard backoff. `opsSamples` counts results providing an operation count. APIs such as `findPathTo` omit it. `incomplete` includes failed searches and rejected movement codes. `repeated` counts consecutive failures for the same recorded request signature. A successful request clears that signature. Long signatures beyond `failureKeyLimit` and calls without a signature are excluded from repeat detection.
+- Actor CPU already appears in the exclusive section ledger. Never add actor rows or inclusive job timings to that ledger. `overhead` measures timer and ranking bookkeeping. Compare matching private worlds with profiling off and on for wall-clock impact.
+- Only the top `actorLimit` rows (24 by default) survive each tick, ordered by exclusive CPU, call count and stable identity. When `truncated` is true, evicted rows can re-enter with fresh counts. Treat this as a shortlist. Narrow the next window to one room to find less expensive actors. The window survives a global reset through serialized Memory.

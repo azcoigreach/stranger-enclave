@@ -1,4 +1,5 @@
 'use strict';
+const cpu=require('core.cpu');
 
 const territory = require('territory.policy');
 const stations = require('economy.stations');
@@ -32,23 +33,28 @@ function moveToWork(creep,target,options,transitOptions,staticOptions) {
       if(step && (yielding.access(creep,step,0,snapshot.create(creep.room)) || yielding.pass(creep,step))){creep.memory.moveReason='YIELD_TRAFFIC';return OK;}
       creep.memory.moveReason='WAIT_TRAFFIC';return ERR_BUSY;
     }
-    creep.memory.moveReason='FOLLOW_ROUTE';return creep.moveByPath(path);
+    creep.memory.moveReason='FOLLOW_ROUTE';return cpu.probe('intent','local.moveByPath',()=>creep.moveByPath(path),undefined,creep);
   };
   const saved=workPaths.get(creep.name);
   if(saved && saved.goal===goal && (options.reusePath || 0)>0 && Game.time-saved.tick<=(options.reusePath || 0)){
     const result=follow(saved.path);
-    if(result!==ERR_NOT_FOUND)return result;
+    if(result!==ERR_NOT_FOUND){
+      cpu.hit('tiles','local.work',creep);
+      return result;
+    }
   }
   workPaths.delete(creep.name);
   const complete=(/** @type {PathStep[]} */ path)=>{
     const last=path[path.length-1];return Boolean(last && target.getRangeTo(last.x,last.y)<=range);
   };
-  let path=creep.pos.findPathTo(target,options);
-  if(!complete(path))path=creep.pos.findPathTo(target,{...options,maxOps:10000});
-  // Vacant reservations must not combine with displaced workers into a false wall.
-  // Keep real occupants blocked; relax only the empty reserved work positions.
-  if(!complete(path))path=creep.pos.findPathTo(target,{...transitOptions,maxOps:10000});
-  if(!complete(path))path=creep.pos.findPathTo(target,{...staticOptions,maxOps:10000,ignoreCreeps:true});
+  /** @param {MoveToOpts} opts @param {string} mode */
+  const search=(opts,mode)=>cpu.probe('tiles','local.work',()=>creep.pos.findPathTo(target,opts),
+    ()=>[cpu.point(creep.pos),goal,mode].join('/'),creep,steps=>!complete(steps));
+  let path=search(options,'normal');
+  if(!complete(path))path=search({...options,maxOps:10000},'extended');
+  // Relax only empty reservations before trying a static route.
+  if(!complete(path))path=search({...transitOptions,maxOps:10000},'transit');
+  if(!complete(path))path=search({...staticOptions,maxOps:10000,ignoreCreeps:true},'static');
   if(!complete(path)){creep.memory.moveReason='NO_COMPLETE_ROUTE';return ERR_NO_PATH;}
   if(workPaths.size>=256)workPaths.clear();
   workPaths.set(creep.name,{tick:Game.time,goal,path});
@@ -102,7 +108,9 @@ function execute(creep, target, range, block) {
   const options = {range,maxRooms:1,maxOps:1500,reusePath:stuck>=2 || nearFormation || yielding.avoid(creep) ? 0 : 5,
     ignoreCreeps:!carrier && stuck<2,costCallback:costs};
   const result=(creep.memory.role==='engineer' || recoverUntil>=Game.time) ? moveToWork(creep,target,options,{...options,costCallback:(room,matrix)=>costs(room,matrix,true)},
-    {...options,ignoreCreeps:true,costCallback:(room,matrix)=>costs(room,matrix,true,true)}) : creep.moveTo(target,options);
+    {...options,ignoreCreeps:true,costCallback:(room,matrix)=>costs(room,matrix,true,true)}) :
+    cpu.probe('intent','local.moveTo',()=>creep.moveTo(target,options),
+      ()=>[cpu.point(creep.pos),cpu.point(target),range].join('/'),creep);
   creep.memory.lastMove=result;
   return result;
 }

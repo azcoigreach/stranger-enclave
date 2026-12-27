@@ -9,6 +9,8 @@ module.exports = Object.freeze({
   overdueCpu: 5,
   maxDeferral: 25, // ticks before the oldest waiting job can borrow CPU
   profileLimit: 100,
+  actorLimit: 24,
+  failureKeyLimit: 160,
   cpuSampleWindow: 100,
   pixelCpuFraction: 0.30,
   minimumBucket: 1000,
