@@ -17,7 +17,7 @@ function create(memory, preempted) {
 
   /** @param {Assignment} job @param {number} amount */
   function adjust(job, amount) {
-    if (job.shared) return;
+    if (job.shared || !amount) return;
     const key = job.type + ':' + job.target;
     const next = (totals.get(key) || 0) + amount;
     if (next > 0) totals.set(key, next);
@@ -41,8 +41,12 @@ function create(memory, preempted) {
       const name = key.slice(1), creep = Game.creeps[name];
       adjust(job, job.amount);
       if (!creep || creep.id !== job.owner) release(name, 'DEATH');
-      else if (preempted?.has(name) || creep.memory.role !== job.role || creep.memory.home !== job.home || creep.spawning)
+      else if (preempted?.has(name) || creep.memory.role !== job.role || creep.memory.home !== job.home || creep.spawning ||
+          (job.room && (job.room !== creep.room.name || job.source !== creep.memory.sourceId)))
         release(name, 'PREEMPTED');
+      else if ((job.type === 'COLLECT' && !creep.store.getFreeCapacity(RESOURCE_ENERGY)) ||
+               (job.type === 'DELIVER' && !creep.store.getUsedCapacity(RESOURCE_ENERGY)))
+        release(name, 'INVALID');
       else if (Game.time >= job.expires) {
         // Give another worker one turn to claim a stalled target.
         expired.set(name, job);
@@ -141,6 +145,48 @@ function create(memory, preempted) {
     return true;
   }
 
+  /** Cargo amounts move from pending claims to the tick's delivery map at
+   * dispatch. Only other carriers that have not run yet count here.
+   * @param {string} name @param {string} type @param {string} id */
+  function outstanding(name,type,id) {
+    const total = totals.get(type + ':' + id);
+    if (!total) return 0;
+    const own = current(name);
+    return own?.type === type && own.target === id ? total - own.amount : total;
+  }
+
+  /** Record a trip only after the role's traffic and funding checks. The
+   * tick-local map already includes this quantity. Never add it twice.
+   * @param {Creep} creep @param {string} type @param {string} target
+   * @param {number} amount @param {number} remaining @param {number} priority */
+  function track(creep,type,target,amount,remaining,priority) {
+    const name = creep.name;
+    if (taken(name)) return;
+    const old = current(name);
+    if (old && old.type === type && old.target === target && old.priority === priority) {
+      adjust(old,-old.amount);
+      old.amount = amount;
+      if (remaining < old.progress) {
+        old.progress = remaining;
+        old.expires = Game.time + config.intervals.assignmentStall;
+      }
+      pending.delete(name);
+    } else {
+      if (old) release(name,'PRIORITY');
+      const state = memory.assignments ||= {jobs:{}, acquired:0, reasons:{}};
+      state.jobs['@'+name] = {owner:creep.id, role:creep.memory.role, home:creep.memory.home,
+        source:creep.memory.sourceId, room:creep.room.name, type, target, amount, priority,
+        progress:remaining, expires:Game.time + config.intervals.assignmentStall};
+      state.acquired++;
+    }
+    handled.add(name);
+  }
+
+  /** @param {string} name @param {ReleaseReason} reason */
+  function end(name,reason) {
+    if (pending.has(name)) release(name,reason);
+  }
+
   // Tasks skipped by evacuation, traffic, changed funding or another owner
   // cannot keep a claim into the next tick.
   function finish() {
@@ -154,7 +200,7 @@ function create(memory, preempted) {
   function current(name) { return pending.has(name) ? memory.assignments?.jobs['@' + name] : undefined; }
   /** @param {string} name */
   function stalled(name) { return expired.get(name)?.target; }
-  return {run, interrupt, skip, finish, taken, current, stalled};
+  return {run, interrupt, skip, finish, taken, current, stalled, outstanding, track, end};
 }
 
 /** On demand only. Serialize the ledger, never live targets or the entire bot.

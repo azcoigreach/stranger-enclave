@@ -16,7 +16,10 @@ parser.add_argument("port", type=int, help="First of two unused loopback ports")
 parser.add_argument("ticks", type=int)
 parser.add_argument("--bot-root", type=Path, help="Use this checkout's seeder and game modules")
 parser.add_argument("--tcp-storage", action="store_true", help="Use a third loopback port instead of storage.sock")
+parser.add_argument("--observer-timeout", type=int, help="Wall-clock seconds allowed for a slow private replay")
 args = parser.parse_args()
+if args.observer_timeout is not None and args.observer_timeout <= 0:
+    parser.error("observer timeout must be positive")
 if not 1 <= args.port <= 65535 - (2 if args.tcp_storage else 1):
     parser.error("port range exceeds available ports")
 server = args.server.resolve()
@@ -62,7 +65,7 @@ with (work / "launcher.log").open("w") as log:
         env["STORAGE_PORT"] = storage
         watcher = subprocess.Popen([node, tools / "watch-private-world.cjs", modules,
                                     args.variant, str(args.ticks)], cwd=work, env=env)
-        if watcher.wait(timeout=max(90, args.ticks)) != 0:
+        if watcher.wait(timeout=args.observer_timeout or max(90, args.ticks)) != 0:
             raise RuntimeError("Scenario observer failed")
     finally:
         if watcher and watcher.poll() is None:

@@ -489,3 +489,29 @@ git worktree remove "$lab/base"
 ```
 
 Count consecutive same-action target changes separately from task transitions. Count static worker reachability probes separately from the engineer's local work path searches. The salvage measure is the highest observed energy carried by the initially empty collector. Compare event totals for repair, build and transfer, plus actual controller progress. Run the 12-room whole-bot smoke check separately to cover scheduling, deliveries and CPU.
+
+### Carrier and miner continuity (#160)
+
+Run `node --test tests/carrier-trips.test.js tests/mining-access.test.js tests/mining-slots.test.js tests/throughput.test.js tests/expansion.test.js tests/regional-defense.test.js`. The carrier fixture serializes Memory and resets the VM between dispatches. It tests reverse order, partial capacity, replacement, death, destruction, source changes, expiration, remote retreat, resumption and station handoff. The idle coordinator test parks its miner because approaching a station now creates a trip.
+
+For the short #139 stock-engine access check, run both dispatch orders in new private databases. Each seed starts six haulers at a single accessible source station. The checker verifies the swap, actual harvest and subsequent deliveries. This short check does not cover a full replacement cycle.
+
+```sh
+set -e
+server="${SCREEPS_SERVER_DIR:-$HOME/.local/share/Steam/steamapps/common/Screeps/server}"
+lab=$(mktemp -d)
+for variant in blocked reverse; do
+  python3 tools/run-private-world.py --tcp-storage "$server" mining-access.py "$lab/$variant" "$variant" 38510 65
+done
+python3 - "$lab" <<'PY'
+from pathlib import Path
+import sys, runpy
+check = runpy.run_path('tools/check-mining-access.py')
+for variant in ('blocked', 'reverse'):
+    rows = check['read'](Path(sys.argv[1]) / variant, 65)
+    check['recovered'](rows)
+    print(variant, sum(r['harvest'] for r in rows), sum(r['delivered'] for r in rows))
+PY
+```
+
+For #148 compare the same normal 12-room CPU fixture on dev commit `256980386444276f81972ffa2dc397913095df73` and the candidate. Use 120 ticks for the short smoke check and omit `--paired` for that length. On slower machines pass `--observer-timeout 360` to the private launcher for both runs. This changes only the wall-clock watchdog. Compare carrier deliveries, harvesting, controller progress, builds, Memory and replacement counts alongside elapsed CPU. Keep the official 1,500-tick comparisons in #181.

@@ -272,7 +272,7 @@ test('a live assignment yields to earlier pickup commitments and revalidates sto
   assert.equal(b.calls.length,0);
 });
 
-test('fed colonies skip the coordinator even after the last claim has closed',()=>{
+test('fed colonies with stationary miners skip the coordinator after the last claim has closed',()=>{
   const {h,a,b,next}=setup();
   const tasks=h.load('core.assignments'), create=tasks.create;
   let starts=0;
@@ -285,6 +285,7 @@ test('fed colonies skip the coordinator even after the last claim has closed',()
   a.store.energy=50; b.store.energy=50;
   const miner=h.addWorker(a.room,'miner');
   miner.memory.role='miner';
+  miner.pos=position(21,20);
   const haul=h.addWorker(a.room,'haul');
   haul.memory.role='hauler';
   h.tick();

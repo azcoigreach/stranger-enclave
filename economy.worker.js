@@ -139,8 +139,8 @@ function run(creep, colony, block, deliveries, work = {}) {
     return;
   }
   if (creep.room.name !== creep.memory.home) { creep.memory.task = 'OUTSIDE_HOME'; return; }
-  if (creep.memory.role === 'miner') return miner.run(creep, colony, block);
-  if (creep.memory.role === 'hauler' || creep.memory.role === 'distributor') return hauler.run(creep, colony, block, deliveries);
+  if (creep.memory.role === 'miner') return miner.run(creep, colony, block, work);
+  if (creep.memory.role === 'hauler' || creep.memory.role === 'distributor') return hauler.run(creep, colony, block, deliveries, work);
   if (creep.memory.role === 'engineer') return engineer.run(creep,colony,block,deliveries,work);
   const {workers: generalists, builders, focused, urgent, order} = construction.assignment(colony);
   const developed = demand.specialized(colony);
