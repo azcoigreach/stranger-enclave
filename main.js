@@ -167,11 +167,11 @@ module.exports.loop = function loop() {
       roomCpu[sourceId] = (roomCpu[sourceId] || 0) + Game.cpu.getUsed() - start;
     }
   }
+  schedule.late();
   const spawns = colonies.reduce((sum, colony) => sum + colony.spawns.length, 0);
   if (!spawns) runtime.alert(memory, 'no-spawn', 'NO_SPAWN: bootstrap support is unavailable; setup/respawn is required if extinct');
   for (const colony of colonies) {
     const name = colony.room.name, record = memory.colonies[name];
-    schedule('visual:'+name, () => runtime.guard(memory, 'visual:'+name, () => require('planning.visual').draw(colony,record)));
     if (record.perimeterMigration && record.perimeterMigration.phase !== 'COMPLETE') {
       if (!schedule('migration:'+name, allowed =>
         runtime.guard(memory, 'perimeter-migration:'+name, () => migration.run(colony,record,allowed))))
@@ -186,9 +186,18 @@ module.exports.loop = function loop() {
     ? 'ROUTE_OPENED' : refresh;
   schedule.periodic('ranking',undefined,()=>runtime.guard(memory,'claim-ranking',()=>
     require('expansion.ranking').update(memory)),rerank);
+  schedule.reporting();
   runtime.guard(memory, 'reporting', () => reporting.record(memory));
   runtime.guard(memory, 'pixels', () => require('economy.pixels').run(memory, colonies));
   runtime.guard(memory, 'economy-observation', () =>
     observation.record(colonies, memory, regionalSupply || memory.claimRanking?.tick === Game.time, crewCpu, deliveries));
+  schedule.cosmetics();
+  // Rotate the first room so a narrow allowance cannot favor the same overlay.
+  for(let i=0;i<colonies.length;i++){
+    const colony=colonies[(Game.time+i)%colonies.length];
+    const name=colony.room.name;
+    schedule('visual:'+name,allowed=>runtime.guard(memory,'visual:'+name,()=>
+      require('planning.visual').draw(colony,memory.colonies[name],allowed)));
+  }
   cpu.finish(memory);
 };

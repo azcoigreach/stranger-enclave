@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Reserve CPU for mandatory work, run building overlays last without borrowing, and report scheduler pressure, cost and recovery in cpuReport() (#157).
+
 ## [0.2.169]
 
 - Attribute path searches, reachability checks, cache hits and movement commands to bounded per-room actor profiles in [cpuReport()](docs/CPU_TUNING.md#identifying-repeated-searches-156) (#156).

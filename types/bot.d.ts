@@ -235,5 +235,7 @@ interface CpuProfile {
 interface BotMemory {
   profileTicks?:number;
   profileRoom?:string;
-  cpu?: {target:number; deferred:Record<string,{since:number;reason:string;force?:string}>; last?:Record<string,number>; scope?:string;mission?:string;changed?:number;pending?:string; profile?:CpuProfile};
+  cpu?: {target:number;
+    pressure?:{average:number;early:number;tail:number;suppressed:boolean};
+    deferred:Record<string,{since:number;reason:string;force?:string}>; last?:Record<string,number>; scope?:string;mission?:string;changed?:number;pending?:string; profile?:CpuProfile};
 }

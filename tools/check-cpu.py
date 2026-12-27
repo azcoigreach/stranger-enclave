@@ -60,8 +60,12 @@ def analyze(path, paired):
         stats['completed'] = dict(births)
     stats['highwayEntries'] = sum(len(set(b['highway']) - set(a['highway'])) for a, b in zip(rows, rows[1:]))
     stats['deferredTicks'] = sum(bool(r.get('deferred')) for r in rows)
-    stats['oldestWait'] = max((r['t'] - v['since'] + 1 for r in rows
-                               for v in r.get('deferred', {}).values()), default=0)
+    # Optional overlays can remain suppressed indefinitely. Keep their wait
+    # visible without including it in the noncosmetic service guarantee.
+    for visual, key in [(False, 'oldestWait'), (True, 'oldestVisualWait')]:
+        stats[key] = max((r['t'] - v['since'] + 1 for r in rows
+                          for job, v in r.get('deferred', {}).items()
+                          if job.startswith('visual:') == visual), default=0)
     stats['siege'] = dict(Counter(r['siege'] for r in rows if 'siege' in r))
     for key in ['counts', 'times', 'poll']:
         group = [r[key] for r in rows if r.get(key)]

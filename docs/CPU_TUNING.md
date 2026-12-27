@@ -43,6 +43,11 @@ Edit [core.config.js](../core.config.js) in a topic checkout. Test and activate 
 | minimumBucket | 1000 | Hard floor for optional work. Lowering it consumes recovery margin. |
 | emergencyCpu | 5 | CPU kept below the hard tick limit when admitting optional work. Leave room for overshooting native calls. |
 | optionalCpuFraction | 0.7 | Early optional gate as a fraction of shard limit. The stricter limit still applies to regional supply and trading. |
+| pressure.smoothing | 0.15 | Weight of the latest loop sample in rolling usage. |
+| pressure.reserveDecay, earlyFloor, reserveFloor | 0.9, 4, 1 | The remaining industry and traveler work and the reporting tail each reserve their latest measured cost or the decaying previous peak, whichever is higher. Floors are CPU units. |
+| pressure.visualCutoff, visualResume | 0.95, 0.85 | Suppress overlays at 95% of the target. After sustained or bucket pressure, require the average to fall below 85% to resume. |
+| pressure.bucketCutoff, bucketResume | 4000, 6000 | Stop drawing below the first threshold. Require the second for recovery. |
+| pressure.visualBatch | 16 | Recheck remaining CPU every 16 planned markers. |
 | maxDeferral, overdueCpu | 25 ticks, 5 CPU | Age for borrowing and extra slice for one oldest eligible job. A queue of N late jobs can take up to 25 + N eligible ticks. Low bucket, the early ceiling and hard headroom can extend this wait. A turn need not finish an incremental search. |
 | profileLimit, cpuSampleWindow | 100, 100 ticks | Keep profiling bounded. Increasing the rolling window adds serialization and changes pixel readiness. |
 | pixelCpuFraction | 0.30 | Separate pixel safeguard. Keep the existing incident, recovery and full-bucket checks. |
@@ -125,3 +130,10 @@ Each row groups an actor, physical room, role, caller and operation. Spawn estim
 - `calls` excludes cache hits. `hits` includes avoided calls such as guard backoff. `opsSamples` counts results providing an operation count. APIs such as `findPathTo` omit it. `incomplete` includes failed searches and rejected movement codes. `repeated` counts consecutive failures for the same recorded request signature. A successful request clears that signature. Long signatures beyond `failureKeyLimit` and calls without a signature are excluded from repeat detection.
 - Actor CPU already appears in the exclusive section ledger. Never add actor rows or inclusive job timings to that ledger. `overhead` measures timer and ranking bookkeeping. Compare matching private worlds with profiling off and on for wall-clock impact.
 - Only the top `actorLimit` rows (24 by default) survive each tick, ordered by exclusive CPU, call count and stable identity. When `truncated` is true, evicted rows can re-enter with fresh counts. Treat this as a shortlist. Narrow the next window to one room to find less expensive actors. The window survives a global reset through serialized Memory.
+
+
+## CPU pressure and recovery (#157)
+
+Read `cpuReport().pressure` for the rolling average, early reserve, reporting tail and recovery latch. Early admission subtracts both reserves and preserves the existing shard ceiling. Late planners reserve just the tail. Overdue planning can borrow a single bounded slice subject to the bucket and hard headroom. Planning slots remain staggered by room. Room visuals rotate through the available headroom after mandatory work, including observation. A single call can overrun its allowance.
+
+Use `cpuReport().schedule` for each scheduled job's latest inclusive CPU cost (`lastCpu`), reason, wait age and next eligible tick. Job measurements restart on a global reset. The pressure estimates and pending job ages survive it. A deferred visual stays optional regardless of age. `VISUAL_PRESSURE` indicates rolling or bucket suppression, `VISUAL_LIMIT` the current tick cutoff, `MANDATORY_RESERVE` protected work and `EARLY_LIMIT` the early shard ceiling.
