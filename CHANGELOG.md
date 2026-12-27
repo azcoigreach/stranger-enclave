@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.2.176]
+
 - Publish the Phase 1 CPU stabilization and diagnostics release. Track CPU impact in future PRs and compare each phase against the room budget and shard allocation (#175).
+
+[PR #176](https://github.com/azcoigreach/stranger-enclave/pull/176)
 
 ## [0.2.173]
 
