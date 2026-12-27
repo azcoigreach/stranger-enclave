@@ -227,6 +227,7 @@ interface ActorSample {
   hits:number; repeated:number; lastFailure?:string;
 }
 interface CpuProfile {
+  version?:string; shard?:string; complete?:boolean;
   actorRoom?:string; actors?:ActorSample[]; truncated?:boolean;
   jobs?:Record<string,{count:number;cpu:number}>;
   from:number; to:number; ticks:number; remaining:number;
@@ -236,7 +237,7 @@ interface CpuProfile {
 interface BotMemory {
   profileTicks?:number;
   profileRoom?:string;
-  cpu?: {target:number;
+  cpu?: {target:number; history?:CpuHistory; previousProfile?:CpuProfile;
     pressure?:{average:number;early:number;tail:number;suppressed:boolean};
     deferred:Record<string,{since:number;reason:string;force?:string;cursor?:number}>; last?:Record<string,number>; scope?:string;mission?:string;changed?:number;pending?:string; profile?:CpuProfile};
 }

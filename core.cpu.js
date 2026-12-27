@@ -1,6 +1,9 @@
 'use strict';
 
 const config = require('core.config');
+const history = require('reporting.cpu');
+const version = require('version');
+let ownedRooms = 0;
 
 /** @param {number} owned */
 function target(owned) {
@@ -91,6 +94,7 @@ function point(p){return p.roomName+'/'+p.x+'/'+p.y;}
 function begin(memory, owned) {
   const cpu = memory.cpu ||= {target:0, deferred:{}};
   if(!since)since=Game.time;
+  ownedRooms = owned;
   cpu.target = target(owned);
   profile = undefined;
   room = undefined;
@@ -101,15 +105,22 @@ function begin(memory, owned) {
   const ticks = Math.min(config.profileLimit, Math.floor(memory.profileTicks || 0));
   if (!(ticks > 0)) return;
   memory.profileTicks = ticks - 1;
-  if (!cpu.profile || cpu.profile.to !== Game.time - 1 || cpu.profile.ticks >= config.profileLimit || !cpu.profile.remaining) {
-    const selected=memory.profileRoom;
-    const actorRoom=typeof selected==='string' && selected.length<=16 && /^[WE]\d+[NS]\d+$/.test(selected)?selected:undefined;
-    cpu.profile = {actorRoom,from:Game.time, to:Game.time, ticks:0, remaining:0, shared:{}, rooms:{}, total:0, overhead:0, unattributed:0};
+  const selected=memory.profileRoom;
+  const actorRoom=typeof selected==='string' && selected.length<=16 && /^[WE]\d+[NS]\d+$/.test(selected)?selected:undefined;
+  const shard = Game.shard?.name ?? 'unknown';
+  const last = cpu.profile;
+  if (!last || last.to !== Game.time - 1 || last.ticks >= config.profileLimit || !last.remaining ||
+      last.version !== version || last.actorRoom !== actorRoom || last.shard !== shard) {
+    // Move the last finished report only when replacing it. A cancelled run
+    // must not displace the most recent complete one.
+    if (last?.complete) cpu.previousProfile = last;
+    profile = {version, shard, complete:false, actorRoom, from:Game.time, to:Game.time-1,
+      ticks:0, remaining:0, shared:{}, rooms:{}, total:0, overhead:0, unattributed:0};
+    cpu.profile = profile;
+  } else {
+    profile = last;
   }
-  profile = cpu.profile;
   profile.remaining = ticks - 1;
-  profile.to = Game.time;
-  profile.ticks++;
   accounted = Game.cpu.getUsed();
   profile.shared.init = (profile.shared.init || 0) + accounted;
   const before=accounted;
@@ -339,8 +350,9 @@ function scheduler(memory) {
   return schedule;
 }
 
-/** @param {BotMemory} memory */
-function finish(memory) {
+/** @param {BotMemory} memory @param {number} creeps */
+function finish(memory, creeps = 0) {
+  const profiled = !!profile;
   if(profile){
     const start=Game.cpu.getUsed();
     const ranked=Array.from(candidates.entries()).sort(([a,x],[b,y])=>
@@ -354,6 +366,10 @@ function finish(memory) {
   }
   const used = Game.cpu.getUsed();
   if (profile) {
+    // Only finish commits a measurement. A timeout leaves a discontinuity.
+    profile.to = Game.time;
+    profile.ticks++;
+    profile.complete = profile.remaining === 0;
     profile.total += used;
     profile.unattributed += used - accounted;
     profile = undefined;
@@ -363,6 +379,8 @@ function finish(memory) {
     pressure.average+(used-pressure.average)*config.pressure.smoothing:used;
   const sample = memory.samples[memory.samples.length - 1];
   if (sample?.tick === Game.time) sample.cpu = used;
+  if (memory.cpu) history.record(memory.cpu, used, ownedRooms, creeps,
+    memory.pixels?.lastGenerated === Game.time, profiled);
 }
 
 /** Detect topology and mission changes, never per-transfer stock noise.
@@ -395,7 +413,7 @@ function report() {
     const waiting=m.cpu?.deferred[key];
     return [key,{...row,age:waiting?Game.time-waiting.since:0,
       reason:waiting?.reason ?? row.reason,perExecution:sample ? sample.cpu/sample.count : null,
-      perTick:sample && p ? sample.cpu/p.ticks : null}];
+      perTick:sample && p?.ticks ? sample.cpu/p.ticks : null}];
   }));
   // Console only. RawMemory is the most recently loaded serialized input.
   const memoryChars=typeof RawMemory==='undefined'?undefined:RawMemory.get().length;

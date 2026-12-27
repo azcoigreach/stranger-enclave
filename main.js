@@ -205,5 +205,5 @@ module.exports.loop = function loop() {
       return next;
     });
   }
-  cpu.finish(memory);
+  cpu.finish(memory, actors.length);
 };
