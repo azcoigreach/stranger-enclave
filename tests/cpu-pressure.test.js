@@ -85,3 +85,19 @@ test('the active tick cutoff stops a large overlay between batches',()=>{
   h.load('planning.visual').draw(colony,{layout:{buildings}},()=>marks.length<batch);
   assert.equal(marks.length,batch);
 });
+
+test('completed structures and duplicate plan entries do not consume the overlay batch',()=>{
+  const {h,home}=world(),marks=[];
+  home.room.visual={text:label=>marks.push(label)};
+  const batch=h.load('core.config').pressure.visualBatch;
+  const placed=Array.from({length:batch},(_,i)=>({x:i+1,y:15,type:'extension'}));
+  const buildings=[...placed,{x:18,y:15,type:'tower'}];
+  const colony=h.load('colony.snapshot').create(home.room);
+  colony.structures=placed.map(pos=>({structureType:pos.type,pos,my:true}));
+  let checks=0;
+  const record={layout:{buildings},perimeter:{tiles:[{type:'rampart',x:20,y:16}]},
+    mature:{status:'RESERVED',buildings:Array(batch).fill(buildings[batch])}};
+  h.load('planning.visual').draw(colony,record,()=>++checks===1);
+  assert.deepEqual(marks,['T','R']);
+  assert.equal(checks,1);
+});
