@@ -110,6 +110,7 @@ interface CreepMemory { missionId?:string;
   evacuation?:{room:string;incident:string;fallback?:string;rallied?:boolean};
     feedingLink?: boolean;
     parkingSpot?: {x:number;y:number;roomName:string};
+    inaccessible?: {id:string; tick:number};
     buildProof?: {id:Id<ConstructionSite>;tick:number};
     guardRetry?: {key:string;failures:number;next:number};
     moveGoal?: {x:number;y:number;roomName:string;range:number;tick:number};

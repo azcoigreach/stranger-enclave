@@ -19,7 +19,12 @@ def check(path, candidate):
         assert all(r['reserved'] <= row['stock'] for r, row in zip(reports, rows))
         assert reports[4]['active'] == 2 and reports[4]['reserved'] == 100
         assert reports[-1]['active'] == reports[-1]['reserved'] == 0
-        assert reports[-1]['acquired'] == 2 and reports[-1]['reasons'] == {'COMPLETE': 2}
+        # Two withdrawals end before either of the two refill trips arrives.
+        empty = reports[next(i for i, r in enumerate(rows) if not r['stock'])]
+        assert empty['last']['type'] == 'WITHDRAW' and empty['reasons'] == {'COMPLETE': 2}
+        assert empty['reserved'] == 0 and empty['active'] == 2
+        assert reports[-1]['last']['type'] == 'REFILL'
+        assert reports[-1]['acquired'] == 4 and reports[-1]['reasons'] == {'COMPLETE': 4}
         stats['peakBytes'] = max(r['bytes'] for r in reports)
         stats['finalBytes'] = reports[-1]['bytes']
     return stats
