@@ -151,3 +151,43 @@ test('a wounded responder returns fire and disengages instead of advancing on an
   assert.deepEqual(orders,['flee']);
   assert.ok(c.calls.some(a=>a.action==='rangedAttack'&&a.target===raider));
 });
+
+test('a guard retains an unseen order across reset and waits when intel expires until ownership is verified',()=>{
+  const w=world(),{h,home,remote}=w,target=remote.room.name;
+  remote.controller.my=true;remote.controller.owner=home.controller.owner;
+  w.observe();
+  const c=defender(w,['move','ranged_attack']);
+  Object.assign(c.memory,{role:'spawnGuard',targetRoom:target});
+  function run(){
+    const m=h.Memory.enclave,assignments=h.load('core.assignments');
+    const jobs=assignments.create(m);
+    h.load('defense.guard').run(c,m,{assignments:jobs});
+    jobs.finish();
+    return assignments.report(c.name);
+  }
+  const original=run();
+  delete h.Game.rooms[target];h.Game.time++;w.reset();c.calls=[];
+  const crossing=run();
+  assert.equal(c.memory.role,'spawnGuard');
+  assert.equal(c.memory.targetRoom,target);
+  assert.equal(crossing.job.missionSince,original.job.missionSince);
+  assert.equal(crossing.acquired,1);
+  assert.equal(crossing.lastArrival,undefined);
+  assert.ok(c.calls.some(a=>a.path?.at(-1).roomName===target));
+  h.Game.time++;c.calls=[];
+  h.Memory.enclave.intel[target].unsafeUntil=h.Game.time+2;
+  assert.equal(run().task,'GUARD_AWAIT_VISION');
+  assert.deepEqual(c.calls,[]);
+  for(let i=0;i<26;i++){
+    h.Game.time++;c.calls=[];
+    assert.equal(run().acquired,1);
+  }
+  assert.equal(c.memory.task,'GUARD_AWAIT_VISION');
+  assert.deepEqual(c.calls,[]);
+  h.Game.rooms[target]=remote.room;remote.controller.my=false;h.Game.time++;w.reset();
+  const lost=run();
+  assert.equal(lost.job,undefined);
+  assert.equal(lost.last.reason,'INVALID');
+  assert.equal(c.memory.role,'defender');
+  assert.equal(c.memory.targetRoom,undefined);
+});
