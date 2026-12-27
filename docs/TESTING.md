@@ -444,3 +444,9 @@ For the PR #152 review comparison, use `dc1c7e48a76d6e98cb49193bab9fcffbe0417ac2
 Run `node --test tests/defense-volleys.test.js` for the deterministic combat traces. The optional `node tools/check-defense-engine.js "$server/package/node_modules/@screeps/engine"` command above checks the same traces against the installed tower, attack, heal and creep tick processors. It also compares 5,760 single-tick combinations against the creep tick processor using already accumulated raw damage and healing. The shared fixture is `tests/fixtures/defense-volleys.js`. Preserve the per-tick hit and shot expectations unless a processor comparison demonstrates a change.
 
 For medic survivability, run `node --test tests/defense-medic.test.js` and the optional engine command above. Use the same launcher with the topic fixture and variant `medic-focus` for 165 ticks on `92ee08c` and the revised branch. Check the medic's hits, the archers' tasks and the incident reason at tick 2 and across the reset. Compare hostile removals and asset damage with the [recorded results](validation/2026-12-26-regional-defense.md#medic-survivability).
+
+### Unattended CPU retention (#174)
+
+Run `node --test tests/cpu-history.test.js` and `python3 -B -m unittest discover -s tests -p 'test_cpu_history.py'`. The JS fixture compares 1,500 known readings with an independent full sort, resets mid-window, rolls over 14 complete windows and exercises interrupted profiles. The Python fixture checkpoints at tick 502, disconnects, recovers overlapping reports, then checks stale data, gaps and build changes.
+
+For a short comparative smoke test, run the normal 12-room CPU fixture described above for 120 ticks on each build. Use `tools/check-cpu.py` without `--paired` for short runs. Compare colony outcomes and serialized Memory as well as wall time. This smoke test does not establish phase-level performance or cover later raids.

@@ -42,8 +42,8 @@ def get(token, endpoint):
     return result
 
 
-def memory(token):
-    data = get(token, 'user/memory?shard=shard0&path=enclave')['data']
+def memory(token, path='enclave'):
+    data = get(token, 'user/memory?shard=shard0&path=' + path)['data']
     if isinstance(data, str) and data.startswith('gz:'):
         data = gzip.decompress(base64.b64decode(data[3:]))
     return json.loads(data) if isinstance(data, (str, bytes)) else data

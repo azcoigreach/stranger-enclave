@@ -46,7 +46,7 @@ Use `scoutReport()` for interior survey assignments and retry reasons. Check `Me
 - `territoryReport()` — all 81 rooms with observed ownership and vision age; unknown rooms remain unknown.
 - `explain('creep-name')` — the worker's assignment, current task, and last action return code. A room name returns its colony report.
 
-Summaries print every 100 ticks. Repeated errors are throttled, and history is capped at 50 alert keys and 100 CPU samples. These samples are diagnostic measurements, not verified live CPU capacity or the planned 1,000-tick trends. `roomReport(home).expansion` reports the remote operation, its current gate, resolved delivered energy, and total energy spent spawning its crews.
+Summaries print every 100 ticks. Repeated errors are throttled, and rolling history is capped at 50 alert keys and 100 CPU samples. [CPU summaries](CPU_TUNING.md#recover-an-unattended-run-174) separately retain 12 complete windows after visuals. These samples are diagnostic measurements, not verified live CPU capacity or the planned 1,000-tick trends. `roomReport(home).expansion` reports the remote operation, its current gate, resolved delivered energy, and total energy spent spawning its crews.
 
 ## Pixel generation
 
