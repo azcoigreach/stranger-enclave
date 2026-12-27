@@ -4,6 +4,8 @@ type ReleaseReason = 'DEATH' | 'TARGET_LOST' | 'TIMEOUT' | 'PREEMPTED' | 'PRIORI
 interface Assignment {
   owner: Id<Creep>;
   role?: string;
+  source?: string;
+  room?: string;
   home?: string;
   type: string;
   target: string;

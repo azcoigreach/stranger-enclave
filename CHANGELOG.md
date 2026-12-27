@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Retain local and remote hauling trips through resets, bound cargo reservations and protect miners approaching their stations. Retreating haulers finish bringing partial loads home (#160).
+
 ## [0.3.183]
 
 - Keep builders, engineers and general workers on their chosen destinations through travel and resets. Recheck priorities, stock and access before acting (#159).

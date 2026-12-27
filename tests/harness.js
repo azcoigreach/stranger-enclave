@@ -54,6 +54,16 @@ function harness(savedMemory = {}, options = {}) {
   const Game = { time: 1, creeps: {}, rooms: {}, spawns: {}, constructionSites: {},
     map: { describeExits: () => ({}), findRoute: () => -2 },
     cpu: { bucket: 10000, limit: 100, tickLimit: 500, getUsed: () => 1 } };
+  Game.getObjectById = id => {
+    for (const room of Object.values(Game.rooms)) {
+      for (const kind of [constants.FIND_STRUCTURES,constants.FIND_SOURCES,constants.FIND_MY_CONSTRUCTION_SITES,
+        constants.FIND_DROPPED_RESOURCES,constants.FIND_TOMBSTONES,constants.FIND_RUINS]) {
+        const target=room.find(kind).find(t=>t.id===id);
+        if(target)return target;
+      }
+    }
+    return Object.values(Game.creeps).find(c=>c.id===id) || null;
+  };
   const cache = new Map();
   function createContext() {
     const next = vm.createContext({ ...constants, Game, Memory: savedMemory, RoomPosition: function(x,y,roomName) {return position(x,y,roomName);},
