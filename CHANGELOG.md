@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.3.182]
+
+- Keep bootstrap withdrawals assigned during travel, reserve available energy across resets, and release claims on interruption. Inspect reassignment reasons and serialized bytes with `assignmentReport()` (#158).
+
+[PR #182](https://github.com/azcoigreach/stranger-enclave/pull/182)
+
 ## [0.3.180]
 
 - Retain 12 complete 1,500-tick CPU summaries with exact p95 after visuals, label optional profiles and support resumable offline recording (#174).
