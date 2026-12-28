@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.4.188]
+
+- Start 0.4 development after v0.3 publication
+
+[PR #188](https://github.com/azcoigreach/stranger-enclave/pull/188)
+
 ## [0.3.187]
 
 - Publish Phase 2 as v0.3. Workers, carriers, scouts and defenders retain assignments through travel and resets. The bot archives CPU measurements for unattended comparisons and counts same-tick spawns in the ending roster.
