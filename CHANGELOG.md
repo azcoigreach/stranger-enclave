@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.4.193]
+
 - Let scouts pass harmless foreign rooms, avoid live weapon ranges and report directed loss evidence without changing worker permissions (#134).
+
+[PR #193](https://github.com/azcoigreach/stranger-enclave/pull/193)
 
 ## [0.4.192]
 
