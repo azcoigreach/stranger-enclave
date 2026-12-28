@@ -91,7 +91,10 @@ function sealed(from,to){
 function leg(c,m,start,target,loaded){
   const cm=c.memory,home=cm.home||'',user=intel.username(),moves=c.getActiveBodyparts(MOVE);
   if(!moves)return;
-  const weight=c.body.filter(p=>p.type===MOVE?p.hits<=0:loaded||p.type!==CARRY).length;
+  // Screeps movement.execute charges non-MOVE/non-CARRY body parts
+  // plus the active CARRY slots needed by the load. Price a full load.
+  const fixed=c.body.filter(p=>p.type!==MOVE&&p.type!==CARRY).length;
+  const weight=fixed+(loaded?c.getActiveBodyparts(CARRY):0);
   const route=movement.route(start.roomName,target.roomName,m,home,false,cm.travelBlocked);
   if(!route?.length||route.length>config.transportHops){
     cm.freightStale=start.roomName+'/'+target.roomName;return;
@@ -227,7 +230,7 @@ function recover(c,m,reservations){
   for(const room of candidates){
     const bank=room.storage;
     if(!bank)continue;
-    if(here!==room.name&&!canLoad(c,m,bank.pos))continue;
+    if(here!==room.name&&!cargoPath(c,m,bank.pos))continue;
     cm.recoveryHub=room.name;cm.task='RECOVER_FREIGHT';
     if(here!==room.name){movement.travel(c,room.name,m,false,bank.pos);return true;}
     const held=reservations.get(bank.id)||0;
@@ -263,22 +266,41 @@ function same(a,b){return a.roomName===b.roomName&&a.x===b.x&&a.y===b.y;}
 function returnable(c,m,hub){
   const q=c.memory.corridor;
   if(q&&same(q.hub,hub)&&valid(c,m,q,true))return true;
-  return canLoad(c,m,hub);
+  return cargoPath(c,m,hub);
 }
 
 /** Check the actual pickup side rather than assuming the planned approach
  * reached the same connected component. @param {Creep} c @param {BotMemory} m @param {RoomPosition} hub */
 function canLoad(c,m,hub){
+  return intel.safe(m.intel[c.room.name],intel.username())&&cargoPath(c,m,hub);
+}
+
+/** Recheck the empty trip from the actual recipient side. Do not reuse
+ * an empty estimate to evacuate a carrier that still has cargo.
+ * @param {Creep} c @param {BotMemory} m @param {RoomPosition} hub */
+function canDeliver(c,m,hub){
+  if(!c.room.controller?.my||!intel.safe(m.intel[c.room.name],intel.username()))return false;
+  const back=leg(c,m,c.pos,hub,false);
+  return !!back&&fits(c,back);
+}
+
+/** @param {Creep} c @param {Crossing[]} back */
+function fits(c,back){
+  const deadline=Math.min(c.ticksToLive||0,...back.map(s=>s.expires-Game.time));
+  const delay=timing.transportSlack+Math.ceil(c.fatigue/(2*c.getActiveBodyparts(MOVE)));
+  return back.reduce((n,s)=>n+s.ticks,delay)<deadline;
+}
+
+/** A loaded evacuation can begin in a room that no longer admits pickups.
+ * @param {Creep} c @param {BotMemory} m @param {RoomPosition} hub */
+function cargoPath(c,m,hub){
   const prior=c.memory.cargoRoute;
   if(prior&&same(prior.hub,hub)&&remaining(c,m,prior,prior.loaded,[]))return true;
   delete c.memory.cargoRoute;
   const back=leg(c,m,c.pos,hub,true);
-  if(!back)return false;
-  const deadline=Math.min(c.ticksToLive||0,...back.map(s=>s.expires-Game.time));
-  const delay=timing.transportSlack+Math.ceil(c.fatigue/(2*c.getActiveBodyparts(MOVE)));
-  if(back.reduce((n,s)=>n+s.ticks,delay)>=deadline)return false;
+  if(!back||!fits(c,back))return false;
   c.memory.cargoRoute={hub:point(hub),checked:Game.time,moves:c.getActiveBodyparts(MOVE),
     capacity:c.getActiveBodyparts(CARRY)*CARRY_CAPACITY,expires:Math.min(...back.map(s=>s.expires)),loaded:back};
   return true;
 }
-module.exports={quote,enterHub,dispatch,proceed,canLoad,returnable,valid,recover};
+module.exports={quote,enterHub,dispatch,proceed,canLoad,canDeliver,returnable,valid,recover};

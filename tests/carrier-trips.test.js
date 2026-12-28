@@ -36,6 +36,7 @@ function setup(remote=false) {
     h.load('movement.remote').travel=()=>0;
     if(remote){
       m.intel[home.room.name]={kind:'owned',lastSeen:h.Game.time};
+      m.intel[mine.room.name].lastSeen=h.Game.time;
       h.Game.map.describeExits=()=>({3:home.room.name});
       h.Game.map.findRoute=()=>[{room:home.room.name,exit:3}];
       h.context.PathFinder.search=()=>({incomplete:false,path:[position(18,20,home.room.name)]});

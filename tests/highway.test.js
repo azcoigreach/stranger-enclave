@@ -962,3 +962,26 @@ test('a truncated static search below the operation cap cannot establish a close
   assert.ok(service.dispatch(c,m,hub,target));
   assert.equal(c.memory.corridor.empty.length,1);
 });
+
+test('unsafe pickup denies collection but does not trap a load in the same room',()=>{
+  const {c,h,m,service,hub,target}=freightWorld();
+  c.room=h.Game.rooms[target.roomName];c.pos=target;
+  assert.ok(service.canLoad(c,m,hub));
+  m.intel[target.roomName].npc=true;
+  assert.equal(service.canLoad(c,m,hub),false);
+  c.store.energy=50;
+  assert.ok(service.returnable(c,m,hub));
+  m.intel[target.roomName].npc=false;m.intel[target.roomName].owner='other';
+  assert.equal(service.canLoad(c,m,hub),false);
+});
+
+test('engine fatigue excludes MOVE and empty CARRY, including broken propulsion',()=>{
+  const {c,quote}=freightWorld();
+  const first=quote();
+  assert.equal(first.loaded[0].ticks,4);
+  assert.equal(first.empty[0].ticks,2);
+  c.body.push({type:'move',hits:0},{type:'carry',hits:0});
+  const damaged=quote();
+  assert.equal(damaged.loaded[0].ticks,4);
+  assert.equal(damaged.empty[0].ticks,2);
+});

@@ -137,6 +137,7 @@ function run(c,memory,reservations=new Map()){
     return;
   }
   if(c.memory.role==='supply'){
+    if(!freight.canDeliver(c,memory,home.storage.pos)){recall();return;}
     const p=Object.values(Game.creeps).filter(w=>w.room===room&&w.memory.missionId===m.id&&w.memory.role==='pioneer'&&w.store.getFreeCapacity(RESOURCE_ENERGY)>0).sort((a,b)=>a.store.energy-b.store.energy)[0];
     const recipient=p||Object.values(Game.creeps).find(w=>w.room===room && w.memory.home===m.target &&
       w.memory.role==='bootstrap' && w.store.getFreeCapacity(RESOURCE_ENERGY)>0);
