@@ -7,12 +7,16 @@ const threat=require('defense.threat');
 function tower(info){
   return info.scoutTower||info.campaignSurvey?.towers.some(t=>t.energy>=10&&t.active!==false);
 }
+/** @param {IntelRecord|undefined} info @param {boolean} [objective] */
+function towerClosed(info,objective=false){
+  return !!info&&tower(info)&&(!objective||Game.time-info.lastSeen<config.intervals.scoutEvidence);
+}
 /** A scout may route around a visible player. Never override an independent
  * warning, unseen armed contact or NPC restriction with this exception.
  * @param {IntelRecord} info @param {boolean} [objective] */
 function allowed(info,objective=false){
   if(info.npc)return false;
-  if(tower(info)&&(!objective||Game.time-info.lastSeen<config.intervals.scoutEvidence))return false;
+  if(towerClosed(info,objective))return false;
   if((info.unsafeUntil||0)<=Game.time)return true;
   return info.scoutPlayerUntil===info.unsafeUntil && (info.lastSeen===Game.time||!info.hostiles?.some(threat.armedProfile));
 }
@@ -133,4 +137,4 @@ function expire(m,state){
   }
   state.nextIncidentExpiry=next===Infinity?0:next;
 }
-module.exports={expire,allowed,tower,hazards,crossing,mask,exposed,watch,missing};
+module.exports={towerClosed,expire,allowed,tower,hazards,crossing,mask,exposed,watch,missing};

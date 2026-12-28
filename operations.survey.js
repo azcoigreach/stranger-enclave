@@ -4,6 +4,7 @@ const routes=require('territory.routes');
 const intel=require('territory.intel');
 const ranking=require('operations.ranking');
 const threat=require('defense.threat');
+const risk=require('operations.risk');
 
 /** @param {BotMemory} m */
 function registry(m){
@@ -44,7 +45,7 @@ function clean(m){
     if(!owner&&lease.kind==='campaign'&&m.campaign?.recon===room&&!Game.rooms[room])dangerRetry(state,room);
     delete state.leases[room];
   }
-  require('operations.risk').expire(m,state);
+  risk.expire(m,state);
   if(state.pending)for(const [name,entry] of Object.entries(state.pending))
     if(Game.creeps[name]||Game.time-entry.tick>4)delete state.pending[name];
   for(const [edge,end] of Object.entries(state.edges))if(end<=Game.time)delete state.edges[edge];
@@ -151,7 +152,7 @@ function dangerRetry(state,room){
 /** @param {RoomPosition} origin @param {BotMemory} m @param {string} home @param {string} target
  * @param {Record<string,number>} [privateBlocks] */
 function reconPath(origin,m,home,target,privateBlocks){
-  if(m.intel[target]?.npc)return null;
+  if(m.intel[target]?.npc||risk.towerClosed(m.intel[target],true))return null;
   const blocked=(/** @type {string} */ edge)=>
     (m.survey?.edges[edge]||0)>Game.time||(privateBlocks?.[edge]||0)>Game.time;
   // A border tile can also be an entrance. Mask outbound edges here,
@@ -160,10 +161,11 @@ function reconPath(origin,m,home,target,privateBlocks){
   const allowed=(/** @type {string} */ from,/** @type {string} */ to)=>
     from===origin.roomName?!blocked(from+'/'+to):!avoid.has(from+'/'+to);
   for(let attempt=0;attempt<2;attempt++){
-    const result=require('operations.corridor').search(origin,goal,20,m,home,target,true,true,undefined,allowed);
+    const result=require('operations.corridor').search(origin,goal,20,m,home,target,true,true,undefined,allowed,true);
     if(!result?.path.length)return null;
     let from=origin.roomName,valid=true;
     for(const step of result.path){
+      if(risk.exposed(m.intel[step.roomName],step))return null;
       if(step.roomName===from)continue;
       const edge=from+'/'+step.roomName;
       if(blocked(edge)){
@@ -183,7 +185,7 @@ function campaignDue(m){
   const c=m.campaign,n=c?.recon;
   if(!c||!n||c.phase==='recovery'||Game.rooms[n]||!territory.contains(n,m.block))return false;
   const i=m.intel[n],s=m.survey;
-  if(!i||i.npc||Game.time-i.lastSeen<=3||(s?.campaignAfter||0)>Game.time)return false;
+  if(!i||i.npc||risk.towerClosed(i,true)||Game.time-i.lastSeen<=3||(s?.campaignAfter||0)>Game.time)return false;
   return !((i.unsafeUntil||0)>Game.time&&Game.time-i.lastSeen<125);
 }
 /** @param {BotMemory} m */

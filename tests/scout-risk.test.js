@@ -259,3 +259,30 @@ test('a room incident expires without another observation, including across rese
   assert.equal(state().intel[foreign].scoutIncident,undefined);
   assert.equal(state().survey.incidents[edge],undefined);
 });
+
+test('campaign reconnaissance honors the same tower closure even before departure',()=>{
+  const {h,b,c,state,see}=setup();
+  const tower={structureType:'tower',my:false,store:{energy:10},pos:position(4,21,foreign),isActive:()=>true};
+  b.objects[h.constants.FIND_STRUCTURES].push(tower);
+  see();
+  let searches=0;
+  h.context.PathFinder.search=()=>{searches++;return {incomplete:false,path:[position(0,21,foreign)]};};
+  const probe=()=>h.load('operations.survey').reconPath(c.pos,state(),home,foreign);
+  assert.equal(probe(),null);assert.equal(searches,0);
+  tower.store.energy=0;h.Game.time++;see();
+  assert.ok(probe());assert.equal(searches,1);
+});
+
+test('a campaign path masks the home side of a threatened crossing',()=>{
+  const {h,c,state,see,enemy}=setup();
+  enemy(2,21,'ranged_attack');see();
+  h.context.PathFinder.search=(from,goal,opts)=>{
+    const matrix=opts.roomCallback(home);
+    assert.equal(matrix.get(49,21),255);
+    assert.notEqual(matrix.get(49,31),255);
+    return {incomplete:false,path:[position(0,31,foreign)]};
+  };
+  assert.ok(h.load('operations.survey').reconPath(c.pos,state(),home,foreign));
+  h.context.PathFinder.search=()=>({incomplete:false,path:[position(0,21,foreign)]});
+  assert.equal(h.load('operations.survey').reconPath(c.pos,state(),home,foreign),null);
+});
