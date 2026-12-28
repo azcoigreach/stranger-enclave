@@ -549,3 +549,5 @@ Run `node --test tests/highway.test.js tests/regional-scout.test.js tests/econom
 Direction and loop tests now check the failing scout's private exclusions and require the shared map to stay clear. The regional `corner-recovery` observer records both maps for the same reason. Its checker still requires the western detour and exactly one loop. Regenerate samples using the corresponding fixture before running that checker.
 
 The split-room cases mix legacy safety and approach records and advance past the reverse cooldown after a reset. Campaign checks inspect the border costs, verify directed detours and count searches on lease acquisition and the following tick. The passage fixture expects opening a wall to clear private failures while retaining an unclassified shared warning on the same exit.
+
+Highway tests also restore a sponsor mid-return across a reset, introduce danger on the recorded hop and check that an impassable first step toward home stops further searches until the route changes. The regional roster tests exercise both expiry orders before scout cleanup.

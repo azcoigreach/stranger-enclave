@@ -563,3 +563,47 @@ test('the campaign lease and first movement use the same validated probe',()=>{
   h.load('operations.scout').run(b,m);
   assert.equal(probes,2,'the next tick must recheck the path');
 });
+
+test('an active highway backtrack survives home restoration and rechecks the recorded hop',()=>{
+  const {h,m,home,visit}=world([southExit,split,west],[west,'E40S13']);
+  h.Game.time=500;
+  const prior='E40S13',ring=visit(west);
+  visit(prior);visit(split);
+  const c=h.addWorker(ring,'return');
+  c.pos=position(24,20,west);
+  c.memory={role:'scout',home:home.name,scoutBlockedExits:{[west+'/'+split]:900},
+    surveyTrack:{room:west,x:24,y:20,moved:500,best:100,advanced:500,crossings:[{from:prior,to:west,tick:490}]}};
+  home.controller.my=false;
+  m.intel[southExit].lastSeen=500;
+  const run=()=>h.load('operations.scout').run(c,h.Memory.enclave);
+  run();assert.equal(c.memory.task,'SCOUT_BACKTRACK');
+  home.controller.my=true;
+  const search=h.context.PathFinder.search;
+  h.reset();h.context.PathFinder.search=search;h.Game.time++;
+  run();assert.equal(c.memory.task,'SCOUT_BACKTRACK');
+  assert.equal(c.calls.at(-1).path[0].roomName,prior);
+  h.Memory.enclave.intel[prior].unsafeUntil=700;h.Game.time++;
+  run();assert.equal(c.memory.task,'SCOUT_WAIT_ROUTE');
+  assert.equal(c.memory.surveyTrack.recovery.reason,'RETURN_UNSAFE');
+  assert.equal(c.calls.length,2);
+});
+
+test('a physically impassable highway return cools only that approach and stops repeated searches',()=>{
+  const {h,m,home,visit}=world([southExit,split,west]);
+  h.Game.time=500;
+  visit(split);
+  const c=h.addWorker(visit(west),'trapped');
+  c.memory={role:'scout',home:home.name};
+  c.pos=position(24,20,west);
+  let searches=0;
+  h.context.PathFinder.search=()=>{searches++;return {incomplete:true,path:[]};};
+  const run=()=>h.load('operations.scout').run(c,m);
+  run();assert.equal(c.memory.task,'SCOUT_WAIT_ROUTE');
+  assert.equal(c.memory.surveyTrack.recovery.reason,'RETURN_BLOCKED');
+  assert.equal(c.memory.surveyTrack.recovery.retryAt,c.memory.scoutBlockedExits[west+'/'+split]);
+  assert.deepEqual(Object.keys(m.survey.edges),[]);
+  const count=searches;assert.ok(count>0);
+  for(let i=0;i<10;i++){h.Game.time++;run();}
+  assert.equal(searches,count);
+  assert.equal(c.memory.surveyTrack.recovery.reason,'NO_ROUTE_HOME');
+});

@@ -100,13 +100,24 @@ function step(creep,memory,state,cancelled){
     choice=survey.choose(creep,memory);target=cm.targetRoom;
   }
   if(!target){
+    // An active return owns one crossing even if a sponsor reappears.
+    if(track?.recovery?.action==='BACKTRACK')return recover(creep,memory,state);
     if(require('territory.policy').highway(here,memory.block)&&routes.canReturn(here,cm.home||'',memory)){
       // The survey already traversed the directed graph for this scout.
       if(choice&&choice.paths[cm.home||'']===undefined&&track){
         cm.task='SCOUT_WAIT_ROUTE';
         track.recovery={reason:'NO_ROUTE_HOME',action:'RECHECK',to:cm.home};
       }else{
-        cm.task='SCOUT_RETREAT';movement.travel(creep,cm.home||'',memory,true);
+        cm.task='SCOUT_RETREAT';
+        const result=movement.travel(creep,cm.home||'',memory,true);
+        if(result===ERR_NO_PATH&&track){
+          cm.task='SCOUT_WAIT_ROUTE';
+          const next=cm.moveGoal?.roomName;
+          if(next&&next!==here&&cm.moveGoal?.tick===Game.time&&cm.moveReason==='NO_COMPLETE_ROUTE'){
+            survey.blockEdge(creep,memory,here,next,'BLOCKED_APPROACH');
+            track.recovery={reason:'RETURN_BLOCKED',action:'RECHECK',to:next,retryAt:cm.scoutBlockedExits?.[here+'/'+next]};
+          }else track.recovery={reason:'NO_ROUTE_HOME',action:'RECHECK',to:cm.home};
+        }
       }
     }else recover(creep,memory,state);
     return;
