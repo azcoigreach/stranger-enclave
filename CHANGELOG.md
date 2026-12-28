@@ -4,6 +4,14 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.4.190]
+
+- Keep failed scout approaches private, recover old split-room lockouts and show safe backtracking or wait reasons in the scout report (#153).
+- Honor old shared warnings through expiry even when the reporting scout died, limit idle returns to one hop and take safe campaign detours without repeating the first movement search (#153).
+- Keep a scout unavailable until both local and shared return restrictions expire, even before scout cleanup (#153).
+
+[PR #190](https://github.com/azcoigreach/stranger-enclave/pull/190)
+
 ## [0.4.189]
 
 - Evict the oldest route at capacity and replan displaced paths or newly blocked steps. Measure CPU per resolved move in private replays (#162).

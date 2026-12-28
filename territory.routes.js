@@ -21,6 +21,18 @@ function canReturn(from,home,m){
 /** @param {IntelRecord|undefined} info @param {string} user */
 function scoutThrough(info,user){return !info||intel.safe(info,user,false);}
 
+/** Scout cleanup can follow spawn planning. Keep independent deadlines
+ * in their own maps and combine them only when reading a route.
+ * @param {BotMemory} m @param {CreepMemory} cm */
+function scoutBlocks(m,cm){
+  const shared=m.survey?.edges,local=cm.scoutBlockedExits;
+  if(!shared)return local;
+  if(!local)return shared;
+  const blocks={...shared};
+  for(const edge in local)blocks[edge]=Math.max(blocks[edge]||0,local[edge]);
+  return blocks;
+}
+
 /** Stepping onto a border can transfer a creep before PathFinder ever
  * requests the neighboring matrix. Close forbidden sides in this room too.
  * @param {CostMatrix} matrix @param {string} name @param {(next:string)=>boolean} permit */
@@ -82,4 +94,4 @@ function find(from,to,m,home,user,kind,blocked){
   paths.remember(cache,key,{tick:Game.time,path});
   return path;
 }
-module.exports={borders,transit,destination,canReturn,scoutThrough,find};
+module.exports={scoutBlocks,borders,transit,destination,canReturn,scoutThrough,find};

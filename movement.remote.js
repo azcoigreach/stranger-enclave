@@ -47,13 +47,13 @@ function workGoal(creep,destination,memory){
  */
 function travel(creep,destination,memory,scout = false) {
   const home=creep.memory.home||'',here=creep.room.name;
-  const blocked=scout?{...memory.survey?.edges,...creep.memory.scoutBlockedExits}:creep.memory.travelBlocked;
+  const blocked=scout?routes.scoutBlocks(memory,creep.memory):creep.memory.travelBlocked;
   let path=route(here,destination,memory,home,scout,blocked);
   // Physical cooldowns must not trap an endangered scout. Retry only the
   // emergency withdrawal, with every geography and threat check still active.
   if(!path&&scout&&creep.memory.task==='SCOUT_RETREAT'&&memory.intel[here]&&
       !intel.safe(memory.intel[here],intel.username(),false))
-    path=route(here,destination,memory,home,true);
+    path=route(here,destination,memory,home,true,memory.survey?.edges);
   if (!path || !path.length) { creep.memory.task = path ? 'AT_DESTINATION' : 'NO_SAFE_ROUTE'; return ERR_NO_PATH; }
   const next = path[0].room;
   if(yielding.held(creep))return OK;
@@ -70,6 +70,19 @@ function travel(creep,destination,memory,scout = false) {
     failures[here+'/'+next]=Game.time+25;
   }
   return result;
+}
+// Return along the observed crossing, which may lead to a highway. This
+// never creates a survey target or grants permission for a second hop.
+/** @param {Creep} creep @param {string} from @param {BotMemory} memory */
+function backtrack(creep,from,memory){
+  const here=creep.room.name,edge=here+'/'+from;
+  if(creep.memory.role!=='scout'||!routes.transit(from,memory)||
+    !Object.values(Game.map.describeExits(here)||{}).includes(from)||
+    (memory.survey?.edges[edge]||0)>Game.time||(creep.memory.scoutBlockedExits?.[edge]||0)>Game.time||
+    !intel.safe(memory.intel[from],intel.username(),false))return ERR_NO_PATH;
+  if(yielding.held(creep))return OK;
+  if(creep.fatigue){creep.memory.moveReason='FATIGUE';return ERR_TIRED;}
+  return walk(creep,new RoomPosition(25,25,from),23,memory,true);
 }
 /** Take one step off an exit. The local search blocks all border tiles.
  * Offset the center so range 24 includes every interior neighbor but excludes the origin.
@@ -235,4 +248,4 @@ function park(creep,anchor,memory,rendezvous=false){
     else approach(creep,target,0,memory);
   }
 }
-module.exports = {recall,route,travel,enterRoom,approach,distance,park};
+module.exports = {recall,route,travel,backtrack,enterRoom,approach,distance,park};
