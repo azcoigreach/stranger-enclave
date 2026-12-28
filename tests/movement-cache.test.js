@@ -127,7 +127,10 @@ function choke(local=false){
     limits.push(opts.maxOps);
     const steps=path(opts.roomCallback(home.name).get(25,24)===255);
     if(steps.length)for(let x=27;x<=51;x++)steps.push(position(x%50,24,x<50?home.name:target));
-    return {incomplete:!steps.length,path:steps,cost:steps.length};
+    // The occupancy search runs out of budget. Static geometry still
+    // reaches the goal, but the live miner prevents the first move.
+    return {incomplete:!steps.length,path:steps,cost:steps.length,
+      ops:steps.length?steps.length*2:opts.maxOps};
   };
   const run=()=>{
     h.context.PathFinder.search=search;
@@ -252,4 +255,18 @@ for(const clear of [true,false])test('survey progress distinguishes congestion f
     }
     assert.equal(run(),h.constants.ERR_BUSY);
   }
+});
+
+test('a disconnected exit below the static search limit still reports no route',()=>{
+  const {h,c,run}=setup();
+  const limits=[];
+  h.context.PathFinder.search=(from,goal,opts)=>{
+    limits.push(opts.maxOps);
+    return {incomplete:true,path:[],ops:opts.maxOps-1,cost:0};
+  };
+  assert.equal(run(),h.constants.ERR_NO_PATH);
+  assert.equal(c.memory.moveReason,'NO_COMPLETE_ROUTE');
+  const {detour,travel}=h.load('core.config').movementOps;
+  assert.deepEqual(limits,[detour,travel]);
+  assert.equal(c.calls.length,0);
 });
