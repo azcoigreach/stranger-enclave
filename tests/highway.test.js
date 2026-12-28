@@ -985,3 +985,25 @@ test('engine fatigue excludes MOVE and empty CARRY, including broken propulsion'
   assert.equal(damaged.loaded[0].ticks,4);
   assert.equal(damaged.empty[0].ticks,2);
 });
+
+test('danger in the current transit room invalidates both new and cached dispatch',()=>{
+  const {c,h,m,service,hub,target}=freightWorld();
+  c.room=h.Game.rooms[south[1]];c.pos=position(22,22,c.room.name);
+  assert.ok(service.dispatch(c,m,hub,target));
+  m.intel[c.room.name].npc=true;
+  assert.equal(service.valid(c,m,c.memory.corridor,false),false);
+  assert.equal(service.dispatch(c,m,hub,target),false);
+  c.store.energy=50;
+  assert.ok(service.returnable(c,m,hub));
+});
+
+test('an empty hauler crosses swamp without cargo fatigue and prices the full loaded trip',()=>{
+  const {c,h,quote}=freightWorld();
+  c.body=['carry','carry','move'].map(type=>({type,hits:100}));
+  h.Game.rooms[south[0]].getTerrain=()=>({get:()=>2});
+  const q=quote();
+  assert.equal(q.empty[1].swamp,1);
+  assert.equal(q.empty[1].ticks,2);
+  assert.equal(q.loaded[0].swamp,1);
+  assert.equal(q.loaded[0].ticks,12);
+});

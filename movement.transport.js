@@ -87,12 +87,13 @@ function sealed(from,to){
 
 /** Each hop starts where the last actually ended. No reverse-path assumption.
  * @param {Creep} c @param {BotMemory} m @param {RoomPosition} start @param {RoomPosition} target
- * @param {boolean} loaded @returns {Crossing[]|undefined} */
-function leg(c,m,start,target,loaded){
+ * @param {boolean} loaded @param {boolean} [escape] @returns {Crossing[]|undefined} */
+function leg(c,m,start,target,loaded,escape=false){
   const cm=c.memory,home=cm.home||'',user=intel.username(),moves=c.getActiveBodyparts(MOVE);
   if(!moves)return;
-  // Screeps movement.execute charges non-MOVE/non-CARRY body parts
-  // plus the active CARRY slots needed by the load. Price a full load.
+  // @screeps/engine src/processor/intents/movement.js, execute and
+  // calcResourcesWeight: zero stored resources means zero CARRY weight.
+  // Budget every working CARRY on a loaded leg, even for partial loads.
   const fixed=c.body.filter(p=>p.type!==MOVE&&p.type!==CARRY).length;
   const weight=fixed+(loaded?c.getActiveBodyparts(CARRY):0);
   const route=movement.route(start.roomName,target.roomName,m,home,false,cm.travelBlocked);
@@ -103,7 +104,9 @@ function leg(c,m,start,target,loaded){
   const steps=[];
   for(const {room:to,exit} of route){
     const from=at.roomName,edge=from+'/'+to,info=m.intel[to];
-    if(!intel.safe(info,user)||Game.map.describeExits(from)?.[exit]!==to){
+    const leavingDanger=escape&&loaded&&c.store.energy>0&&!steps.length&&from===c.room.name;
+    if((!leavingDanger&&!intel.safe(m.intel[from],user))||
+        !intel.safe(info,user)||Game.map.describeExits(from)?.[exit]!==to){
       cm.freightStale=edge;return;
     }
     const last=to===target.roomName;
@@ -186,7 +189,7 @@ function remaining(c,m,q,line,back){
   for(const s of steps){
     const edge=s.from+'/'+s.to;
     ticks+=s.ticks;
-    if(layout(s.from,m).since>q.checked||layout(s.to,m).since>q.checked||
+    if(!intel.safe(m.intel[s.from],user)||layout(s.from,m).since>q.checked||layout(s.to,m).since>q.checked||
         !routes.transit(s.to,m)||!intel.safe(m.intel[s.to],user)||Game.map.describeExits(s.from)?.[s.exit]!==s.to||
         (c.memory.travelBlocked?.[edge]||0)>Game.time||s.visible!==!!Game.rooms[s.to]){
       c.memory.freightStale=edge;return false;
@@ -297,7 +300,7 @@ function cargoPath(c,m,hub){
   const prior=c.memory.cargoRoute;
   if(prior&&same(prior.hub,hub)&&remaining(c,m,prior,prior.loaded,[]))return true;
   delete c.memory.cargoRoute;
-  const back=leg(c,m,c.pos,hub,true);
+  const back=leg(c,m,c.pos,hub,true,c.store.energy>0);
   if(!back||!fits(c,back))return false;
   c.memory.cargoRoute={hub:point(hub),checked:Game.time,moves:c.getActiveBodyparts(MOVE),
     capacity:c.getActiveBodyparts(CARRY)*CARRY_CAPACITY,expires:Math.min(...back.map(s=>s.expires)),loaded:back};
