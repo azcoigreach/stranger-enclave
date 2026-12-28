@@ -5,13 +5,13 @@ const threat=require('defense.threat');
 /** A tower with no energy or a disabled controller cannot shoot.
  * @param {IntelRecord} info */
 function tower(info){
-  return info.campaignSurvey?.towers.some(t=>t.energy>=10&&t.active!==false);
+  return info.scoutTower||info.campaignSurvey?.towers.some(t=>t.energy>=10&&t.active!==false);
 }
 /** A scout may route around a visible player. Never override an independent
  * warning, unseen armed contact or NPC restriction with this exception.
  * @param {IntelRecord} info @param {boolean} [objective] */
 function allowed(info,objective=false){
-  if(info.npc||(info.scoutIncident?.until||0)>Game.time)return false;
+  if(info.npc)return false;
   if(tower(info)&&(!objective||Game.time-info.lastSeen<config.intervals.scoutEvidence))return false;
   if((info.unsafeUntil||0)<=Game.time)return true;
   return info.scoutPlayerUntil===info.unsafeUntil && (info.lastSeen===Game.time||!info.hostiles?.some(threat.armedProfile));
@@ -71,7 +71,10 @@ function record(m,room,from,reason){
   const delay=reason==='TOWER'?limits.scoutTower:reason==='MISSING'?limits.scoutMissing:limits.scoutDamage;
   const until=Game.time+Math.min(limits.scoutEvidence,delay*2**(strikes-1));
   // Unexplained disappearances restrict just the last observed direction.
-  info.scoutIncident={tick:Game.time,reason,strikes,until:Math.max(info.scoutIncident?.until||0,reason==='MISSING'?Game.time:until)};
+  info.scoutIncident={tick:Game.time,reason,strikes,until:edge?until:Game.time,from};
+  const expiry=Game.time+limits.scoutEvidence;
+  if(state.nextIncidentExpiry===0||state.nextIncidentExpiry&&state.nextIncidentExpiry>expiry)
+    state.nextIncidentExpiry=expiry;
   if(edge){
     (state.incidents||={})[edge]={tick:Game.time,reason,strikes,until};
     state.edges[edge]=Math.max(state.edges[edge]||0,until);
@@ -106,8 +109,28 @@ function watch(c,m){
   if(incident&&incident.until<=Game.time&&entry&&entry.tick>=incident.until&&
       info.lastSeen===Game.time&&allowed(info)&&!info.hostiles?.some(threat.armedProfile)){
     delete m.survey?.incidents?.[edge];
-    if((info.scoutIncident?.until||0)<=Game.time)delete info.scoutIncident;
+    if(info.scoutIncident&&info.scoutIncident.from===from&&info.scoutIncident.until<=Game.time)delete info.scoutIncident;
   }
   return !!exposed(info,c.pos);
 }
-module.exports={allowed,tower,hazards,crossing,mask,exposed,watch,missing};
+// The first cleanup after migration and the next expected expiry are
+// the only times we need to scan rooms without vision. Zero means idle.
+/** @param {BotMemory} m @param {RegionalSurvey} state */
+function expire(m,state){
+  if((state.nextIncidentExpiry||0)>Game.time)return;
+  if(state.nextIncidentExpiry===0&&!Object.keys(state.incidents||{}).length)return;
+  let next=Infinity;
+  for(const info of Object.values(m.intel)){
+    if(!info.scoutIncident)continue;
+    const expiry=info.scoutIncident.tick+config.intervals.scoutEvidence;
+    if(expiry<=Game.time)delete info.scoutIncident;
+    else next=Math.min(next,expiry);
+  }
+  for(const [edge,incident] of Object.entries(state.incidents||{})){
+    const expiry=incident.tick+config.intervals.scoutEvidence;
+    if(expiry<=Game.time)delete state.incidents?.[edge];
+    else next=Math.min(next,expiry);
+  }
+  state.nextIncidentExpiry=next===Infinity?0:next;
+}
+module.exports={expire,allowed,tower,hazards,crossing,mask,exposed,watch,missing};

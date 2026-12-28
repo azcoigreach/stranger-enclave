@@ -68,7 +68,7 @@ function find(from,to,m,home,user,kind,blocked){
     // An orphan may scout foreign territory but cannot retreat to a
     // captured sponsor under its old home assignment.
     if(kind==='scout'&&name===to&&name===home&&info?.owner&&info.owner!==user)return false;
-    if(kind==='scout')return name===to?intel.scoutDestination(info,user):scoutThrough(info,user);
+    if(kind==='scout')return name===to?intel.probe(info,user):scoutThrough(info,user);
     return intel.safe(info,user);
   };
   // A detour learned for one crew must not displace another crew's direct route.

@@ -222,3 +222,40 @@ test('damage evidence ages out and an observation gap cannot turn a stale record
   assert.equal(state().intel[foreign].scoutIncident,undefined);
   assert.equal(state().survey.incidents[edge],undefined);
 });
+
+test('a tower without campaign evidence closes the room even without an owner or armed creeps',()=>{
+  const {h,b,see,state,route}=setup();
+  b.objects[h.constants.FIND_STRUCTURES].push({structureType:'tower',my:false,store:{energy:10},
+    pos:position(4,21,foreign),isActive:()=>true});
+  see();
+  assert.equal(state().intel[foreign].campaignSurvey,undefined);
+  assert.equal(route(true),null);
+});
+
+test('damage with no known crossing is reported without closing unrelated approaches',()=>{
+  const {h,b,c,run,route,state}=setup();
+  c.room=b.room;c.pos=position(23,21,foreign);
+  run();h.Game.time++;c.hits=25;run();
+  assert.equal(state().intel[foreign].scoutIncident.reason,'DAMAGE');
+  assert.equal(route(true)?.length,2);
+  assert.deepEqual(Object.keys(state().survey.edges),[]);
+});
+
+test('foreign transit leaves the eligibility predicate used for growth and mine recovery conservative',()=>{
+  const {h,state,route}=setup();
+  assert.equal(route(true)?.length,2);
+  assert.equal(h.load('territory.intel').scoutDestination(state().intel[foreign],'test'),false);
+});
+
+test('a room incident expires without another observation, including across reset',()=>{
+  const {h,c,state,enter,run}=setup();
+  enter();h.Game.time++;c.hits=77;run();
+  assert.ok(state().intel[foreign].scoutIncident);
+  delete h.Game.rooms[foreign];h.reset();h.Game.time+=h.load('core.config').intervals.scoutEvidence;
+  const report=h.load('reporting.survey').report();
+  assert.equal(report.rooms.find(r=>r.name===foreign).incident,undefined);
+  assert.equal(report.incidents[edge],undefined);
+  h.load('operations.survey').clean(state());
+  assert.equal(state().intel[foreign].scoutIncident,undefined);
+  assert.equal(state().survey.incidents[edge],undefined);
+});

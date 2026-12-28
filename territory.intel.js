@@ -64,6 +64,8 @@ function observe(room, memory) {
     }).sort((a,b) => a.id.localeCompare(b.id)),
   };
   const info=memory.intel[room.name];
+  if(!controller?.my&&structures.some(s=>s.structureType===STRUCTURE_TOWER&&!s.my&&s.store.energy>=10&&s.isActive?.()!==false))
+    info.scoutTower=true;
   if(previous?.scoutIncident&&Game.time-previous.scoutIncident.tick<require('core.config').intervals.scoutEvidence)
     info.scoutIncident=previous.scoutIncident;
   const armed=info.hostiles?.filter(require('defense.threat').armedProfile);
@@ -101,8 +103,8 @@ function safe(intel, username, fresh = true) {
  * @param {IntelRecord | undefined} intel @param {string} username */
 function scoutDestination(intel, username) {
   if (!intel) return true;
-  if (!intel.npc) return require('operations.risk').allowed(intel,true);
-  if (!uncontested(intel, username)) return false;
+  if (!uncontested(intel, username)||intel.scoutTower) return false;
+  if (!intel.npc) return true;
   return intel.kind === 'controller' && !intel.owner && Game.time - intel.lastSeen > 500 &&
     intel.outpost?.kind === 'stronghold' && intel.outpost.lairs.length === 0;
 }
@@ -113,4 +115,9 @@ function username() {
   return Object.values(Game.spawns).find(s=>s.my && s.owner)?.owner.username ||
     Object.values(Game.creeps).find(c=>c.my && c.owner)?.owner.username || '';
 }
-module.exports = { username, observe, safe, scoutDestination };
+// Growth and mine restoration still use the uncontested predicate above.
+/** @param {IntelRecord|undefined} info @param {string} user */
+function probe(info,user){
+  return !info|| (info.npc?scoutDestination(info,user):require('operations.risk').allowed(info,true));
+}
+module.exports = { username, observe, safe, scoutDestination, probe };

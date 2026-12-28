@@ -44,8 +44,7 @@ function clean(m){
     if(!owner&&lease.kind==='campaign'&&m.campaign?.recon===room&&!Game.rooms[room])dangerRetry(state,room);
     delete state.leases[room];
   }
-  if(state.incidents)for(const [edge,incident] of Object.entries(state.incidents))
-    if(Game.time-incident.tick>=require('core.config').intervals.scoutEvidence)delete state.incidents[edge];
+  require('operations.risk').expire(m,state);
   if(state.pending)for(const [name,entry] of Object.entries(state.pending))
     if(Game.creeps[name]||Game.time-entry.tick>4)delete state.pending[name];
   for(const [edge,end] of Object.entries(state.edges))if(end<=Game.time)delete state.edges[edge];
@@ -88,7 +87,7 @@ function distances(m,origins,edges,map=graph()){
     for(const next of map.exits(from)){
       if(steps[next]!==undefined||!map.transit(next,m)||(edges?.[from+'/'+next]||0)>Game.time)continue;
       const info=m.intel[next];
-      if(!intel.scoutDestination(info,username))continue;
+      if(!intel.probe(info,username))continue;
       steps[next]=steps[from]+1;
       if(routes.scoutThrough(info,username))queue.push(next);
     }

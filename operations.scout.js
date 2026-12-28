@@ -163,7 +163,7 @@ function nextCheck(creep,m,destination){
     if(!routes.transit(to,m))continue;
     const edge=here+'/'+to,info=m.intel[to];
     const end=Math.max(m.survey?.edges[edge]||0,creep.memory.scoutBlockedExits?.[edge]||0,
-      info?.unsafeUntil||0,info?.scoutIncident?.until||0);
+      info?.unsafeUntil||0);
     if(end>Game.time)earliest=Math.min(earliest,end);
   }
   return earliest===Infinity?undefined:earliest;
