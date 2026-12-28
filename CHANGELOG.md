@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.4.190]
+
 - Keep failed scout approaches private, recover old split-room lockouts and show safe backtracking or wait reasons in the scout report (#153).
+
+[PR #190](https://github.com/azcoigreach/stranger-enclave/pull/190)
 
 ## [0.4.189]
 
