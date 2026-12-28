@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.4.200]
+
 - Keep the last safe departure tick for remote haulers carrying a partial load (#199).
+
+[PR #200](https://github.com/azcoigreach/stranger-enclave/pull/200)
 
 ## [0.4.198]
 
