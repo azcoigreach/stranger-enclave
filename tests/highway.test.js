@@ -364,6 +364,7 @@ test('fresh danger cancels a return in flight, clearing it permits a retry',()=>
   h.Memory.enclave.intel[west].unsafeUntil=h.Game.time+2;
   run();assert.equal(a.calls.length,1);
   assert.equal(a.memory.surveyTrack.recovery.reason,'RETURN_UNSAFE');
+  assert.equal(a.memory.surveyTrack.recovery.retryAt,h.Memory.enclave.intel[west].unsafeUntil);
   run();assert.equal(a.calls.length,2);
 });
 
@@ -606,6 +607,11 @@ test('a physically impassable highway return cools only that approach and stops 
   for(let i=0;i<10;i++){h.Game.time++;run();}
   assert.equal(searches,count);
   assert.equal(c.memory.surveyTrack.recovery.reason,'NO_ROUTE_HOME');
+  assert.equal(c.memory.surveyTrack.recovery.retryAt,c.memory.scoutBlockedExits[west+'/'+split]);
+  m.survey.edges[west+'/'+split]=1200;
+  h.Game.time++;run();
+  assert.equal(c.memory.surveyTrack.recovery.retryAt,1200);
+  assert.equal(searches,count);
 });
 
 test('a pending interior return survives the final deadline with no other objective',()=>{

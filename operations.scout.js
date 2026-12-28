@@ -106,7 +106,7 @@ function step(creep,memory,state,cancelled){
       // The survey already traversed the directed graph for this scout.
       if(choice&&choice.paths[cm.home||'']===undefined&&track){
         cm.task='SCOUT_WAIT_ROUTE';
-        track.recovery={reason:'NO_ROUTE_HOME',action:'RECHECK',to:cm.home};
+        track.recovery={reason:'NO_ROUTE_HOME',action:'RECHECK',to:cm.home,retryAt:nextCheck(creep,memory)};
       }else{
         cm.task='SCOUT_RETREAT';
         const result=movement.travel(creep,cm.home||'',memory,true);
@@ -116,7 +116,7 @@ function step(creep,memory,state,cancelled){
           if(next&&next!==here&&cm.moveGoal?.tick===Game.time&&cm.moveReason==='NO_COMPLETE_ROUTE'){
             survey.blockEdge(creep,memory,here,next,'BLOCKED_APPROACH');
             track.recovery={reason:'RETURN_BLOCKED',action:'RECHECK',to:next,retryAt:cm.scoutBlockedExits?.[here+'/'+next]};
-          }else track.recovery={reason:'NO_ROUTE_HOME',action:'RECHECK',to:cm.home};
+          }else track.recovery={reason:'NO_ROUTE_HOME',action:'RECHECK',to:cm.home,retryAt:nextCheck(creep,memory)};
         }
       }
     }else recover(creep,memory,state);
@@ -146,6 +146,24 @@ function step(creep,memory,state,cancelled){
   if(result===ERR_NO_PATH&&cm.moveGoal?.tick===Game.time&&cm.moveReason==='NO_COMPLETE_ROUTE'&&next)
     survey.blockEdge(creep,memory,here,next,'BLOCKED_APPROACH');
 }
+
+// Diagnostic only. A new opening can still trigger action before a deadline.
+// A fixed return has one exit. Without a home route, report the first known
+// expiry among adjacent directions after combining all blocks on each.
+/** @param {Creep} creep @param {BotMemory} m @param {string} [destination] */
+function nextCheck(creep,m,destination){
+  const here=creep.room.name,user=intel.username();
+  let earliest=Infinity;
+  for(const to of destination?[destination]:Object.values(Game.map.describeExits(here)||{})){
+    if(!routes.transit(to,m))continue;
+    const edge=here+'/'+to,info=m.intel[to];
+    const end=Math.max(m.survey?.edges[edge]||0,creep.memory.scoutBlockedExits?.[edge]||0,
+      info?.unsafeUntil||0,info?.reservation&&info.reservation!==user?info.reservationUntil||0:0);
+    if(end>Game.time)earliest=Math.min(earliest,end);
+  }
+  return earliest===Infinity?undefined:earliest;
+}
+
 // An idle scout need not undo an ordinary survey. Recover only after an
 // approach failed in this room and no reachable assignment was available.
 /** @param {Creep} creep @param {BotMemory} m @param {RegionalSurvey} state */
@@ -167,7 +185,7 @@ function recover(creep,m,state){
   const edge=here+'/'+to;
   const retryAt=Math.max(state.edges[edge]||0,cm.scoutBlockedExits?.[edge]||0);
   if(retryAt>Game.time){
-    t.recovery={reason:'RETURN_BLOCKED',action:'RECHECK',to,retryAt};return;
+    t.recovery={reason:'RETURN_BLOCKED',action:'RECHECK',to,retryAt:nextCheck(creep,m,to)};return;
   }
   const started=t.recovery?.started??Game.time;
   if(!creep.fatigue&&Game.time-Math.max(started,t.moved)>=require('core.config').intervals.scoutStall){
@@ -179,7 +197,7 @@ function recover(creep,m,state){
     if(cm.moveGoal?.tick===Game.time&&cm.moveReason==='NO_COMPLETE_ROUTE'){
       survey.blockEdge(creep,m,here,to,'BLOCKED_APPROACH');
       t.recovery={reason:'RETURN_BLOCKED',action:'RECHECK',to,retryAt:cm.scoutBlockedExits?.[edge]};
-    }else t.recovery={reason:'RETURN_UNSAFE',action:'RECHECK',to};
+    }else t.recovery={reason:'RETURN_UNSAFE',action:'RECHECK',to,retryAt:nextCheck(creep,m,to)};
     return;
   }
   cm.task='SCOUT_BACKTRACK';
