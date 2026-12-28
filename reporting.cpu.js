@@ -36,8 +36,8 @@ function close(history, window, reason) {
 
 /** Reuse the final scheduler reading and existing roster counts. No room scans.
  * @param {NonNullable<BotMemory['cpu']>} cpu @param {number} used @param {number} rooms
- * @param {number} creeps @param {boolean} pixel @param {boolean} profiled */
-function record(cpu, used, rooms, creeps, pixel, profiled) {
+ * @param {number} creeps @param {boolean} pixel @param {boolean} profiled @param {number} [endCount] */
+function record(cpu, used, rooms, creeps, pixel, profiled, endCount = creeps) {
   const history = cpu.history ||= {completed:[], partial:[]};
   const {limit, bucket} = Game.cpu;
   const shard = Game.shard?.name ?? 'unknown', gcl = Game.gcl?.level ?? 0;
@@ -59,7 +59,7 @@ function record(cpu, used, rooms, creeps, pixel, profiled) {
   w.peak = Math.max(w.peak, used);
   w.bucketEnd = bucket;
   w.bucketMin = Math.min(w.bucketMin, bucket);
-  w.creepsEnd = creeps;
+  w.creepsEnd = endCount;
   if (used > w.target) w.overTarget++;
   if (used > limit) w.overLimit++;
   if (pixel) w.pixels++;

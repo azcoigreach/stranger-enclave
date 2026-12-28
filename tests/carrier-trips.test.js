@@ -232,3 +232,26 @@ for(const ownerFirst of [true,false]) test('adjacent pickup honors retained carg
   assert.equal(state.map.get('pickup:adjacent'),50);
   assert.equal(state.reasons.PRIORITY,undefined);
 });
+
+for (const remote of [false,true]) {
+  test((remote?'remote':'local')+' dispatch counts new and renewed cargo exactly once',()=>{
+    const {h,actor,drops,pile,tick}=setup(remote);
+    const crew=['a','b','c'].map(name=>actor(name));
+    const stock=pile('supply',19,70);
+    drops.push(stock);
+    const issued=remote?'supply':'pickup:supply';
+    const check=(expected)=>{
+      const state=tick(...crew);
+      const ledger=h.load('core.assignments');
+      assert.deepEqual(crew.map(c=>ledger.report(c.name).job?.amount||0),expected);
+      assert.equal(state.map.get(issued),stock.amount);
+      assert.equal(state.reserved,stock.amount);
+      assert.equal(ledger.create(h.Memory.enclave).outstanding('next','COLLECT',stock.id),stock.amount);
+    };
+    // Two travelers share 70. A third must not claim it again.
+    check([50,20,0]);
+    // Rehydrate, renew both travelers and dispatch only the remaining 10.
+    stock.amount=110;
+    check([50,50,10]);
+  });
+}
