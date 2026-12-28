@@ -4,6 +4,20 @@
 
 Start with `cpuReport()`. Compare like workloads over at least 1,500 consecutive ticks. At 13 owned rooms on a 260 CPU shard the sustained goal is 150 CPU. The goal includes all rooms, scouts, routes, defense and reporting. A full bucket can mask a substantial overrun of this goal.
 
+## Recover an unattended run (#174)
+
+Read `Memory.enclave.cpu.history` through the Memory API or use the console helpers below. Recording runs independently of the optional profiler. The latest 12 complete 1,500-tick windows survive disconnection (18,000 ticks), along with four partial summaries and one active accumulator. A tick gap or change in build, shard, GCL, room count, target or allocation closes a partial window. Check `reason` before comparing results. Windows start on the first observed tick and need not coincide with economic accounting boundaries.
+
+The `afterVisuals` reading includes the overlay pass. It excludes summary bookkeeping and engine serialization. The bot reuses the scheduler's final reading and the existing roster counts before and after spawning. From 0.3.187 onward, the first tick supplies the pre-spawn count and the last tick supplies the post-spawn count. Each window shows CPU per owned room, target and allocation percentages, overrun counts, bucket readings, successful pixel generations, start/end creep counts and profiled ticks. Bucket readings reflect earlier work. The exact nearest-rank p95 needs just the largest 76 readings for 1,500 ticks. Only the accumulator holds those values. Completed results contain no tick series. Compare unprofiled windows with equivalent workloads.
+
+To archive the retained reports outside the checkout, run this command with the deployed version and account. It uses the same official shard0 credentials as `collect-economy.py`.
+
+```sh
+python3 tools/record-cpu.py ../observations/cpu-BUILD.json --version BUILD --account USER --windows 3
+```
+
+On the first poll the archive includes retained windows of the current build, even those completed while disconnected. The goal counts completed windows including those recovered. Every four minutes the recorder reads only `enclave.cpu` and atomically replaces the checkpoint. Use `--once` for a single poll. A running checkpoint shows the time of the last successful poll and the last tick. A caught read failure records `failed` and exits nonzero. Restart with the same arguments after a disconnect or process loss. A completed checkpoint is final. Use a new path for another run, a different build, or an unrecoverable gap. The recorder rejects missing continuity and leaves earlier data intact. More than two profile requests between polls may displace older reports. Archive before starting another profile or deploying a new build.
+
 ## Operator commands
 
 Run these independently in the Screeps console. The first group is read-only.
@@ -13,7 +27,10 @@ cpuReport()
 cpuReport().schedule
 cpuReport().deferred
 cpuReport().intervals
+cpuReport().history?.completed
+cpuReport().history?.partial
 cpuReport().profile
+cpuReport().previousProfile
 Object.entries(cpuReport().schedule).filter(([key]) => key.startsWith('assessment:'))
 ```
 
@@ -24,7 +41,7 @@ Memory.enclave.profileTicks = 100
 Memory.enclave.profileTicks = 0
 ```
 
-The default is off. The profiler counts down to zero, caps the request at 100 and retains only one window. A new request after stopping or a gap restarts the sums. To read saved data without running a console expression, fetch `enclave.samples` and `enclave.cpu` from the Memory API.
+The default is off. The profiler counts down to zero and caps each run at 100 ticks. Check `complete`, `version`, `shard`, `from`, `to` and `actorRoom` (absent for all rooms). The room filter applies to actor rankings. Section totals still cover the shard. Starting a new request preserves the last completed profile in `previousProfile`. A gap, changed build, changed scope or unfinished tick starts new sums. Reports predating this feature lack a verified build and completion flag. To read saved data without running a console expression, fetch `enclave.samples` and `enclave.cpu` from the Memory API.
 
 - `average`, `actual` and `target` use CPU units. The rolling sample ends after economic observation. It excludes engine serialization, later console work and charges outside the loop. Compare against bucket changes on uncapped intervals, accounting for pixel spending.
 - `memoryChars` is the serialized RawMemory input length when available. `heapBytes` is the current VM used heap if the runtime exposes it. Both are sampled only when requesting the report. A heap high-water mark depends on garbage collection. Neither measure is CPU.

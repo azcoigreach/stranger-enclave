@@ -4,6 +4,48 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.3.187]
+
+- Publish Phase 2 as v0.3. Workers, carriers, scouts and defenders retain assignments through travel and resets. The bot archives CPU measurements for unattended comparisons and counts same-tick spawns in the ending roster.
+
+[PR #187](https://github.com/azcoigreach/stranger-enclave/pull/187)
+
+## [0.3.186]
+
+- Keep scout and defense missions across room borders and resets. Cancel revoked trips, prioritize live threats and show actual arrivals separately from survey coverage (#161).
+
+[PR #186](https://github.com/azcoigreach/stranger-enclave/pull/186)
+
+## [0.3.185]
+
+- Retain local and remote hauling trips through resets, bound cargo reservations and protect miners approaching their stations. Retreating haulers finish bringing partial loads home (#160).
+
+[PR #185](https://github.com/azcoigreach/stranger-enclave/pull/185)
+
+## [0.3.183]
+
+- Keep builders, engineers and general workers on their chosen destinations through travel and resets. Recheck priorities, stock and access before acting (#159).
+
+[PR #183](https://github.com/azcoigreach/stranger-enclave/pull/183)
+
+## [0.3.182]
+
+- Keep bootstrap withdrawals assigned during travel, reserve available energy across resets, and release claims on interruption. Inspect reassignment reasons and serialized bytes with `assignmentReport()` (#158).
+
+[PR #182](https://github.com/azcoigreach/stranger-enclave/pull/182)
+
+## [0.3.180]
+
+- Retain 12 complete 1,500-tick CPU summaries with exact p95 after visuals, label optional profiles and support resumable offline recording (#174).
+
+[PR #180](https://github.com/azcoigreach/stranger-enclave/pull/180)
+
+## [0.3.179]
+
+- Start the 0.3 development series from the published v0.2 release. Carry forward CPU checks for pull requests and phase reviews (#175). No gameplay or Memory changes.
+
+[PR #179](https://github.com/azcoigreach/stranger-enclave/pull/179)
+
 ## [0.2.178]
 
 - Check actual open and closed milestone items before publishing when GitHub summary counters lag (#177).

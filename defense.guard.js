@@ -73,31 +73,45 @@ function planRoom(room,colonies,memory){
   return {role:'spawnGuard',body,priority:2.5,reason:'PROTECT_EXPANSION_ROOM',targetRoom:room.name,sponsor:source.c.room.name};
 }
 
-/** @param {Creep} creep @param {BotMemory} memory */
-function run(creep,memory){
+/** @param {Creep} creep @param {BotMemory} memory @param {WorkerTurn} [work] */
+function run(creep,memory,work={}){
   if(creep.spawning)return;
-  const room=creep.memory.targetRoom&&Game.rooms[creep.memory.targetRoom];
-  if(!room||!needsGuard(room,memory)){
+  const jobs=work.assignments ||= require('core.assignments').create(memory,work.evacuated);
+  if(jobs.taken(creep.name))return;
+  const targetRoom=creep.memory.targetRoom;
+  const room=targetRoom?Game.rooms[targetRoom]:undefined;
+  const eligible=targetRoom&&targetRoom!==memory.home&&territory.contains(targetRoom,memory.block);
+  if(!eligible||(room&&!needsGuard(room,memory))){
+    jobs.end(creep.name,eligible&&room?.controller?.my?'COMPLETE':'INVALID');
+    creep.memory.task='DEFENSE_RESERVE';
     delete creep.memory.guardRetry;
     creep.memory.role='defender';delete creep.memory.targetRoom;
     return;
   }
-  const {post,spawn}=guardPost(room,memory);
-  if(!post)return;
+  const prior=jobs.current(creep.name);
+  const since=prior?.type==='GUARD'&&prior.target===targetRoom?prior.missionSince:undefined;
+  jobs.mission(creep,'GUARD',targetRoom,since??Game.time);
   const username=movement.username(creep,memory);
-  if(creep.room.name!==room.name){
-    creep.memory.task='TRAVEL_TO_GUARD_POST';
+  // Missing vision cannot prove a tower or loss of ownership. Approach only
+  // on fresh, safe owned intel, without the visible-room combat exception.
+  if(!room&&(memory.intel[targetRoom]?.kind!=='owned'||!movement.safe(targetRoom,memory,username))){
+    creep.memory.task='GUARD_AWAIT_VISION';return;
+  }
+  const {post,spawn}=room?guardPost(room,memory):{post:new RoomPosition(25,25,targetRoom),spawn:undefined};
+  if(!post)return;
+  if(!room||creep.room.name!==room.name){
+    creep.memory.task=room?'TRAVEL_TO_GUARD_POST':'GUARD_VERIFY_VISION';
     const key=trip(creep.pos,post);
     const retry=creep.memory.guardRetry;
-    const urgent=memory.defense?.rooms[room.name]?.lastThreat===Game.time||
+    const urgent=memory.defense?.rooms[targetRoom]?.lastThreat===Game.time||
       memory.defense?.rooms[creep.room.name]?.lastThreat===Game.time||
-      room.find(FIND_HOSTILE_CREEPS).some(threat.armed)||
+      room?.find(FIND_HOSTILE_CREEPS).some(threat.armed)||
       creep.room.find(FIND_HOSTILE_CREEPS).some(threat.armed);
     if(!urgent&&retry?.key===key&&Game.time<retry.next){
       require('core.cpu').hit('tiles','guard.backoff',creep);
       return;
     }
-    const result=movement.move(creep,post,1,memory,true);
+    const result=movement.move(creep,post,room?1:23,memory,!!room);
     creep.memory.lastMove=result;
     if(result===ERR_NO_PATH&&!urgent){
       const failures=retry?.key===key?retry.failures+1:1;

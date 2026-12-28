@@ -46,7 +46,7 @@ Use `scoutReport()` for interior survey assignments and retry reasons. Check `Me
 - `territoryReport()` — all 81 rooms with observed ownership and vision age; unknown rooms remain unknown.
 - `explain('creep-name')` — the worker's assignment, current task, and last action return code. A room name returns its colony report.
 
-Summaries print every 100 ticks. Repeated errors are throttled, and history is capped at 50 alert keys and 100 CPU samples. These samples are diagnostic measurements, not verified live CPU capacity or the planned 1,000-tick trends. `roomReport(home).expansion` reports the remote operation, its current gate, resolved delivered energy, and total energy spent spawning its crews.
+Summaries print every 100 ticks. Repeated errors are throttled, and rolling history is capped at 50 alert keys and 100 CPU samples. [CPU summaries](CPU_TUNING.md#recover-an-unattended-run-174) separately retain 12 complete windows after visuals. These samples are diagnostic measurements, not verified live CPU capacity or the planned 1,000-tick trends. `roomReport(home).expansion` reports the remote operation, its current gate, resolved delivered energy, and total energy spent spawning its crews.
 
 ## Pixel generation
 
@@ -402,3 +402,35 @@ Profiling defaults off. In a disposable world, set `Memory.enclave.profileTicks 
 - `overhead` measures timer setup and aggregation between clock reads. `unattributed` covers the rest of loop time, including unguarded iteration and remaining sampling overhead. These two values plus shared and room costs reconcile to `total`. Reading or serializing the report itself is outside that total.
 
 The physical creep index and room snapshots are rebuilt on every tick. Workers are reselected by current home and role. The survey graph shares map facts only within one sponsor comparison. Existing cross-tick movement caches still check transit and destination safety. A new combat precheck rejects defenders that fail even with zero travel. Survivors still require complete routes and the actual travel margin. See [replay evidence and limits](validation/2026-12-25-cpu.md).
+
+## Retained work and reservations (#158)
+
+`core.assignments.create` builds one coordinator after defense and evacuation when a saved claim or participating worker needs it. It rebuilds balances from active jobs without scanning the roster. An assignment is stored in the optional schema-2 field `Memory.enclave.assignments.jobs`, keyed by the creep name with an `@` prefix. Each actor owns at most one job. Its quantity is the entire persistent claim for that task type and target. The coordinator holds live objects only for the current tick. Legacy task labels, mining slots, home, role, and engineer targets keep their original meaning. Existing saves need no migration step.
+
+A role supplies a priority, demand, live capacity check, remaining distance, selector and action. The coordinator calls the selector only on an idle or invalid job. A lower remaining distance renews the stall deadline (`core.config.intervals.assignmentStall`, 15 ticks). A stalled actor yields that target to other workers for the expiration tick. A changed identity, role, home, priority, evacuation, skipped turn, unavailable target, invalid supply, failed action or completion releases the claim once. Losing vision frees the reservation without marking an object destroyed. Interrupted workers re-enter normal selection on a later tick. Roles must call the coordinator before issuing an intent and return when it owns the turn.
+
+The first user is an unfed bootstrap worker withdrawing energy from a tombstone, ruin, container or owned storage. Loose energy keeps priority. Traveling claims divide the available stock between participating workers. An accepted withdrawal releases the persistent claim and reserves the amount in the existing pickup map for the rest of that tick. Acceptance does not credit delivered energy. The next tick reads the actual store. Scout and defense task migration remains separate under #161.
+
+Room missions use the same ledger. A scout renews a SURVEY job from its live lease, a defender renews DEFEND from the incident and a spawn guard keeps GUARD until the room gains a tower or loses eligibility. A guard without vision of its destination can approach only on fresh, safe observations of an owned room. It waits when those observations expire and resumes evaluation when visibility returns. The destination is a room name. Crossing a border or losing vision of that room does not invalidate it. Each role must validate its order again every tick. Only the dispatchers issue orders. The ledger cannot recreate canceled orders. Missions use the existing assignment expiry setting, reserve zero energy and require no additional route search.
+
+Use `assignmentReport(creepName)` to compare the active `job.target` and `task` with `lastArrival` (mission type, room and tick). A responder can be recovering while assigned to another room. A scout may finish one survey and receive a different destination on the same tick. Arrival records physical presence while assigned. It remains visible after completion. Only observations in `intel` count toward `scoutReport()` coverage, including observations made by other actors.
+
+Use `assignmentReport()` for active claim count, reserved units, acquisitions, cumulative release counts, the last release and serialized ledger bytes. Use `assignmentReport(creepName)` to include one job. Both are read-only. Byte accounting runs only on request.
+
+
+### Local worker travel (#159)
+
+Builders keep an accessible site within its current construction tier as distance and progress change. The existing five-tick reachability proof still requires forward movement. The live plan protects the first upgrader and can redirect builders to more important sites. Downgrade protection, station movement, defense supplies and migration guards retain control of their turns.
+
+Generalists reuse eligible pickup, buffer, link and refill destinations. Engineers recheck funding, work tiers and fragile ramparts on every turn. Their storage trip leaves the previous work target available for the return trip. A target reported unreachable by movement is skipped for `intervals.assignmentRetry` (one tick by default). A trip with no improvement for `intervals.assignmentStall` yields the destination on expiry.
+
+These trips share destinations. Each travel job counts toward `assignmentReport().active` and contributes zero to `reserved`. The original bootstrap withdrawal claims still reserve energy across ticks. Delivery and engineer funding quantities are recomputed from live stores and the tick's delivery map. Stationary work without a pending trip bypasses the ledger. A successful action ends a trip, and settled events measure actual work.
+
+
+### Hauling and mining trips (#160)
+
+Home haulers, distributors and remote carriers use the same coordinator through the end of traveler dispatch. `COLLECT` and `DELIVER` store the target ID, source ID, room, creep identity, energy quantity and progress deadline. On each dispatch the previous claim leaves the pending balance. The shared tick map then holds the new amount. An accepted transfer ends the trip immediately. Use event logs to measure settled energy.
+
+An active carrier retains its destination among peers. Adjacent collectors get first choice of uncommitted stock. Emergency tower and spawn demand, controller protection, distributor link service and storage funding still take precedence. Live stock and remaining demand bound each commitment. A rejected delivery move reserves no capacity. An out-of-range distributor cannot commit protected cash. A trip without progress expires after `intervals.assignmentStall` ticks. A blocked route uses the existing `intervals.assignmentRetry` delay. A lost target, changed identity, changed room or source, retreat or skipped turn releases the trip. A remote carrier returning with a partial load finishes delivery even if the operation becomes safe on the way home.
+
+Station travel stores the source and exact tile index in the `STATION` job's target and priority fields. These trips reserve zero energy. The home mining allocator remains responsible for station access, swaps, handoff and harvesting. Remote miners first honor incumbents, then use saved coordinates and current station claims to avoid dispatching two replacements to one tile. Cross-room transit continues to follow the approved operation. Carriers only claim visible pickup or delivery targets in their current room.

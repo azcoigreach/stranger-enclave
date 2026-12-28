@@ -31,6 +31,7 @@ function report(){
   };
   const scouts=Object.values(Game.creeps).filter(c=>c.memory.role==='scout').map(c=>({name:c.name,home:c.memory.home,
     room:c.room.name,x:c.pos.x,y:c.pos.y,ttl:c.ticksToLive,target:c.memory.targetRoom,task:c.memory.task,
+    lastArrival:c.memory.lastArrival&&{...c.memory.lastArrival},
     assignmentAge:c.memory.scoutSince===undefined?null:Game.time-c.memory.scoutSince,
     strandedSince:c.memory.surveyStrandedSince,movement:c.memory.moveReason,progress:c.memory.surveyTrack,blocked:c.memory.scoutBlockedExits,retries:c.memory.surveyRetries}));
   const sponsors=objective.homes.map(home=>{

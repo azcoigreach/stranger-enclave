@@ -444,3 +444,86 @@ For the PR #152 review comparison, use `dc1c7e48a76d6e98cb49193bab9fcffbe0417ac2
 Run `node --test tests/defense-volleys.test.js` for the deterministic combat traces. The optional `node tools/check-defense-engine.js "$server/package/node_modules/@screeps/engine"` command above checks the same traces against the installed tower, attack, heal and creep tick processors. It also compares 5,760 single-tick combinations against the creep tick processor using already accumulated raw damage and healing. The shared fixture is `tests/fixtures/defense-volleys.js`. Preserve the per-tick hit and shot expectations unless a processor comparison demonstrates a change.
 
 For medic survivability, run `node --test tests/defense-medic.test.js` and the optional engine command above. Use the same launcher with the topic fixture and variant `medic-focus` for 165 ticks on `92ee08c` and the revised branch. Check the medic's hits, the archers' tasks and the incident reason at tick 2 and across the reset. Compare hostile removals and asset damage with the [recorded results](validation/2026-12-26-regional-defense.md#medic-survivability).
+
+### Unattended CPU retention (#174)
+
+Run `node --test tests/cpu-history.test.js` and `python3 -B -m unittest discover -s tests -p 'test_cpu_history.py'`. The JS fixture compares 1,500 known readings with an independent full sort, resets mid-window, rolls over 14 complete windows and exercises interrupted profiles. The Python fixture checkpoints at tick 502, disconnects, recovers overlapping reports, then checks stale data, gaps and build changes.
+
+For a short comparative smoke test, run the normal 12-room CPU fixture described above for 120 ticks on each build. Use `tools/check-cpu.py` without `--paired` for short runs. Compare colony outcomes and serialized Memory as well as wall time. This smoke test does not establish phase-level performance or cover later raids.
+
+### Assignment recovery (#158)
+
+Run `node --test tests/assignments.test.js`. Use the same topic fixture for both private runs. Reserve free loopback ports 38500–38502 and 38504–38506. The third port in each group allows local storage to run where Unix sockets are unavailable. Run from the candidate checkout root with the pre-change dev commit available locally. The example uses the Linux Steam installation. For another installation, set `SCREEPS_SERVER_DIR` to the absolute path containing `resources/node` and `package/node_modules/@screeps/launcher`. The launcher injects the fixture's observation wrapper only in the disposable databases.
+
+```sh
+set -e
+server="${SCREEPS_SERVER_DIR:-$HOME/.local/share/Steam/steamapps/common/Screeps/server}"
+lab=$(mktemp -d)
+base="$lab/base"
+git worktree add --detach "$base" de94b3345260dfbeccfc1d834bdf8a13e097a434
+fixture="$PWD/tests/fixtures/assignment-world.py"
+python3 tools/run-private-world.py --tcp-storage --bot-root "$base" "$server" "$fixture" "$lab/control" salvage 38500 36
+python3 tools/run-private-world.py --tcp-storage "$server" "$fixture" "$lab/subject" salvage 38504 36
+python3 tools/check-assignments.py "$lab/control" "$lab/subject"
+git worktree remove "$base"
+```
+
+The seed starts two unfed workers closer to the same container, with one load in each of two containers. It restarts the VM after tick four. The checker counts static target probes separately from actual movement and uses settled transfer events to exclude passive spawn energy. Repeat the normal 12-room CPU smoke scenario under #148 with the profiler off to check overhead in colonies that already have haulers.
+
+### Worker travel (#159)
+
+Run `node --test tests/worker-travel.test.js` for competing sites, changes in priority, shared work, resets, starvation, depletion, lost access, expiry and recovery. Run the two-container scenario above as well. Its checker now expects two completed withdrawals followed by two completed refills, with no stock held during the return trips.
+
+For the focused replay, run these commands from the topic checkout with the previous dev commit available. Each directory must be new. The fixture calls the real worker dispatcher with a shared coordinator and deliveries map. It isolates workers from spawning, tower actions and new site placement. The private server settles the actions. The VM restarts after tick 4.
+
+```sh
+set -e
+server="${SCREEPS_SERVER_DIR:-$HOME/.local/share/Steam/steamapps/common/Screeps/server}"
+lab=$(mktemp -d)
+git worktree add --detach "$lab/base" 5930328b9e62c46e210497279dc80cdae84af568
+fixture="$PWD/tests/fixtures/worker-world.py"
+python3 tools/run-private-world.py --tcp-storage --bot-root "$lab/base" "$server" "$fixture" "$lab/before" normal 38500 36
+python3 tools/run-private-world.py --tcp-storage "$server" "$fixture" "$lab/after" normal 38504 36
+python3 tools/check-worker-travel.py "$lab/before" "$lab/after"
+git worktree remove "$lab/base"
+```
+
+Count consecutive same-action target changes separately from task transitions. Count static worker reachability probes separately from the engineer's local work path searches. The salvage measure is the highest observed energy carried by the initially empty collector. Compare event totals for repair, build and transfer, plus actual controller progress. Run the 12-room whole-bot smoke check separately to cover scheduling, deliveries and CPU.
+
+### Carrier and miner continuity (#160)
+
+Run `node --test tests/carrier-trips.test.js tests/mining-access.test.js tests/mining-slots.test.js tests/throughput.test.js tests/expansion.test.js tests/regional-defense.test.js`. The carrier fixture serializes Memory and resets the VM between dispatches. It tests reverse order, partial capacity, replacement, death, destruction, source changes, expiration, remote retreat, resumption and station handoff. The idle coordinator test parks its miner because approaching a station now creates a trip.
+
+For the short #139 stock-engine access check, run both dispatch orders in new private databases. Each seed starts six haulers at a single accessible source station. The checker verifies the swap, actual harvest and subsequent deliveries. This short check does not cover a full replacement cycle.
+
+```sh
+set -e
+server="${SCREEPS_SERVER_DIR:-$HOME/.local/share/Steam/steamapps/common/Screeps/server}"
+lab=$(mktemp -d)
+for variant in blocked reverse; do
+  python3 tools/run-private-world.py --tcp-storage "$server" mining-access.py "$lab/$variant" "$variant" 38510 65
+done
+python3 - "$lab" <<'PY'
+from pathlib import Path
+import sys, runpy
+check = runpy.run_path('tools/check-mining-access.py')
+for variant in ('blocked', 'reverse'):
+    rows = check['read'](Path(sys.argv[1]) / variant, 65)
+    check['recovered'](rows)
+    print(variant, sum(r['harvest'] for r in rows), sum(r['delivered'] for r in rows))
+PY
+```
+
+For #148 compare the same normal 12-room CPU fixture on dev commit `256980386444276f81972ffa2dc397913095df73` and the candidate. Use 120 ticks for the short smoke check and omit `--paired` for that length. On slower machines pass `--observer-timeout 360` to the private launcher for both runs. This changes only the wall-clock watchdog. Compare carrier deliveries, harvesting, controller progress, builds, Memory and replacement counts alongside elapsed CPU. Keep the official 1,500-tick comparisons in #181.
+
+### Interruptible room missions (#161)
+
+Run `node --test tests/mission-assignments.test.js tests/regional-defense.test.js tests/regional-scout.test.js tests/spawn-guard.test.js`. The fixtures separate a lease, a settled crossing, physical arrival and an observation. They exercise cancellation, creep name reuse, updated intel, a dangerous crossing, a completed tower, recovery under fire and a donor recall during transit. Check the old destination receives no further move after recall and the defender shoots the local attacker that tick.
+
+Repeat the scout exit and guard interception scenarios above. For #148 compare the normal 12-room world for 120 ticks against dev at `67434aa` (0.3.185). Keep the official 1,500-tick windows in #181 separate. On shard0 compare saved lease destinations, arrivals and observation ages, including when an observer refreshes a room ahead of the scout.
+
+### Cargo reservation accounting (#160, #187)
+
+Run `node --test tests/carrier-trips.test.js` for local and remote dispatch. The tick's issued map and the coordinator's pending totals partition the reservations. `outstanding()` excludes dispatched carriers. `track()` records their next-tick jobs and removes their previous pending share. Every successful cargo dispatch also commits its share to the issued map. Adding it back to pending totals would subtract that amount twice from availability.
+
+With three 50-capacity carriers and 70 energy, the first two claim 50 and 20. After a serialized reset with stock increased to 110, they claim 50 each and the third gets 10. In-memory checks of adding dispatched amounts back to pending totals left 20 unused on new trips or 50 unused on renewed trips. Both changes failed the local and remote tests.

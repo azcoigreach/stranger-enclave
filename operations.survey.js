@@ -28,7 +28,7 @@ function clean(m){
 function release(c,m){
   const target=c.memory.targetRoom;
   if(target&&m.survey?.leases[target]?.scout===c.name)delete m.survey.leases[target];
-  delete c.memory.targetRoom;delete c.memory.scoutSince;
+  delete c.memory.targetRoom;delete c.memory.scoutSince;delete c.memory.surveyOwner;
 }
 // A single sponsor comparison uses one immutable view of the map. Never retain
 // threat decisions, directional exclusions or room status across comparisons.
@@ -360,7 +360,7 @@ function claim(c,m,n,kind){
   if(!routes.destination(n,m))return false;
   const state=registry(m),held=state.leases[n];
   if(held&&held.scout!==c.name&&(held.pending||Game.creeps[held.scout]?.memory.targetRoom===n))return false;
-  c.memory.targetRoom=n;c.memory.scoutSince=Game.time;
+  c.memory.targetRoom=n;c.memory.scoutSince=Game.time;c.memory.surveyOwner=c.id;
   state.leases[n]={scout:c.name,since:Game.time,kind};
   c.memory.surveyBurst=kind==='routine'?0:Math.min(2,(c.memory.surveyBurst||0)+1);
   return true;

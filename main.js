@@ -1,6 +1,7 @@
 'use strict';
 
 const cpu = require('core.cpu');
+const tasks = require('core.assignments');
 const config = require('core.config');
 const memorySystem = require('core.memory');
 const runtime = require('core.runtime');
@@ -65,14 +66,18 @@ module.exports.loop = function loop() {
   for(const creep of ordered) {
     runtime.guard(memory, `evacuation:${creep.name}`,()=>{if(!evacuated.has(creep.name)&&require('defense.civilian').run(creep,memory)){evacuated.add(creep.name);require('movement.yield').hold(creep);}});
   }
+  // Rehydrate existing claims before workers compete. Otherwise the first
+  // participating worker creates the coordinator shared by the whole tick.
+  const work = {evacuated, assignments:memory.assignments && Object.keys(memory.assignments.jobs).length
+    ? tasks.create(memory, evacuated) : undefined};
   for(const creep of ordered){
     if(creep.memory.role==='spawnGuard'){
-      runtime.guard(memory, `spawn-guard:${creep.name}`,()=>require('defense.guard').run(creep,memory));
+      runtime.guard(memory, `spawn-guard:${creep.name}`,()=>require('defense.guard').run(creep,memory,work));
       require('movement.yield').hold(creep);
       continue;
     }
     if(creep.memory.role!=='defender')continue;
-    runtime.guard(memory, `defender:${creep.name}`,()=>require('defense.roles').run(creep,memory));
+    runtime.guard(memory, `defender:${creep.name}`,()=>require('defense.roles').run(creep,memory,work));
     require('movement.yield').hold(creep);
   }
   runtime.guard(memory,'keeper-outpost',()=>require('operations.keeper').update(memory));
@@ -119,13 +124,16 @@ module.exports.loop = function loop() {
     runtime.guard(memory, `mining-access:${name}`, () => require('economy.mining').prepare(colony,record));
     runtime.guard(memory, `controller-traffic:${name}`, () => controllerTraffic.run(colony, memory.block, deliveries));
     for (const creep of colony.workers) {
-      runtime.guard(memory, `worker:${creep.name}`, () => workers.run(creep, colony, memory.block, deliveries));
+      runtime.guard(memory, `worker:${creep.name}`, () => workers.run(creep, colony, memory.block, deliveries, work));
+      // An idle or interrupted worker cannot block a later carrier this tick.
+      work.assignments?.end(creep.name,'PREEMPTED');
     }
     runtime.guard(memory, `sign:${name}`, () => require('reporting.signs').owned(colony, record));
   }
   // The engine can expose new spawns this tick. Rebuild before crew and
   // industry reconciliation so reservations include newly accepted bodies.
-  snapshot.indexHomes(Object.values(Game.creeps));
+  const afterSpawning = Object.values(Game.creeps);
+  snapshot.indexHomes(afterSpawning);
   // Reserve approved crews before allocating or dispatching optional regional deliveries.
   for(const colony of colonies)runtime.guard(memory,`operations:${colony.room.name}`,()=>
     operations.update(colony,memory,memory.colonies[colony.room.name],deliveries));
@@ -161,12 +169,14 @@ module.exports.loop = function loop() {
     const {role, home, sourceId} = creep.memory;
     const timed = sampleCrew && home && sourceId && (role === 'remoteHauler' || role === 'remoteMiner');
     const start = timed ? Game.cpu.getUsed() : 0;
-    runtime.guard(memory, `traveler:${creep.name}`, () => travelers.run(creep,memory,deliveries));
+    runtime.guard(memory, `traveler:${creep.name}`, () => travelers.run(creep,memory,deliveries,work));
+    work.assignments?.end(creep.name,'PREEMPTED');
     if (timed) {
       const roomCpu = crewCpu[home] ||= {};
       roomCpu[sourceId] = (roomCpu[sourceId] || 0) + Game.cpu.getUsed() - start;
     }
   }
+  work.assignments?.finish();
   schedule.late();
   const spawns = colonies.reduce((sum, colony) => sum + colony.spawns.length, 0);
   if (!spawns) runtime.alert(memory, 'no-spawn', 'NO_SPAWN: bootstrap support is unavailable; setup/respawn is required if extinct');
@@ -205,5 +215,5 @@ module.exports.loop = function loop() {
       return next;
     });
   }
-  cpu.finish(memory);
+  cpu.finish(memory, actors.length, afterSpawning.length);
 };

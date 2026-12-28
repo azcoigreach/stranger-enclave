@@ -4,12 +4,36 @@ const movement=require('movement.remote');
 const intel=require('territory.intel');
 const survey=require('operations.survey');
 
-/** @param {Creep} creep @param {BotMemory} memory */
-function run(creep,memory){
+/** @param {Creep} creep @param {BotMemory} memory @param {WorkerTurn} [work] */
+function run(creep,memory,work={}){
   if(creep.spawning)return;
+  const jobs=work.assignments ||= require('core.assignments').create(memory,work.evacuated);
+  if(jobs.taken(creep.name))return;
+  const cm=creep.memory,previous=cm.targetRoom,state=survey.clean(memory);
+  const lease=previous&&state.leases[previous];
+  // Unbound legacy destinations can still migrate. A revoked lease cannot.
+  const cancelled=!!previous&&cm.surveyOwner!==undefined&&
+    (cm.surveyOwner!==creep.id||!lease||lease.scout!==creep.name);
+  if(cancelled){
+    survey.release(creep,memory);
+    jobs.end(creep.name,'INVALID');
+  }else if(lease&&lease.scout===creep.name){
+    cm.surveyOwner=creep.id;
+    if(previous===creep.room.name){
+      cm.lastArrival={type:'SURVEY',room:previous,tick:Game.time};
+      jobs.end(creep.name,'COMPLETE');
+    }
+  }
+  step(creep,memory,state,cancelled);
+  const target=cm.targetRoom,active=target&&state.leases[target];
+  if(target&&active&&active.scout===creep.name)jobs.mission(creep,'SURVEY',target,active.since);
+  else jobs.end(creep.name,cm.task==='SCOUT_RETREAT'?'PREEMPTED':'INVALID');
+}
+
+/** @param {Creep} creep @param {BotMemory} memory @param {RegionalSurvey} state @param {boolean} cancelled */
+function step(creep,memory,state,cancelled){
   const cm=creep.memory,home=cm.home||'',here=creep.room.name;
   const username=intel.username(),info=memory.intel[here];
-  const state=survey.clean(memory);
   for(const map of [cm.scoutBlocked,cm.scoutBlockedExits])if(map)
     for(const [key,end] of Object.entries(map))if(end<=Game.time)delete map[key];
   survey.progress(creep,memory);
@@ -57,7 +81,9 @@ function run(creep,memory){
   if(memory.defense?.rooms[here]?.reason==='VERIFYING_CLEARANCE'){
     survey.release(creep,memory);cm.task='VERIFY_MINE_CLEARANCE';return;
   }
-  if(target&&!lease)survey.claim(creep,memory,target,'priority'); // Migrate existing scout assignments after upload.
+  if(target&&!lease&&!survey.claim(creep,memory,target,'priority')){
+    survey.release(creep,memory);target=undefined;
+  }
   if(target&&state.leases[target]?.kind!=='campaign'&&!movement.route(here,target,memory,home,true,{...state.edges,...cm.scoutBlockedExits})){
     cm.surveyRetries=[...(cm.surveyRetries||[]).slice(-11),{from:here,to:target,until:Game.time+100}];
     survey.release(creep,memory);target=undefined;
@@ -65,7 +91,7 @@ function run(creep,memory){
   if((creep.ticksToLive??CREEP_LIFE_TIME)<=10){
     survey.release(creep,memory);cm.task='SCOUT_HANDOFF';return;
   }
-  if(!target){
+  if(!target&&!cancelled){
     if(!require('core.runtime').optionalWorkAllowed()){cm.task='SCOUT_DEFERRED_CPU';return;}
     survey.choose(creep,memory);target=cm.targetRoom;
   }
