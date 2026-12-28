@@ -322,6 +322,8 @@ function reopened(room,m){
   for(const c of Object.values(Game.creeps)){
     if(c.memory.scoutBlocked)delete c.memory.scoutBlocked[room];
     const blocks=c.memory.scoutBlockedExits;
+    const failures=c.memory.scoutApproaches;
+    if(failures)for(const edge of Object.keys(failures))if(touches(edge))delete failures[edge];
     if(blocks)for(const edge of Object.keys(blocks))if(touches(edge))delete blocks[edge];
     if(c.memory.surveyRetries)c.memory.surveyRetries=c.memory.surveyRetries.filter(r=>r.from!==room&&r.to!==room);
     const track=c.memory.surveyTrack;
@@ -343,7 +345,13 @@ function blockEdge(c,m,from,to,reason,duration=500){
     cached=undefined;
   }else{
     const blocks=c.memory.scoutBlockedExits||={};
-    blocks[edge]=Math.max(blocks[edge]||0,until);
+    const previous=blocks[edge]||0,known=c.memory.scoutApproaches?.[edge];
+    blocks[edge]=Math.max(previous,until);
+    // A mixed or untagged deadline may include a loop or blocked entry.
+    if(reason==='BLOCKED_APPROACH'&&c.room.name===from&&
+        (previous<=Game.time||known?.until===previous)){
+      (c.memory.scoutApproaches||={})[edge]={tick:Game.time,until:blocks[edge]};
+    }else delete c.memory.scoutApproaches?.[edge];
   }
   if(c.memory.surveyTrack)c.memory.surveyTrack.reason=reason;
   release(c,m);
@@ -378,6 +386,7 @@ function progress(c,m){
       // across resets until a new mission or a change in access.
       t.returnedFrom=t.room;
       const blocks=c.memory.scoutBlockedExits||={},edge=room+'/'+t.room;
+      delete c.memory.scoutApproaches?.[edge];
       blocks[edge]=Math.max(blocks[edge]||0,now+require('core.config').intervals.scoutReverse);
     }else delete t.returnedFrom;
     delete t.recovery;delete t.pendingReturn;
