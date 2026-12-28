@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Route scouts around moving Keepers and imminent spawns, including a safe exit from inside a newly blocked buffer (#136).
+
 ## [0.4.194]
 
 - Separate Keeper and center geography from roaming Invaders, lesser cores, strongholds, ruins and confirmed clearance in the territory report (#135).

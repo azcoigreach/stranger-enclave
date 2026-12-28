@@ -120,6 +120,6 @@ function username() {
 // Growth and mine restoration still use the uncontested predicate above.
 /** @param {IntelRecord|undefined} info @param {string} user */
 function probe(info,user){
-  return !info|| (info.npc?scoutDestination(info,user):require('operations.risk').allowed(info,true));
+  return !info||require('operations.risk').allowed(info,true)||!!info.npc&&scoutDestination(info,user);
 }
 module.exports = { username, observe, safe, scoutDestination, probe };

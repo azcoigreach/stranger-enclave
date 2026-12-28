@@ -1,5 +1,6 @@
 'use strict';
 const config=require('core.config');
+const keeper=require('movement.keeper');
 const threat=require('defense.threat');
 
 /** A tower with no energy or a disabled controller cannot shoot.
@@ -15,7 +16,7 @@ function towerClosed(info,objective=false){
  * warning, unseen armed contact or NPC restriction with this exception.
  * @param {IntelRecord} info @param {boolean} [objective] */
 function allowed(info,objective=false){
-  if(info.npc)return false;
+  if(info.npc)return keeper.permitted(info)&&!tower(info);
   if(info.npcState?.roaming&&(!objective||Game.time-info.lastSeen<config.intervals.scoutEvidence))return false;
   if(towerClosed(info,objective))return false;
   if((info.unsafeUntil||0)<=Game.time)return true;
@@ -25,12 +26,13 @@ function allowed(info,objective=false){
 function radius(p){return (p.ranged?3:1)+(p.move&&p.fatigue===0?1:0);}
 /** @param {IntelRecord|undefined} info @param {{x:number,y:number}} pos */
 function exposed(info,pos){
-  return info?.lastSeen===Game.time&&info.hostiles?.some(p=>threat.armedProfile(p)&&
+  return keeper.unsafe(info,pos)||info?.lastSeen===Game.time&&info.hostiles?.some(p=>threat.armedProfile(p)&&
     Math.max(Math.abs(pos.x-p.x),Math.abs(pos.y-p.y))<=radius(p));
 }
 /** @param {IntelRecord|undefined} info */
 function hazards(info){
-  return info?.lastSeen===Game.time?info.hostiles?.filter(threat.armedProfile).map(p=>[p.x,p.y,radius(p)].join(',')).join(';')||'':'';
+  const weapons=info?.lastSeen===Game.time?info.hostiles?.filter(threat.armedProfile).map(p=>[p.x,p.y,radius(p)].join(',')).join(';')||'':'';
+  return (keeper.field(info)?.key||'')+weapons;
 }
 /** Block a departure when the corresponding visible entry is in range.
  * @param {string} from @param {string} to @param {IntelRecord|undefined} info @param {CostMatrix} matrix */
@@ -46,6 +48,7 @@ function crossing(from,to,info,matrix){
 }
 /** @param {IntelRecord|undefined} info @param {CostMatrix} matrix */
 function mask(info,matrix){
+  keeper.mask(info,matrix);
   if(info?.lastSeen!==Game.time)return;
   for(const p of info.hostiles||[]){
     if(!threat.armedProfile(p))continue;

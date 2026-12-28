@@ -193,16 +193,16 @@ function search(origin,target,range,occupied=false,slots,traveler,maxOps=config.
         }
         for (const s of [...room.find(FIND_SOURCES),...room.find(FIND_MINERALS)]) matrix.set(s.pos.x,s.pos.y,255);
         if (room.controller) matrix.set(room.controller.pos.x,room.controller.pos.y,255);
-        if(traveler?.memory.role==='scout'){
-          risk.mask(Memory.enclave?.intel[name],matrix);
-          if(name===origin.roomName)risk.crossing(name,target.roomName,Memory.enclave?.intel[target.roomName],matrix);
-        }
         if(occupied&&traveler && name===traveler.room.name)yielding.avoid(traveler,matrix);
         if(occupied)for(const c of [...room.find(FIND_CREEPS),...room.find(FIND_POWER_CREEPS),...require('colony.snapshot').present(name)]){
           if(c.pos.roomName!==origin.roomName||c.pos.x!==origin.x||c.pos.y!==origin.y)matrix.set(c.pos.x,c.pos.y,255);
         }
       }
       else for(const wall of Memory.enclave?.intel[name]?.wallAccess?.walls||[])matrix.set(wall.x,wall.y,255);
+      if(traveler?.memory.role==='scout'){
+        risk.mask(Memory.enclave?.intel[name],matrix);
+        if(name===origin.roomName)risk.crossing(name,target.roomName,Memory.enclave?.intel[target.roomName],matrix);
+      }
       // A recently scouted but invisible room still has known mining obstacles.
       if (slots && name===target.roomName) {
         for(let x=Math.max(0,target.x-1);x<=Math.min(49,target.x+1);x++){
