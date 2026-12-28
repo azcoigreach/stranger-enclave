@@ -594,3 +594,27 @@ for(const mode of ['outbound','arrival','unknown','retreat','transit'])test('dia
   assert.deepEqual(Object.keys(m.survey?.edges||{}),[]);
   assert.deepEqual(Object.keys(c.memory.scoutBlockedExits||{}),expected);
 });
+
+for(const [shared,local] of [[180,120],[120,180]]){
+  test('roster waits for the later return deadline before scout cleanup '+shared+'/'+local,()=>{
+    const {h,m,rooms,scout}=region(),a=rooms[0].room,b='E23S41',c=scout(a,'delayed');
+    corridors(h,[[a.name,b],[a.name,'E21S43']]);
+    c.room={name:b};c.pos=position(24,24,b);
+    const edge=b+'/'+a.name;
+    h.Game.time=70;
+    const survey=h.load('operations.survey');
+    survey.registry(m).edges[edge]=shared;
+    c.memory.scoutBlockedExits={[edge]:local};
+    survey.roster(m);
+    assert.equal(c.memory.surveyStrandedSince,70);
+    h.Game.time=170;h.reset();
+    const service=h.load('operations.survey'),state=h.Memory.enclave;
+    assert.equal(service.roster(state).has(c.name),false,'an expired deadline must not hide a live one');
+    assert.equal(service.choose(c,state).paths[a.name],undefined);
+    assert.equal(h.load('movement.remote').travel(c,a.name,state,true),h.constants.ERR_NO_PATH);
+    h.Game.time=180;
+    assert.equal(service.roster(state).get(c.name),a.name,'cached sponsor must refresh on expiry');
+    assert.equal(state.survey.edges[edge],shared>170?shared:undefined);
+    assert.equal(c.memory.scoutBlockedExits[edge],local);
+  });
+}

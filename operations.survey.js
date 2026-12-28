@@ -244,15 +244,16 @@ function accepted(m,name,home,target){
 function servingHome(c,m,allocation){
   const here=c.room.name,home=c.memory.home||'';
   // Directed private or shared failures can make the return route different from the outbound route.
-  const privateBlocks=c.memory.scoutBlockedExits;
-  const key=here+'|'+home+'|'+Object.entries(privateBlocks||{}).filter(([,end])=>end>Game.time).map(([edge])=>edge).sort().join(',');
+  const blocks=routes.scoutBlocks(m,c.memory);
+  const active=Object.keys(blocks||{}).filter(edge=>(blocks?.[edge]||0)>Game.time);
+  const key=here+'|'+home+'|'+active.sort().join(',');
   let sponsor=allocation.returnHomes.get(key);
   if(!allocation.returnHomes.has(key)){
-    const symmetric=!Object.keys(m.survey?.edges||{}).length&&!Object.keys(privateBlocks||{}).length;
+    const symmetric=!active.length;
     const canServe=(/** @type {string} */ n)=>n===here||symmetric&&allocation.paths[allocation.homes.indexOf(n)]?.[here]!==undefined;
     sponsor=allocation.serviceHomes.find(n=>n===home&&canServe(n))||allocation.serviceHomes.find(canServe);
     if(!sponsor&&allocation.serviceHomes.length){
-      const paths=distances(m,[here],{...m.survey?.edges,...privateBlocks});
+      const paths=distances(m,[here],blocks);
       sponsor=allocation.serviceHomes.filter(n=>paths[n]!==undefined).sort((a,b)=>paths[a]-paths[b])[0];
     }
     allocation.returnHomes.set(key,sponsor);
@@ -335,7 +336,10 @@ function blockEdge(c,m,from,to,reason,duration=500){
   if(reason==='UNSAFE_ENTRY'){
     state.edges[edge]=Math.max(state.edges[edge]||0,until);
     cached=undefined;
-  }else (c.memory.scoutBlockedExits||={})[edge]=until;
+  }else{
+    const blocks=c.memory.scoutBlockedExits||={};
+    blocks[edge]=Math.max(blocks[edge]||0,until);
+  }
   if(c.memory.surveyTrack)c.memory.surveyTrack.reason=reason;
   release(c,m);
 }
@@ -425,7 +429,7 @@ function choose(c,m){
   const state=clean(m),plan=schedule(m),{reach,objective,slots}=plan,here=c.room.name;
   const home=servingHome(c,m,plan)||c.memory.home||here;
   if(home!==c.memory.home)c.memory.home=home;
-  const paths=distances(m,[here],{...state.edges,...c.memory.scoutBlockedExits});
+  const paths=distances(m,[here],routes.scoutBlocks(m,c.memory));
   const homeslots=slots.filter(s=>s.home===home);
   const peers=Object.values(Game.creeps).filter(p=>p.memory.role==='scout'&&p.memory.home===home).map(p=>p.name).sort();
   const zone=homeslots.length?homeslots[Math.max(0,peers.indexOf(c.name))%homeslots.length].sector:sector(home||here,m.block);

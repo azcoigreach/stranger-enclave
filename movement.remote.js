@@ -47,7 +47,7 @@ function workGoal(creep,destination,memory){
  */
 function travel(creep,destination,memory,scout = false) {
   const home=creep.memory.home||'',here=creep.room.name;
-  const blocked=scout?{...memory.survey?.edges,...creep.memory.scoutBlockedExits}:creep.memory.travelBlocked;
+  const blocked=scout?routes.scoutBlocks(memory,creep.memory):creep.memory.travelBlocked;
   let path=route(here,destination,memory,home,scout,blocked);
   // Physical cooldowns must not trap an endangered scout. Retry only the
   // emergency withdrawal, with every geography and threat check still active.
