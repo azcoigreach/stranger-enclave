@@ -99,8 +99,10 @@ test('failed approach, brief transit and stationary traffic have distinct recove
   assert.equal(m.survey?.loops||0,0);
   c.memory.targetRoom='E23S41';c.memory.moveGoal={roomName:b.name,tick:12};h.Game.time=13;survey.progress(c,m);
   for(let i=0;i<15;i++){h.Game.time++;survey.progress(c,m);}
-  assert.ok(m.survey.edges[a.name+'/'+b.name]>h.Game.time);assert.equal(c.memory.targetRoom,undefined);
-  assert.ok(survey.distances(m,[a.name],m.survey.edges)[b.name]>1);
+  assert.equal(m.survey.edges[a.name+'/'+b.name],undefined);
+  assert.ok(c.memory.scoutBlockedExits[a.name+'/'+b.name]>h.Game.time);assert.equal(c.memory.targetRoom,undefined);
+  assert.equal(survey.distances(m,[a.name],m.survey.edges)[b.name],1);
+  assert.ok(survey.distances(m,[a.name],c.memory.scoutBlockedExits)[b.name]>1);
 });
 
 test('alternating exit tiles yields the edge, and a single retreat never counts as a loop',()=>{
@@ -108,7 +110,8 @@ test('alternating exit tiles yields the edge, and a single retreat never counts 
   const room=c.room.name;c.memory.task='SCOUT_EDGE';
   for(const [i,x] of [49,48,49,48,49,48].entries()){h.Game.time=25+i;c.pos=position(x,25,room);survey.progress(c,m);}
   assert.equal(m.survey.loops,1);
-  assert.ok(m.survey.edges[room+'/E22S41']>h.Game.time);
+  assert.ok(c.memory.scoutBlockedExits[room+'/E22S41']>h.Game.time);
+  assert.deepEqual(Object.keys(m.survey.edges),[]);
 });
 
 test('regional report is read-only and distinguishes undiscovered, disconnected and unsafe rooms across resets',()=>{
@@ -294,11 +297,12 @@ for(const [direction,dx,dy] of [['east',1,0],['west',-1,0],['north',0,-1],['sout
       tick(room.name,p);
     }
     const edge=inbound?n+'/'+room.name:room.name+'/'+n;
-    assert.ok(state.survey.edges[edge]>h.Game.time);
-    assert.equal(state.survey.edges[inbound?room.name+'/'+n:n+'/'+room.name],undefined);
+    assert.deepEqual(Object.keys(state.survey.edges),[]);
+    assert.ok(c.memory.scoutBlockedExits[edge]>h.Game.time);
+    assert.equal(c.memory.scoutBlockedExits[inbound?room.name+'/'+n:n+'/'+room.name],undefined);
     const survey=h.load('operations.survey');survey.choose(c,state);
     if(!inbound)assert.equal(c.memory.targetRoom,other);
-    const next=c.memory.targetRoom;assert.ok(next&&survey.distances(state,[room.name],state.survey.edges)[next]);
+    const next=c.memory.targetRoom;assert.ok(next&&survey.distances(state,[room.name],c.memory.scoutBlockedExits)[next]);
     c.room=room;h.context.PathFinder.search=(origin,goal)=>({incomplete:false,path:[position(25,24,goal.pos.roomName)]});
     assert.equal(h.load('movement.remote').travel(c,next,state,true),h.constants.OK);
     assert.equal(c.calls.at(-1).path.at(-1).roomName,next);
@@ -536,8 +540,8 @@ for(const [corner,dx,dy] of [['NW',-1,-1],['NE',1,-1],['SW',-1,1],['SE',1,1]]){
         track(room.name,!vertical&&border?edgeX:insideX,vertical&&border?edgeY:insideY);
       }
       const m=h.Memory.enclave,blocked=inbound?neighbor+'/'+room.name:room.name+'/'+neighbor;
-      assert.deepEqual(Object.keys(m.survey.edges),[blocked]);
-      assert.ok(m.survey.edges[blocked]>h.Game.time);assert.deepEqual(Object.keys(c.memory.scoutBlockedExits),[blocked]);
+      assert.deepEqual(Object.keys(m.survey.edges),[]);
+      assert.ok(c.memory.scoutBlockedExits[blocked]>h.Game.time);assert.deepEqual(Object.keys(c.memory.scoutBlockedExits),[blocked]);
       assert.equal(m.survey.loops,1);
       m.intel[neighbor]={kind:'controller',lastSeen:h.Game.time};
       survey().choose(c,m);assert.equal(c.memory.targetRoom,alternate);
@@ -587,5 +591,6 @@ for(const mode of ['outbound','arrival','unknown','retreat','transit'])test('dia
   const path=mode==='transit'?[[1,48],[0,49],[1,48],[2,47],[3,46]]:[[1,48],[0,49],[1,48],[0,49],[1,48],[0,49]];
   for(const [x,y] of path)step(room.name,x,y);
   const expected=mode==='arrival'?[south+'/'+room.name]:mode==='outbound'?[room.name+'/'+south]:[];
-  assert.deepEqual(Object.keys(m.survey?.edges||{}),expected);
+  assert.deepEqual(Object.keys(m.survey?.edges||{}),[]);
+  assert.deepEqual(Object.keys(c.memory.scoutBlockedExits||{}),expected);
 });

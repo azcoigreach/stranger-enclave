@@ -71,6 +71,19 @@ function travel(creep,destination,memory,scout = false) {
   }
   return result;
 }
+// Return along the observed crossing, which may lead to a highway. This
+// never creates a survey target or grants permission for a second hop.
+/** @param {Creep} creep @param {string} from @param {BotMemory} memory */
+function backtrack(creep,from,memory){
+  const here=creep.room.name,edge=here+'/'+from;
+  if(creep.memory.role!=='scout'||!routes.transit(from,memory)||
+    !Object.values(Game.map.describeExits(here)||{}).includes(from)||
+    (memory.survey?.edges[edge]||0)>Game.time||(creep.memory.scoutBlockedExits?.[edge]||0)>Game.time||
+    !intel.safe(memory.intel[from],intel.username(),false))return ERR_NO_PATH;
+  if(yielding.held(creep))return OK;
+  if(creep.fatigue){creep.memory.moveReason='FATIGUE';return ERR_TIRED;}
+  return walk(creep,new RoomPosition(25,25,from),23,memory,true);
+}
 /** Take one step off an exit. The local search blocks all border tiles.
  * Offset the center so range 24 includes every interior neighbor but excludes the origin.
  * @param {Creep} creep @param {BotMemory} memory */
@@ -235,4 +248,4 @@ function park(creep,anchor,memory,rendezvous=false){
     else approach(creep,target,0,memory);
   }
 }
-module.exports = {recall,route,travel,enterRoom,approach,distance,park};
+module.exports = {recall,route,travel,backtrack,enterRoom,approach,distance,park};

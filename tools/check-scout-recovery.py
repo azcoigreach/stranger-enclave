@@ -33,7 +33,7 @@ def measure(mode, rows):
         targets = [c[4] for c in r['scouts'] if c[4]]
         assert len(targets) == len(set(targets)), ('duplicate assignment',r['t'])
     if mode == 'corner-recovery':
-        assert all(set(r['edges'])=={'W7N6/W7N5'} and r['loops']==1 for r in rows)
+        assert all(not r['edges'] and set(r['privateEdges'])=={'W7N6/W7N5'} and r['loops']==1 for r in rows)
         rooms=[(r['t'],c[1]) for r in rows for c in r['scouts'] if c[0]=='survey']
         assert all(room!='W7N5' for _,room in rooms)
         arrival=next(t for t,room in rooms if room=='W8N6')

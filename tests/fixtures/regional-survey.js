@@ -60,7 +60,7 @@ module.exports.loop=function(){
   const cpu=Game.cpu.getUsed()-started;
   console.log('OBS '+JSON.stringify({t:Game.time,seen,born,opportunities,cpu,bytes:JSON.stringify(Memory).length,
     staffing,
-    ...(variant==='corner-recovery'?{edges:m.survey.edges,loops:m.survey.loops}:{}),
+    ...(variant==='corner-recovery'?{edges:m.survey.edges,privateEdges:Game.creeps.survey.memory.scoutBlockedExits,loops:m.survey.loops}:{}),
     ...(variant==='campaign-danger'?{strikes:m.survey?.campaignDanger?.strikes||0,unsafeUntil:m.intel.W7N7?.unsafeUntil}:{}),
     ...(variant==='stranded'?{stranded:Game.creeps.survey?.memory.surveyStrandedSince,owned:rooms.map(r=>r.name)}:{}),
     busy:Object.values(Game.spawns).filter(s=>s.spawning).length,scouts:scouts.map(c=>[c.name,c.room.name,c.pos.x,c.pos.y,c.memory.targetRoom,c.memory.task,c.ticksToLive])}));

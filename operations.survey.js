@@ -7,7 +7,21 @@ const threat=require('defense.threat');
 
 /** @param {BotMemory} m */
 function registry(m){
-  return m.survey ||= {leases:{},edges:{},campaignAfter:0,loops:0};
+  const state=m.survey ||= {leases:{},edges:{},campaignAfter:0,loops:0};
+  // Older builds copied each approach failure into the regional map. Only
+  // reclaim matching private copies. Leave unknown and unsafe edges to expire.
+  if(!state.privateApproaches){
+    state.privateApproaches=true;
+    const user=intel.username();
+    for(const scout of Object.values(Game.creeps)){
+      if(scout.memory.role!=='scout'||scout.memory.surveyTrack?.reason==='UNSAFE_ENTRY')continue;
+      for(const [edge,end] of Object.entries(scout.memory.scoutBlockedExits||{})){
+        if(state.edges[edge]===end&&routes.scoutThrough(m.intel[edge.split('/')[1]],user))delete state.edges[edge];
+      }
+    }
+    cached=undefined;
+  }
+  return state;
 }
 /** @param {BotMemory} m */
 function clean(m){
@@ -122,15 +136,17 @@ function dangerRetry(state,room){
   state.campaignAfter=Game.time+duration;
   return duration;
 }
-/** @param {RoomPosition} origin @param {BotMemory} m @param {string} home @param {string} target */
-function reconPath(origin,m,home,target){
+/** @param {RoomPosition} origin @param {BotMemory} m @param {string} home @param {string} target
+ * @param {Record<string,number>} [privateBlocks] */
+function reconPath(origin,m,home,target,privateBlocks){
   if(m.intel[target]?.npc)return null;
   const result=require('operations.corridor').search(origin,new RoomPosition(25,25,target),20,m,home,target,true,true);
   if(!result?.path.length)return null;
   let from=origin.roomName;
   for(const step of result.path){
     if(step.roomName===from)continue;
-    if((m.survey?.edges[from+'/'+step.roomName]||0)>Game.time)return null;
+    const edge=from+'/'+step.roomName;
+    if((m.survey?.edges[edge]||0)>Game.time||(privateBlocks?.[edge]||0)>Game.time)return null;
     from=step.roomName;
   }
   return result;
@@ -273,7 +289,9 @@ function wants(home,m){
 function reopened(room,m){
   const touches=(/** @type {string} */ edge)=>edge.split('/').includes(room);
   const edges=m.survey?.edges;
-  if(edges)for(const key of Object.keys(edges))if(touches(key))delete edges[key];
+  if(edges&&!m.survey?.privateApproaches)for(const key of Object.keys(edges)){
+    if(touches(key)&&routes.scoutThrough(m.intel[key.split('/')[1]],intel.username()))delete edges[key];
+  }
   for(const c of Object.values(Game.creeps)){
     if(c.memory.scoutBlocked)delete c.memory.scoutBlocked[room];
     const blocks=c.memory.scoutBlockedExits;
@@ -281,6 +299,7 @@ function reopened(room,m){
     if(c.memory.surveyRetries)c.memory.surveyRetries=c.memory.surveyRetries.filter(r=>r.from!==room&&r.to!==room);
     const track=c.memory.surveyTrack;
     if(track&&(track.next===room||track.goal===room||track.room===room)){
+      delete track.recovery;
       track.best=100;track.advanced=track.moved=Game.time;track.reversals=0;delete track.previousTile;
     }
   }
@@ -290,9 +309,11 @@ function reopened(room,m){
 function blockEdge(c,m,from,to,reason,duration=500){
   if(!territory.operational(from,m.block)||!territory.operational(to,m.block)||from===to)return;
   const edge=from+'/'+to,until=Game.time+duration;
-  cached=undefined;
-  (c.memory.scoutBlockedExits||={})[edge]=until;
-  registry(m).edges[edge]=until;
+  const state=registry(m);
+  if(reason==='UNSAFE_ENTRY'){
+    state.edges[edge]=Math.max(state.edges[edge]||0,until);
+    cached=undefined;
+  }else (c.memory.scoutBlockedExits||={})[edge]=until;
   if(c.memory.surveyTrack)c.memory.surveyTrack.reason=reason;
   release(c,m);
 }
@@ -314,6 +335,12 @@ function progress(c,m){
   const {x,y,roomName:room}=c.pos,now=Game.time;
   const t=c.memory.surveyTrack||={room,x,y,moved:now,crossings:[],best:100,advanced:now};
   if(t.room!==room){
+    if(t.recovery?.action==='BACKTRACK'&&t.recovery.to===room){
+      // Recovery is a single hop. Prevent the scheduler sending us straight back.
+      const blocks=c.memory.scoutBlockedExits||={},edge=room+'/'+t.room;
+      blocks[edge]=Math.max(blocks[edge]||0,now+require('core.config').intervals.scoutReverse);
+    }
+    delete t.recovery;
     delete t.outbound;
     t.crossings=t.crossings.filter(s=>now-s.tick<=16).slice(-2);
     t.crossings.push({from:t.room,to:room,tick:now});
@@ -351,7 +378,7 @@ function progress(c,m){
     const side=Object.entries(Game.map.describeExits(room)||{}).find(([,n])=>n===next)?.[0];
     const range=side==='1'?y:side==='3'?49-x:side==='5'?49-y:side==='7'?x:100;
     if(range<t.best||c.fatigue){t.best=range;t.advanced=now;}
-    if(now-t.moved>=12||now-t.advanced>=65)blockEdge(c,m,room,next,'NO_APPROACH_PROGRESS');
+    if(now-t.moved>=require('core.config').intervals.scoutStall||now-t.advanced>=65)blockEdge(c,m,room,next,'NO_APPROACH_PROGRESS');
   }
   t.x=x;t.y=y;t.room=room;
 }
@@ -364,6 +391,10 @@ function claim(c,m,n,kind){
   state.leases[n]={scout:c.name,since:Game.time,kind};
   c.memory.surveyBurst=kind==='routine'?0:Math.min(2,(c.memory.surveyBurst||0)+1);
   return true;
+}
+/** @param {Creep} c @param {string} to @param {number} delay */
+function retry(c,to,delay){
+  c.memory.surveyRetries=[...(c.memory.surveyRetries||[]).slice(-11),{from:c.room.name,to,until:Game.time+delay}];
 }
 /** @param {Creep} c @param {BotMemory} m */
 function choose(c,m){
@@ -397,13 +428,16 @@ function choose(c,m){
   const general=candidates.some(v=>!v.priority);
   const recon=m.campaign?.recon;
   if(recon&&m.campaign?.home===home&&m.campaign?.phase!=='recovery'&&(!ordinaryTurn||!candidates.length)&&
-    !state.leases[recon]&&campaignDue(m)){
-    const path=reconPath(c.pos,m,home,recon);
-    if(path?.path.length&&claim(c,m,recon,'campaign'))return;
-    state.campaignAfter=Game.time+50;
+    !state.leases[recon]&&!c.memory.surveyRetries?.some(e=>e.from===here&&e.to===recon)&&campaignDue(m)){
+    const path=reconPath(c.pos,m,home,recon,c.memory.scoutBlockedExits);
+    if(path?.path.length&&claim(c,m,recon,'campaign'))return paths;
+    // Another scout may still have a viable approach.
+    if(Object.keys(c.memory.scoutBlockedExits||{}).length)retry(c,recon,50);
+    else state.campaignAfter=Game.time+50;
   }
   candidates.sort((a,b)=>(ordinaryTurn?1:-1)*(Number(a.priority)-Number(b.priority))||Number(objective.interrupted.has(b.n))-Number(objective.interrupted.has(a.n))||b.score-a.score||a.n.localeCompare(b.n));
   const best=candidates[0];
   if(best&&claim(c,m,best.n,best.priority?'priority':'routine')&&ordinaryTurn&&!general)c.memory.surveyBurst=0;
+  return paths;
 }
-module.exports={capacity,dangerRetry,reconPath,campaignDue,reopened,accepted,roster,infrastructureBusy,registry,clean,distances,objectives,horizon,sector,plan,schedule,wants,release,claim,progress,blockEdge,choose};
+module.exports={capacity,dangerRetry,reconPath,campaignDue,reopened,accepted,roster,infrastructureBusy,registry,clean,distances,objectives,horizon,sector,plan,schedule,wants,release,claim,progress,blockEdge,retry,choose};

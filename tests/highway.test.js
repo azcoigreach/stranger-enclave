@@ -97,12 +97,14 @@ test('a blocked highway approach cools in one direction and leaves a detour thro
   const c=h.addWorker(visit('E50S19'),'scout');c.memory.role='scout';c.memory.home=home.name;
   const survey=h.load('operations.survey');
   survey.blockEdge(c,m,'E50S19','E49S19','BLOCKED_APPROACH');
-  assert.equal(survey.distances(m,['E50S19'],m.survey.edges)[home.name],3);
+  const blocked=c.memory.scoutBlockedExits;
+  assert.equal(survey.distances(m,['E50S19'],m.survey.edges)[home.name],1);
+  assert.equal(survey.distances(m,['E50S19'],blocked)[home.name],3);
   const move=h.load('movement.remote');
-  assert.equal(move.route('E50S19',home.name,m,home.name,true,m.survey.edges)[0].room,'E50S20');
-  assert.equal(survey.distances(m,[home.name],m.survey.edges).E50S19,1);
+  assert.equal(move.route('E50S19',home.name,m,home.name,true,blocked)[0].room,'E50S20');
+  assert.equal(survey.distances(m,[home.name],blocked).E50S19,1);
   h.Game.map.getRoomStatus=n=>({status:n==='E50S20'?'closed':'normal'});
-  assert.equal(move.route('E50S19',home.name,m,home.name,true,m.survey.edges),null);
+  assert.equal(move.route('E50S19',home.name,m,home.name,true,blocked),null);
 });
 
 test('canceled support and mining crews return from the highway after a reset',()=>{
@@ -224,8 +226,9 @@ test('highway reversal detection survives a reset without suppressing re-entry',
   }
   const m=h.Memory.enclave;
   assert.equal(m.survey.loops,1);
-  assert.ok(m.survey.edges[home.name+'/'+ring.name]>h.Game.time);
-  assert.equal(h.load('movement.remote').route(ring.name,home.name,m,home.name,true,m.survey.edges).length,1);
+  assert.deepEqual(Object.keys(m.survey.edges),[]);
+  assert.ok(c.memory.scoutBlockedExits[home.name+'/'+ring.name]>h.Game.time);
+  assert.equal(h.load('movement.remote').route(ring.name,home.name,m,home.name,true,c.memory.scoutBlockedExits).length,1);
 });
 
 test('a recalled pioneer settles inside its sponsor after crossing the last exit',()=>{
@@ -280,4 +283,148 @@ test('fresh highway evidence connects an interior claim without adding highway c
   assert.equal(status(),'inaccessible');
   assert.equal(h.load('movement.remote').route(home.name,target,m,home.name,false),null);
   assert.ok(h.load('movement.remote').route(home.name,target,m,home.name,true));
+});
+
+const split='E41S14',west='E40S14',north='E41S13',eastExit='E42S14',southExit='E41S15';
+function dividedRoom(reverse,legacy){
+  const w=world([southExit,split,west],[split,north],[split,eastExit]);
+  const {h,m,home,visit}=w;
+  h.Game.time=1000;
+  const room=visit(split);
+  visit(west);
+  const scouts=[['23972',1,22,west,[north,eastExit,southExit]],['23996',27,28,southExit,[west]]]
+    .map(([name,x,y,from,blocked])=>{
+      const c=h.addWorker(room,name);
+      c.pos=position(x,y,split);
+      c.memory={role:'scout',home:home.name,task:'SCOUT_WAIT_ROUTE',
+        surveyTrack:{room:split,x,y,moved:36,best:100,advanced:36,reason:'BLOCKED_APPROACH',
+          crossings:[{from,to:split,tick:35}]}};
+      for(const to of blocked){
+        if(legacy){
+          const edge=split+'/'+to;
+          (c.memory.scoutBlockedExits||={})[edge]=1400;
+          (m.survey||={edges:{},leases:{},loops:0,campaignAfter:0}).edges[edge]=1400;
+        }else h.load('operations.survey').blockEdge(c,m,split,to,'BLOCKED_APPROACH');
+      }
+      return c;
+    });
+  let open=false,searches=0;
+  const run=()=>{
+    h.reset();h.Game.time++;
+    h.context.PathFinder.search=(from,{pos})=>{
+      searches++;
+      const allowed=open||from.roomName!==split||pos.roomName===split||(from.x<10)===(pos.roomName===west);
+      return {incomplete:!allowed,path:allowed?[position(25,24,pos.roomName)]:[],cost:1};
+    };
+    for(const c of reverse?[...scouts].reverse():scouts)h.load('operations.scout').run(c,h.Memory.enclave);
+  };
+  return {...w,scouts,run,open:()=>{open=true;},count:()=>searches};
+}
+
+for(const legacy of [false,true])for(const reverse of [false,true])
+  test('E41S14 split exits recover after reset, legacy='+legacy+', reverse='+reverse,()=>{
+    const {h,scouts:[a,b],run,visit}=dividedRoom(reverse,legacy);
+    run();
+    assert.equal(a.calls.at(-1)?.path.at(-1).roomName,west);
+    assert.equal(a.memory.task,'SCOUT_BACKTRACK');
+    assert.equal(a.memory.targetRoom,undefined);
+    assert.ok([north,eastExit].includes(b.memory.targetRoom));
+    assert.equal(b.calls.at(-1).path.at(-1).roomName,b.memory.targetRoom);
+    assert.deepEqual(Object.keys(h.Memory.enclave.survey.edges),[]);
+    assert.equal(Object.keys(a.memory.scoutBlockedExits).length,3);
+    assert.equal(Object.keys(b.memory.scoutBlockedExits).length,1);
+    a.room=visit(west);a.pos=position(49,22,west);run();
+    assert.equal(a.memory.task,'SCOUT_ENTER');
+    a.pos=position(48,22,west);a.calls.length=0;run();
+    assert.equal(a.calls.length,0,'do not immediately reverse the recovery');
+    assert.ok(a.memory.scoutBlockedExits[west+'/'+split]>h.Game.time);
+  });
+
+test('an unsafe backtrack stays closed to both scouts, even after a wall opens',()=>{
+  const {h,m,scouts:[a,b],run,open}=dividedRoom(false,false);
+  const survey=h.load('operations.survey'),edge=split+'/'+west;
+  survey.blockEdge(b,m,split,west,'UNSAFE_ENTRY');
+  run();
+  assert.equal(a.calls.length,0);
+  assert.equal(a.memory.task,'SCOUT_WAIT_ROUTE');
+  assert.equal(a.memory.surveyTrack.recovery.reason,'RETURN_BLOCKED');
+  assert.equal(a.memory.surveyTrack.recovery.action,'RECHECK');
+  const state=h.Memory.enclave;
+  open();h.load('operations.survey').reopened(split,state);
+  assert.ok(state.survey.edges[edge]>h.Game.time);
+  assert.deepEqual(Object.keys(a.memory.scoutBlockedExits),[]);
+  run();
+  assert.ok([north,eastExit].includes(a.memory.targetRoom));
+  assert.equal(a.calls.at(-1).path.at(-1).roomName,a.memory.targetRoom);
+});
+
+test('fresh danger cancels a return in flight, clearing it permits a retry',()=>{
+  const {h,scouts:[a],run}=dividedRoom(true,true);
+  run();assert.equal(a.calls.length,1);
+  h.Memory.enclave.intel[west].unsafeUntil=h.Game.time+2;
+  run();assert.equal(a.calls.length,1);
+  assert.equal(a.memory.surveyTrack.recovery.reason,'RETURN_UNSAFE');
+  run();assert.equal(a.calls.length,2);
+});
+
+test('a stalled backtrack stops searching, expires and retries after a reset',()=>{
+  const {h,scouts:[a,b],run,count}=dividedRoom(false,true);
+  b.spawning=true;
+  const limit=h.load('core.config').intervals.scoutStall;
+  for(let i=0;i<=limit;i++)run();
+  assert.equal(a.calls.length,limit);
+  const until=a.memory.scoutBlockedExits[split+'/'+west],before=count();
+  assert.ok(until>h.Game.time);
+  assert.equal(a.memory.surveyTrack.recovery.retryAt,until);
+  for(let i=0;i<5;i++)run();
+  assert.equal(count(),before);
+  h.Game.time=until-1;run();
+  assert.equal(a.memory.scoutBlockedExits[split+'/'+west],undefined);
+  assert.ok(a.calls.length>limit||a.memory.moveReason==='NO_COMPLETE_ROUTE');
+});
+
+test('a scout stranded on the highway avoids repeated room searches while its route home is blocked',()=>{
+  const {h,scouts:[a,b],visit,run,searches}=dividedRoom(false,true);
+  b.spawning=true;
+  run();
+  a.room=visit(west);a.pos=position(49,22,west);run();
+  a.pos=position(48,22,west);
+  const before=searches();
+  for(let i=0;i<15;i++)run();
+  assert.equal(searches(),before);
+  assert.equal(a.memory.surveyTrack.recovery.reason,'NO_ROUTE_HOME');
+});
+
+test('legacy cleanup retains shared unsafe evidence and unrelated restrictions',()=>{
+  const {h,m,scouts:[a],run}=dividedRoom(true,true);
+  const unrelated=eastExit+'/'+split;
+  m.survey.edges[unrelated]=1400;
+  m.intel[west].unsafeUntil=1300;
+  run();
+  assert.deepEqual(Object.keys(h.Memory.enclave.survey.edges).sort(),[split+'/'+west,unrelated].sort());
+  assert.equal(a.calls.length,0);
+});
+
+test('a scout cannot use a private failed approach for a campaign probe',()=>{
+  const {h,scouts:[a,b]}=dividedRoom(false,false);
+  const survey=h.load('operations.survey'),state=h.Memory.enclave;
+  h.load('operations.corridor').search=()=>({path:[position(22,49,north)]});
+  assert.equal(survey.reconPath(a.pos,state,southExit,north,a.memory.scoutBlockedExits),null);
+  assert.equal(survey.reconPath(b.pos,state,southExit,north,b.memory.scoutBlockedExits).path[0].roomName,north);
+});
+
+test('a failed probe retries locally without a search every tick or delaying a peer',()=>{
+  const {h,m,scouts:[a,b]}=dividedRoom(false,false);
+  const survey=h.load('operations.survey');
+  m.campaign={home:southExit,recon:north,phase:'survey'};
+  m.intel[north]={kind:'controller',lastSeen:1,owner:'opponent'};
+  let calls=0;
+  h.load('operations.corridor').search=()=>{calls++;return {path:[position(22,49,north)]};};
+  survey.choose(a,m);
+  const before=calls;
+  assert.ok(before>0);
+  h.Game.time++;survey.choose(a,m);
+  assert.equal(calls,before);
+  survey.choose(b,m);
+  assert.equal(m.survey.leases[north].scout,b.name);
 });

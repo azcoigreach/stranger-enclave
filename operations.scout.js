@@ -37,7 +37,10 @@ function step(creep,memory,state,cancelled){
   for(const map of [cm.scoutBlocked,cm.scoutBlockedExits])if(map)
     for(const [key,end] of Object.entries(map))if(end<=Game.time)delete map[key];
   survey.progress(creep,memory);
+  const track=cm.surveyTrack;
+  if(track&&track.recovery?.action!=='BACKTRACK')delete track.recovery;
   if((here!==home||!creep.room.controller?.my)&&info&&!intel.safe(info,username,false)){
+    if(track)delete track.recovery;
     const entry=cm.surveyTrack?.crossings.slice(-1)[0];
     const campaign=state.leases[here]?.scout===creep.name&&state.leases[here].kind==='campaign'&&memory.campaign?.recon===here;
     const armed=!!(info.npc||info.hostiles?.some(require('defense.threat').armedProfile)||info.campaignSurvey?.towers.some(t=>t.energy>=10));
@@ -85,25 +88,33 @@ function step(creep,memory,state,cancelled){
     survey.release(creep,memory);target=undefined;
   }
   if(target&&state.leases[target]?.kind!=='campaign'&&!movement.route(here,target,memory,home,true,{...state.edges,...cm.scoutBlockedExits})){
-    cm.surveyRetries=[...(cm.surveyRetries||[]).slice(-11),{from:here,to:target,until:Game.time+100}];
+    survey.retry(creep,target,100);
     survey.release(creep,memory);target=undefined;
   }
   if((creep.ticksToLive??CREEP_LIFE_TIME)<=10){
     survey.release(creep,memory);cm.task='SCOUT_HANDOFF';return;
   }
-  if(!target&&!cancelled){
+  let paths;
+  if(!target&&!cancelled&&track?.recovery?.action!=='BACKTRACK'){
     if(!require('core.runtime').optionalWorkAllowed()){cm.task='SCOUT_DEFERRED_CPU';return;}
-    survey.choose(creep,memory);target=cm.targetRoom;
+    paths=survey.choose(creep,memory);target=cm.targetRoom;
   }
   if(!target){
     if(require('territory.policy').highway(here,memory.block)&&routes.canReturn(here,cm.home||'',memory)){
-      cm.task='SCOUT_RETREAT';movement.travel(creep,cm.home||'',memory,true);
-    }else cm.task='SCOUT_WAIT_ROUTE';
+      // The survey already traversed the directed graph for this scout.
+      if(paths&&paths[cm.home||'']===undefined&&track){
+        cm.task='SCOUT_WAIT_ROUTE';
+        track.recovery={reason:'NO_ROUTE_HOME',action:'RECHECK',to:cm.home};
+      }else{
+        cm.task='SCOUT_RETREAT';movement.travel(creep,cm.home||'',memory,true);
+      }
+    }else recover(creep,memory,state);
     return;
   }
+  if(track)delete track.recovery;
   if(state.leases[target]?.kind==='campaign'){
     if(memory.campaign?.recon===target&&memory.campaign.phase!=='recovery'){
-      const path=survey.reconPath(creep.pos,memory,home,target);
+      const path=survey.reconPath(creep.pos,memory,home,target,cm.scoutBlockedExits);
       if(path?.path.length){
         const step=path.path.find(p=>p.roomName!==here);
         if(!step||!(state.edges[here+'/'+step.roomName]>Game.time)){
@@ -112,12 +123,49 @@ function step(creep,memory,state,cancelled){
         }
       }
     }
-    state.campaignAfter=Game.time+100;survey.release(creep,memory);cm.task='SCOUT_WAIT_ROUTE';return;
+    if(Object.keys(cm.scoutBlockedExits||{}).length)survey.retry(creep,target,100);
+    else state.campaignAfter=Game.time+100;
+    survey.release(creep,memory);cm.task='SCOUT_WAIT_ROUTE';
+    if(track)track.recovery={reason:'CAMPAIGN_PATH_LOST',action:'RECHECK',to:target};
+    return;
   }
   cm.task='SCOUT_'+target;
   const result=movement.travel(creep,target,memory,true);
   const next=cm.moveGoal?.roomName;
   if(result===ERR_NO_PATH&&cm.moveGoal?.tick===Game.time&&cm.moveReason==='NO_COMPLETE_ROUTE'&&next)
     survey.blockEdge(creep,memory,here,next,'BLOCKED_APPROACH');
+}
+// An idle scout need not undo an ordinary survey. Recover only after an
+// approach failed in this room and no reachable assignment was available.
+/** @param {Creep} creep @param {BotMemory} m @param {RegionalSurvey} state */
+function recover(creep,m,state){
+  const cm=creep.memory,t=cm.surveyTrack,here=creep.room.name;
+  cm.task='SCOUT_WAIT_ROUTE';
+  if(!t)return;
+  const entry=t.crossings[t.crossings.length-1],to=entry?.from;
+  const failure=Object.keys(cm.scoutBlockedExits||{}).some(key=>key.startsWith(here+'/'));
+  if(!to||entry.to!==here||!failure&&t.recovery?.action!=='BACKTRACK'){
+    t.recovery={reason:failure?'NO_ENTRY':'NO_OBJECTIVE',action:'RECHECK'};return;
+  }
+  const edge=here+'/'+to;
+  const retryAt=Math.max(state.edges[edge]||0,cm.scoutBlockedExits?.[edge]||0);
+  if(retryAt>Game.time){
+    t.recovery={reason:'RETURN_BLOCKED',action:'RECHECK',to,retryAt};return;
+  }
+  const started=t.recovery?.started??Game.time;
+  if(!creep.fatigue&&Game.time-Math.max(started,t.moved)>=require('core.config').intervals.scoutStall){
+    survey.blockEdge(creep,m,here,to,'RETURN_STALLED');
+    t.recovery={reason:'RETURN_STALLED',action:'RECHECK',to,retryAt:cm.scoutBlockedExits?.[edge]};return;
+  }
+  const result=movement.backtrack(creep,to,m);
+  if(result===ERR_NO_PATH){
+    if(cm.moveGoal?.tick===Game.time&&cm.moveReason==='NO_COMPLETE_ROUTE'){
+      survey.blockEdge(creep,m,here,to,'BLOCKED_APPROACH');
+      t.recovery={reason:'RETURN_BLOCKED',action:'RECHECK',to,retryAt:cm.scoutBlockedExits?.[edge]};
+    }else t.recovery={reason:'RETURN_UNSAFE',action:'RECHECK',to};
+    return;
+  }
+  cm.task='SCOUT_BACKTRACK';
+  t.recovery={reason:'NO_REACHABLE_OBJECTIVE',action:'BACKTRACK',to,started};
 }
 module.exports={run};
