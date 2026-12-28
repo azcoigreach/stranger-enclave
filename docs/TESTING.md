@@ -521,3 +521,9 @@ For #148 compare the same normal 12-room CPU fixture on dev commit `256980386444
 Run `node --test tests/mission-assignments.test.js tests/regional-defense.test.js tests/regional-scout.test.js tests/spawn-guard.test.js`. The fixtures separate a lease, a settled crossing, physical arrival and an observation. They exercise cancellation, creep name reuse, updated intel, a dangerous crossing, a completed tower, recovery under fire and a donor recall during transit. Check the old destination receives no further move after recall and the defender shoots the local attacker that tick.
 
 Repeat the scout exit and guard interception scenarios above. For #148 compare the normal 12-room world for 120 ticks against dev at `67434aa` (0.3.185). Keep the official 1,500-tick windows in #181 separate. On shard0 compare saved lease destinations, arrivals and observation ages, including when an observer refreshes a room ahead of the scout.
+
+### Cargo reservation accounting (#160, #187)
+
+Run `node --test tests/carrier-trips.test.js` for local and remote dispatch. The tick's issued map and the coordinator's pending totals partition the reservations. `outstanding()` excludes dispatched carriers. `track()` records their next-tick jobs and removes their previous pending share. Every successful cargo dispatch also commits its share to the issued map. Adding it back to pending totals would subtract that amount twice from availability.
+
+With three 50-capacity carriers and 70 energy, the first two claim 50 and 20. After a serialized reset with stock increased to 110, they claim 50 each and the third gets 10. In-memory checks of adding dispatched amounts back to pending totals left 20 unused on new trips or 50 unused on renewed trips. Both changes failed the local and remote tests.
