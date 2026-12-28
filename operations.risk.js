@@ -16,6 +16,7 @@ function towerClosed(info,objective=false){
  * @param {IntelRecord} info @param {boolean} [objective] */
 function allowed(info,objective=false){
   if(info.npc)return false;
+  if(info.npcState?.roaming&&(!objective||Game.time-info.lastSeen<config.intervals.scoutEvidence))return false;
   if(towerClosed(info,objective))return false;
   if((info.unsafeUntil||0)<=Game.time)return true;
   return info.scoutPlayerUntil===info.unsafeUntil && (info.lastSeen===Game.time||!info.hostiles?.some(threat.armedProfile));

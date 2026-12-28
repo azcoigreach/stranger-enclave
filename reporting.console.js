@@ -53,6 +53,7 @@ function territoryReport() {
     total: 81, claimRanking:memory.claimRanking,
     rooms: territory.rooms(memory.block).map(name => ({
       name, ...(memory.intel[name] || { kind: 'unknown' }),
+      npcState:memory.intel[name]?.npcState?require('territory.npc').read(memory.intel[name]):undefined,
       observationAge: memory.intel[name] ? Game.time - memory.intel[name].lastSeen : null,
       visible: Boolean(Game.rooms[name]),
     })),

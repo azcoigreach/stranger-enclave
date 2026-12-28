@@ -445,6 +445,12 @@ When a fresh path encounters an occupant at its first step, the creep rechecks t
 
 `movementOps` limits each work search sequence to 1,500 + 4,000 + 4,000 + 10,000 operations and ordinary remote travel to 4,000 + 20,000. These limits exclude room routing, yielding and other work. If even a static work route fails, recheck just the static route during the retry interval. A remote static search that exhausts its budget returns `ERR_BUSY` with `SEARCH_LIMIT` and creates no physical exit failure. The full static budget remains available for economic distance estimates. On a scout trip or recorded return, a busy result from the previous tick on this same hop allows up to 65 ticks without progress. Continued congestion then triggers a 12-tick private retry. An unexplained stall still triggers recovery after 12 ticks.
 
+### NPC evidence (#135)
+
+`territoryReport().rooms[].npcState` separates underlying geography from current occupation. A neutral controller can host a lesser core. A Keeper room or an unguarded center can host a deploying or active stronghold. Ruins, the last confirmed removal of a core and roaming Invaders have separate fields. A timer never confirms clearance. Only a new observation can remove a threat. A stale neutral lesser core remains eligible for the existing scout recheck under #99. Civilian travel stays closed until fresh, safe evidence arrives.
+
+The snapshot reuses combat profiles, boosts, lair spawn estimates and resource access tiles. It stores at most 32 towers, 32 ramparts, 32 containers and one local entry and retreat pair per side. Candidate tiles do not establish complete routes. Age and uncertainty are derived when reading the report. The scan never dispatches a crew.
+
 ### Scout transit through player rooms (#134)
 
 An ownership flag, a reservation or a worker without an active weapon permits a routine scout probe. Civilian work, claims, military missions and campaign funding retain their own eligibility checks. A captured sponsor cannot serve as a refuge. A named campaign probe still returns after its observation.
