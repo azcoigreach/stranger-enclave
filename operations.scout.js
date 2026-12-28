@@ -65,7 +65,7 @@ function step(creep,memory,state,cancelled){
   const observed=target?memory.intel[target]?.lastSeen:undefined;
   const refreshed=observed!==undefined&&(lease?observed>=lease.since:Game.time-observed<=250);
   if(target&&(target===here||refreshed||
-    lease&&lease.scout!==creep.name||cm.scoutSince!==undefined&&Game.time-cm.scoutSince>300&&Game.time-(cm.surveyTrack?.advanced??cm.scoutSince)>65)){
+    lease&&lease.scout!==creep.name||cm.scoutSince!==undefined&&Game.time-cm.scoutSince>300&&Game.time-(cm.surveyTrack?.advanced??cm.scoutSince)>require('core.config').intervals.scoutProgress)){
     if(lease&&lease.kind==='campaign')state.campaignAfter=Game.time+250;
     survey.release(creep,memory);target=undefined;
   }
@@ -188,9 +188,11 @@ function recover(creep,m,state){
     t.recovery={reason:'RETURN_BLOCKED',action:'RECHECK',to,retryAt:nextCheck(creep,m,to)};return;
   }
   const started=t.recovery?.started??Game.time;
-  if(!creep.fatigue&&Game.time-Math.max(started,t.moved)>=require('core.config').intervals.scoutStall){
-    survey.blockEdge(creep,m,here,to,'RETURN_STALLED');
-    t.recovery={reason:'RETURN_STALLED',action:'RECHECK',to,retryAt:cm.scoutBlockedExits?.[edge]};return;
+  const limits=require('core.config').intervals,waiting=survey.delayed(creep,to);
+  if(!creep.fatigue&&Game.time-Math.max(started,t.moved)>=(waiting?limits.scoutProgress:limits.scoutStall)){
+    const reason=waiting?'RETURN_BUSY':'RETURN_STALLED';
+    survey.blockEdge(creep,m,here,to,reason,waiting?limits.scoutStall:undefined);
+    t.recovery={reason,action:'RECHECK',to,retryAt:cm.scoutBlockedExits?.[edge]};return;
   }
   const result=movement.backtrack(creep,to,m);
   if(result===ERR_NO_PATH){

@@ -226,3 +226,30 @@ for(const local of [true,false])test('a newly closed door overrides a pending '+
   assert.ok(limits.length>before);
   assert.equal(c.calls.at(-1).path[0].y,23);
 });
+
+for(const clear of [true,false])test('survey progress distinguishes congestion from a wall across reset, clearing='+clear,()=>{
+  const {h,c,miner,run}=choke();
+  const target='E42S11',edge=c.room.name+'/'+target;
+  h.Game.time=100;
+  assert.ok(h.load('operations.survey').claim(c,h.Memory.enclave,target,'routine'));
+  for(let i=0;i<=65;i++){
+    if(i===17)h.reset();else h.persistMemory();
+    h.Game.time++;
+    const m=h.Memory.enclave;
+    h.load('operations.survey').progress(c,m);
+    if(i===65){
+      assert.equal(c.memory.targetRoom,undefined);
+      assert.ok(c.memory.scoutBlockedExits[edge]-h.Game.time<=12);
+      assert.equal(m.survey.edges[edge],undefined);
+      return;
+    }
+    assert.equal(c.memory.targetRoom,target,'lost survey at tick '+i);
+    if(clear&&i===40){
+      miner.pos=position(25,22,c.room.name);
+      assert.equal(run(),h.constants.OK);
+      assert.equal(c.calls.length,1);
+      return;
+    }
+    assert.equal(run(),h.constants.ERR_BUSY);
+  }
+});

@@ -443,7 +443,7 @@ The local work and remote tile maps use creep IDs. A hit requires the same role 
 
 When a fresh path encounters an occupant at its first step, the creep rechecks that tile every tick and retries a detour after `intervals.trafficRetry` (4 ticks). The wait is tied to the creep, role, goal, origin and travel policy. A new obstruction or displacement invalidates the step. An urgent scout retreat can retry immediately. Defense continues to evaluate live escape paths independently.
 
-`movementOps` limits each work search sequence to 1,500 + 4,000 + 4,000 + 10,000 operations and ordinary remote travel to 4,000 + 20,000. These limits exclude room routing, yielding and other work. If even a static work route fails, recheck just the static route during the retry interval. A remote static search that exhausts its budget returns `ERR_BUSY` with `SEARCH_LIMIT` and creates no physical exit failure. The full static budget remains available for economic distance estimates.
+`movementOps` limits each work search sequence to 1,500 + 4,000 + 4,000 + 10,000 operations and ordinary remote travel to 4,000 + 20,000. These limits exclude room routing, yielding and other work. If even a static work route fails, recheck just the static route during the retry interval. A remote static search that exhausts its budget returns `ERR_BUSY` with `SEARCH_LIMIT` and creates no physical exit failure. The full static budget remains available for economic distance estimates. On a scout trip or recorded return, a busy result from the previous tick on this same hop allows up to 65 ticks without progress. Continued congestion then triggers a 12-tick private retry. An unexplained stall still triggers recovery after 12 ticks.
 
 ### Scout exit recovery (#153)
 
