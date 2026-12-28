@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.4.196]
+
 - Route scouts around moving Keepers and imminent spawns, including a safe exit from inside a newly blocked buffer (#136).
+
+[PR #196](https://github.com/azcoigreach/stranger-enclave/pull/196)
 
 ## [0.4.194]
 
