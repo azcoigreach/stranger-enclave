@@ -138,7 +138,13 @@ function quote(c,m,hub,remote,cost={}){
  * @param {Creep} c @param {BotMemory} m @param {TransportQuote} q @param {boolean} returning */
 function valid(c,m,q,returning){
   const out=c.memory.role==='supply'?q.loaded:q.empty,back=c.memory.role==='supply'?q.empty:q.loaded;
-  const line=returning?back:out,index=line.findIndex(s=>s.from===c.room.name);
+  return remaining(c,m,q,returning?back:out,returning?[]:back);
+}
+
+/** @param {Creep} c @param {BotMemory} m @param {CargoRoute} q
+ * @param {Crossing[]} line @param {Crossing[]} back */
+function remaining(c,m,q,line,back){
+  const index=line.findIndex(s=>s.from===c.room.name);
   if(index<0||c.getActiveBodyparts(MOVE)!==q.moves||
      c.getActiveBodyparts(CARRY)*CARRY_CAPACITY!==q.capacity)return false;
   // Retain the full segment time as a conservative bound only while
@@ -149,7 +155,7 @@ function valid(c,m,q,returning){
   const geometry=segments.get(key);
   if(!geometry||geometry.tick>q.checked||Game.time-geometry.tick>=timing.remoteRoute||
       !geometry.tiles.has(c.pos.y*50+c.pos.x))return false;
-  const steps=line.slice(index).concat(returning?[]:back),user=intel.username();
+  const steps=line.slice(index).concat(back),user=intel.username();
   const path=movement.route(c.room.name,line[line.length-1].to,m,c.memory.home||'',false,c.memory.travelBlocked);
   if(!path||path.length!==line.length-index||path.some((s,i)=>s.room!==line[index+i].to))return false;
   let ticks=timing.transportSlack+Math.ceil(c.fatigue/(2*q.moves));
@@ -200,7 +206,7 @@ function recover(c,m,reservations){
   for(const room of candidates){
     const bank=room.storage;
     if(!bank)continue;
-    if(here!==room.name&&!movement.route(here,room.name,m,home,false,cm.travelBlocked))continue;
+    if(here!==room.name&&!canLoad(c,m,bank.pos))continue;
     cm.recoveryHub=room.name;cm.task='RECOVER_FREIGHT';
     if(here!==room.name){movement.travel(c,room.name,m,false,bank.pos);return true;}
     const held=reservations.get(bank.id)||0;
@@ -219,21 +225,39 @@ function recover(c,m,reservations){
 function proceed(c,m,hub,remote){
   const cm=c.memory,q=cm.corridor;
   if(cm.moveReason==='WAIT_TRAFFIC')cm.freightWait=Math.min(timing.transportRetry,(cm.freightWait||0)+1);
-  const same=(/** @type {TransportPoint} */ a,/** @type {RoomPosition} */ b)=>
-    a.roomName===b.roomName&&a.x===b.x&&a.y===b.y;
+
   const supply=cm.role==='supply';
   if(q&&q.retreat===cm.home&&same(supply?q.hub:q.pickup,remote)&&
       same(supply?q.pickup:q.hub,hub)&&valid(c,m,q,false))return true;
   return dispatch(c,m,hub,remote,c.store.energy||undefined);
 }
 
+/**
+ * A displaced or redirected load needs its own proof from the actual
+ * position. Never treat the original forecast as an observed delivery.
+ * @param {TransportPoint} a @param {RoomPosition} b */
+function same(a,b){return a.roomName===b.roomName&&a.x===b.x&&a.y===b.y;}
+
+/** @param {Creep} c @param {BotMemory} m @param {RoomPosition} hub */
+function returnable(c,m,hub){
+  const q=c.memory.corridor;
+  if(q&&same(q.hub,hub)&&valid(c,m,q,true))return true;
+  return canLoad(c,m,hub);
+}
+
 /** Check the actual pickup side rather than assuming the planned approach
  * reached the same connected component. @param {Creep} c @param {BotMemory} m @param {RoomPosition} hub */
 function canLoad(c,m,hub){
+  const prior=c.memory.cargoRoute;
+  if(prior&&same(prior.hub,hub)&&remaining(c,m,prior,prior.loaded,[]))return true;
+  delete c.memory.cargoRoute;
   const back=leg(c,m,c.pos,hub,true);
   if(!back)return false;
   const deadline=Math.min(c.ticksToLive||0,...back.map(s=>s.expires-Game.time));
   const delay=timing.transportSlack+Math.ceil(c.fatigue/(2*c.getActiveBodyparts(MOVE)));
-  return back.reduce((n,s)=>n+s.ticks,delay)<deadline;
+  if(back.reduce((n,s)=>n+s.ticks,delay)>=deadline)return false;
+  c.memory.cargoRoute={hub:point(hub),checked:Game.time,moves:c.getActiveBodyparts(MOVE),
+    capacity:c.getActiveBodyparts(CARRY)*CARRY_CAPACITY,expires:Math.min(...back.map(s=>s.expires)),loaded:back};
+  return true;
 }
-module.exports={quote,enterHub,dispatch,proceed,canLoad,valid,recover};
+module.exports={quote,enterHub,dispatch,proceed,canLoad,returnable,valid,recover};

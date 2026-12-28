@@ -31,6 +31,9 @@ function run(creep,memory,reservations,work = {}) {
   const active=op && op.reason === 'ACTIVE' && op.room === creep.memory.targetRoom && !op.retiring &&
     territory.contains(op.room,memory.block);
   const retreat=()=>{
+    if(carrier&&energy&&(!hub||!freight.returnable(creep,memory,hub))){
+      freight.recover(creep,memory,reservations);return;
+    }
     if(movement.travel(creep,home,memory,false,hub)===ERR_NO_PATH&&carrier&&energy)
       freight.recover(creep,memory,reservations);
   };
@@ -64,7 +67,7 @@ function run(creep,memory,reservations,work = {}) {
     }
     if (!energy) {
       creep.memory.working=false;
-      delete creep.memory.corridor;
+      delete creep.memory.corridor;delete creep.memory.cargoRoute;
     }
     if (!active) return;
   }

@@ -923,3 +923,23 @@ test('ordinary steps reuse the proof but displacement must be repriced before di
   assert.equal(c.memory.corridor,undefined);
   assert.equal(c.memory.task,'WAIT_ROUND_TRIP');
 });
+
+test('a loaded carrier with insufficient life for a changed return must salvage locally',()=>{
+  const {h,m,home,c,hub,target,service}=freightWorld();
+  const {store}=require('./harness');
+  home.storage={id:'original',my:true,pos:hub,store:store(0,1000)};
+  assert.ok(service.dispatch(c,m,hub,target));
+  c.room=h.Game.rooms[target.roomName];c.pos=target;c.store.energy=50;
+  c.room.controller={my:true};
+  c.room.storage={id:'nearby',my:true,pos:position(21,21,c.room.name),store:store(0,1000)};
+  assert.ok(service.canLoad(c,m,hub));
+  c.memory.travelBlocked[target.roomName+'/'+home.name]=100;
+  c.ticksToLive=12;
+  h.Game.time++;h.reset();
+  h.context.PathFinder.search=(from,{pos})=>({incomplete:false,path:[position(17,18,from.roomName),position(22,22,pos.roomName)]});
+  const held=new Map();h.load('operations.roles').run(c,h.Memory.enclave,held);
+  assert.equal(c.memory.recoveryHub,target.roomName);
+  assert.equal(c.calls[0]?.action,'transfer');
+  assert.equal(c.calls[0]?.target.id,'nearby');
+  assert.equal(held.get('nearby'),50);
+});

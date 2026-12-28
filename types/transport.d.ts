@@ -8,6 +8,8 @@ interface TransportQuote {
   loaded:Crossing[];empty:Crossing[];congestion:number;expires:number;ticks:number;
   predicted:number;replacement:number;escort:number;repair:number;loss:number;net:number
 }
+type CargoRoute = Pick<TransportQuote,'hub'|'checked'|'moves'|'capacity'|'expires'|'loaded'>;
 interface CreepMemory {
+  cargoRoute?:CargoRoute;
   corridor?:TransportQuote;freightWait?:number;freightStale?:string;recoveryHub?:string
 }
