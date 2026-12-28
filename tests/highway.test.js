@@ -766,3 +766,66 @@ test('shared danger and fresh private evidence both override the older approach'
   assert.equal(pair[0].memory.task,'SCOUT_BACKTRACK');
   assert.equal(pair[1].memory.task,'SCOUT_WAIT_ROUTE');
 });
+
+function freightWorld(){
+  const [origin,via,trunk,end]=south;
+  const w=world(south,[origin,end]),{h,m,home,visit}=w;
+  south.slice(1).forEach(visit);
+  let searches=0;
+  h.context.PathFinder.search=(from,{pos})=>{
+    searches++;
+    return {incomplete:false,path:[position(17,18,from.roomName),position(22,22,pos.roomName)],cost:2};
+  };
+  h.Game.rooms[trunk].getTerrain=()=>({get:()=>2});
+  h.Game.rooms[via].find(h.constants.FIND_STRUCTURES).push({structureType:'road',pos:position(22,22,via)});
+  const hub=position(22,21,origin),target=position(22,21,end);
+  const c=h.addWorker(home,'freight');
+  Object.assign(c.memory,{role:'remoteHauler',targetRoom:end,travelBlocked:{[origin+'/'+end]:60},freightWait:3});
+  const service=h.load('movement.transport');
+  const quote=cost=>service.quote(c,m,hub,target,cost);
+  return {...w,c,hub,target,quote,service,tiles:()=>searches};
+}
+
+test('asymmetric highway freight prices both directions and reuses static trunk geometry only',()=>{
+  const {c,quote,tiles,h,m,service,hub}=freightWorld();
+  const q=quote({escortRate:0.5,lossProbability:0.1});
+  assert.deepEqual(Array.from(q.empty,s=>s.to),south.slice(1,4));
+  assert.deepEqual(Array.from(q.loaded,s=>s.to),[south[0]]);
+  assert.equal(q.empty[0].road,1);assert.equal(q.empty[1].swamp,1);
+  assert.equal(q.congestion,3);assert.equal(q.predicted,50);assert.equal(q.loss,25);
+  assert.equal(q.escort,q.ticks/2);assert.equal(q.repair,0.03);
+  assert.equal(q.net,50-q.replacement-q.escort-q.repair-25);
+  assert.equal(tiles(),4);
+  const other=h.addWorker(c.room,'other');
+  Object.assign(other.memory,{role:'remoteHauler',targetRoom:south[4],travelBlocked:c.memory.travelBlocked});
+  const q2=service.quote(other,m,hub,position(20,25,south[4]));
+  assert.ok(q2);assert.equal(q2.congestion,0);assert.equal(tiles(),7); // two outward crossings and one return were shared
+  assert.ok(!quote({expires:h.Game.time+q.ticks}));
+  c.ticksToLive=q.ticks;assert.ok(!quote());
+});
+
+test('live Keeper evidence, a missed crossing, loss of vision and expiring intel invalidate freight',()=>{
+  const {h,m,c,quote,service,exits}=freightWorld(),q=quote();
+  assert.ok(service.valid(c,m,q,false));
+  const info=m.intel[south[2]];
+  info.npc=true;assert.ok(!service.valid(c,m,q,false));assert.ok(!quote());delete info.npc;
+  c.memory.travelBlocked[south[3]+'/'+south[0]]=100;
+  assert.ok(!service.valid(c,m,q,false));assert.equal(quote().loaded.length,3);
+  delete c.memory.travelBlocked[south[3]+'/'+south[0]];
+  delete h.Game.rooms[south[2]];assert.ok(!service.valid(c,m,q,false));
+  info.lastSeen=h.Game.time-499;assert.ok(!quote());info.lastSeen=h.Game.time;
+  delete exits[south[1]][3];assert.ok(!quote());
+});
+
+test('only recurring supply and remote collection can quote a civilian corridor',()=>{
+  const {c,quote,h,target}=freightWorld();
+  for(const role of ['scout','defender','keeperHauler','salvageHauler','deposit','powerBank','reliefCarrier']){
+    c.memory.role=role;assert.ok(!quote(),role);
+  }
+  c.memory.role='supply';assert.ok(!quote());
+  h.Game.rooms[target.roomName].controller={my:true};
+  const q=quote({amount:35});
+  assert.equal(q.loaded.length,3);assert.equal(q.empty.length,1);
+  assert.equal(q.pickup.roomName,south[0]);assert.equal(q.hub.roomName,target.roomName);
+  assert.equal(q.predicted,35);
+});

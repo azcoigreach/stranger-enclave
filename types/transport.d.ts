@@ -1,0 +1,13 @@
+interface TransportPoint {roomName:string;x:number;y:number}
+interface Crossing {
+  from:string;to:string;exit:ExitConstant;arrival:TransportPoint;plain:number;swamp:number;road:number;
+  ticks:number;expires:number;visible:boolean
+}
+interface TransportQuote {
+  origin:TransportPoint;pickup:TransportPoint;hub:TransportPoint;retreat:string;
+  loaded:Crossing[];empty:Crossing[];congestion:number;expires:number;ticks:number;
+  predicted:number;replacement:number;escort:number;repair:number;loss:number;net:number
+}
+interface CreepMemory {
+  corridor?:TransportQuote;freightWait?:number;freightStale?:string;recoveryHub?:string
+}

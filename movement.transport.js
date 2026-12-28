@@ -1,0 +1,191 @@
+'use strict';
+const movement=require('movement.remote');
+const routes=require('territory.routes');
+const intel=require('territory.intel');
+const config=require('core.config');
+const timing=config.intervals;
+
+/** @param {TransportPoint} p */
+function point({x,y,roomName:p}){return {x,y,roomName:p};}
+/** @param {TransportPoint} p */
+function pos(p){return new RoomPosition(p.x,p.y,p.roomName);}
+
+/** Share only static geometry, never cargo, permissions, fatigue or deadlines.
+ * @type {Map<string,{tick:number,end:TransportPoint,road:number,plain:number,swamp:number}>} */
+const segments=new Map();
+/** @type {Map<string,{tick:number,key:string,roads:Set<number>}>} */
+const layouts=new Map();
+/** @param {string} name @param {BotMemory} m */
+function layout(name,m){
+  const old=layouts.get(name);
+  if(old?.tick===Game.time)return old;
+  const room=Game.rooms[name],roads=new Set();
+  const key=room?room.find(FIND_STRUCTURES).map(s=>{
+    const tile=s.pos.y*50+s.pos.x;
+    if(s.structureType===STRUCTURE_ROAD)roads.add(tile);
+    return s.structureType+tile+(s.structureType===STRUCTURE_RAMPART&&(s.my||s.isPublic)?'+':'');
+  }).join(','):'unseen/'+m.intel[name]?.wallAccess?.signature;
+  const result={tick:Game.time,key,roads};layouts.set(name,result);return result;
+}
+/** @param {RoomPosition} start @param {RoomPosition} target @param {number} range @param {BotMemory} m */
+function measure(start,target,range,m){
+  const a=layout(start.roomName,m),b=layout(target.roomName,m);
+  const key=[start.roomName,start.x,start.y,target.roomName,target.x,target.y,range,a.key,b.key].join('/');
+  const saved=segments.get(key);
+  if(saved&&Game.time>=saved.tick&&Game.time-saved.tick<timing.remoteRoute)return saved;
+  const result=movement.search(start,target,range,false,undefined,undefined,config.movementOps.detour);
+  const end=result.path[result.path.length-1];
+  if(result.incomplete||!end||end.roomName!==target.roomName)return;
+  let road=0,plain=0,swamp=0;
+  for(const step of result.path){
+    const room=Game.rooms[step.roomName];
+    const terrain=room?.getTerrain()||Game.map.getRoomTerrain(step.roomName);
+    if((step.roomName===start.roomName?a:b).roads.has(step.y*50+step.x))road++;
+    else if(terrain.get(step.x,step.y)&TERRAIN_MASK_SWAMP)swamp++;
+    else plain++;
+  }
+  const data={tick:Game.time,end:point(end),road,plain,swamp};
+  require('movement.cache').remember(segments,key,data);
+  return data;
+}
+
+/** Each hop starts where the last actually ended. No reverse-path assumption.
+ * @param {Creep} c @param {BotMemory} m @param {RoomPosition} start @param {RoomPosition} target
+ * @param {boolean} loaded @returns {Crossing[]|undefined} */
+function leg(c,m,start,target,loaded){
+  const cm=c.memory,home=cm.home||'',user=intel.username(),moves=c.getActiveBodyparts(MOVE);
+  if(!moves)return;
+  const weight=c.body.filter(p=>p.type===MOVE?p.hits<=0:loaded||p.type!==CARRY).length;
+  const route=movement.route(start.roomName,target.roomName,m,home,false,cm.travelBlocked);
+  if(!route?.length||route.length>config.transportHops){
+    cm.freightStale=start.roomName+'/'+target.roomName;return;
+  }
+  let at=start;
+  const steps=[];
+  for(const {room:to,exit} of route){
+    const from=at.roomName,edge=from+'/'+to,info=m.intel[to];
+    if(!intel.safe(info,user)||Game.map.describeExits(from)?.[exit]!==to){
+      cm.freightStale=edge;return;
+    }
+    const last=to===target.roomName;
+    const metric=measure(at,last?target:new RoomPosition(25,25,to),last?1:23,m);
+    if(!metric){cm.freightStale=edge;return;}
+    const {road,plain,swamp,end}=metric;
+    const delay=(/** @type {number} */ cost)=>Math.max(1,Math.ceil(weight*cost/(2*moves)));
+    const ticks=road*delay(1)+plain*delay(2)+swamp*delay(10);
+    steps.push({from,to,exit,arrival:end,plain,road,swamp,ticks,
+      visible:!!Game.rooms[to],expires:info.lastSeen+timing.transportEvidence});
+    at=pos(end);
+  }
+  return steps;
+}
+
+/** Only recurring source collectors and child supply can enter this contract.
+ * Rates are energy per escort tick and probability of losing a load.
+ * @param {Creep} c @param {BotMemory} m @param {RoomPosition} hub @param {RoomPosition} remote
+ * @param {{escortRate?:number,lossProbability?:number,expires?:number,amount?:number}} [cost]
+ * @returns {TransportQuote|undefined} */
+function quote(c,m,hub,remote,cost={}){
+  const cm=c.memory,supply=cm.role==='supply',home=hub.roomName;
+  if(!supply&&cm.role!=='remoteHauler'||cm.home!==home||cm.targetRoom!==remote.roomName||
+      !Game.rooms[home]?.controller?.my||!routes.destination(home,m)||!routes.destination(remote.roomName,m)||
+      supply&&!Game.rooms[remote.roomName]?.controller?.my)return;
+  const start=c.room.name===home&&supply&&!c.store.energy?hub:c.pos;
+  const out=leg(c,m,start,remote,supply);
+  if(!out)return;
+  const back=leg(c,m,pos(out[out.length-1].arrival),hub,!supply);
+  if(!back)return;
+  const steps=out.concat(back),congestion=cm.freightWait||0;
+  const expires=Math.min(cost.expires??Infinity,...steps.map(s=>s.expires));
+  const ticks=steps.reduce((n,s)=>n+s.ticks,timing.transportSlack+congestion)+Math.ceil(c.fatigue/(2*c.getActiveBodyparts(MOVE)));
+  if(ticks>=Math.min(c.ticksToLive||0,expires-Game.time))return;
+  const body=c.body.reduce((n,p)=>n+BODYPART_COST[p.type],0);
+  const replacement=body*ticks/CREEP_LIFE_TIME,escort=ticks*(cost.escortRate||0);
+  const repair=steps.reduce((n,s)=>n+s.road,0)*c.body.length*REPAIR_COST;
+  const capacity=c.getActiveBodyparts(CARRY)*CARRY_CAPACITY;
+  const predicted=Math.min(capacity,cost.amount??capacity);
+  const loss=(predicted+body)*Math.max(0,Math.min(1,cost.lossProbability||0));
+  return {origin:point(start),pickup:point(supply?hub:remote),hub:point(supply?remote:hub),retreat:home,
+    loaded:supply?out:back,empty:supply?back:out,expires,congestion,ticks,predicted,replacement,escort,repair,loss,
+    net:predicted-replacement-escort-repair-loss};
+}
+
+/** Verify the remaining travel, including the opposite direction, at every
+ * crossing. Losing vision invalidates the visible proof even before expiry.
+ * @param {Creep} c @param {BotMemory} m @param {TransportQuote} q @param {boolean} returning */
+function valid(c,m,q,returning){
+  const out=c.memory.role==='supply'?q.loaded:q.empty,back=c.memory.role==='supply'?q.empty:q.loaded;
+  const line=returning?back:out,index=line.findIndex(s=>s.from===c.room.name);
+  if(index<0)return false;
+  const steps=line.slice(index).concat(returning?[]:back),user=intel.username();
+  const path=movement.route(c.room.name,line[line.length-1].to,m,c.memory.home||'',false,c.memory.travelBlocked);
+  if(!path||path.length!==line.length-index||path.some((s,i)=>s.room!==line[index+i].to))return false;
+  let ticks=timing.transportSlack;
+  for(const s of steps){
+    const edge=s.from+'/'+s.to;
+    ticks+=s.ticks;
+    if(!routes.transit(s.to,m)||!intel.safe(m.intel[s.to],user)||Game.map.describeExits(s.from)?.[s.exit]!==s.to||
+        (c.memory.travelBlocked?.[edge]||0)>Game.time||s.visible!==!!Game.rooms[s.to]){
+      c.memory.freightStale=edge;return false;
+    }
+  }
+  return c.getActiveBodyparts(MOVE)>0&&ticks<Math.min(q.expires-Game.time,c.ticksToLive||0);
+}
+
+/** @param {Creep} c @param {BotMemory} m @param {RoomPosition} hub @param {RoomPosition} remote
+ * @param {number} [amount] */
+function dispatch(c,m,hub,remote,amount){
+  const cm=c.memory;
+  const q=quote(c,m,hub,remote,{amount});
+  if(!q){delete cm.corridor;cm.task='WAIT_ROUND_TRIP';return false;}
+  cm.corridor=q;delete cm.freightStale;delete cm.freightWait;return true;
+}
+
+/** Preserve the existing event-based accounting. Never reassign the source
+ * operation to a fallback bank or count an accepted intent as a delivery.
+ * @param {Creep} c @param {BotMemory} m @param {Map<string,number>} reservations */
+function recover(c,m,reservations){
+  const cm=c.memory,here=c.room.name,home=cm.home||'';
+  if(!c.store.energy){delete cm.recoveryHub;return false;}
+  const user=intel.username();
+  const priority=(/** @type {Room} */ r)=>r.name===cm.recoveryHub?0:r.name===home?1:r.name===here?2:3;
+  const candidates=Object.values(Game.rooms).filter(r=>r.controller?.my&&r.storage?.my&&
+    r.storage.isActive?.()!==false&&routes.destination(r.name,m)&&intel.safe(m.intel[r.name],user)&&
+    r.storage.store.getFreeCapacity(RESOURCE_ENERGY)>(reservations.get(r.storage.id)||0))
+    .sort((a,b)=>priority(a)-priority(b)||a.name.localeCompare(b.name));
+  for(const room of candidates){
+    const bank=room.storage;
+    if(!bank)continue;
+    if(here!==room.name&&!movement.route(here,room.name,m,home,false,cm.travelBlocked))continue;
+    cm.recoveryHub=room.name;cm.task='RECOVER_FREIGHT';
+    if(here!==room.name){movement.travel(c,room.name,m,false,bank.pos);return true;}
+    const held=reservations.get(bank.id)||0;
+    const amount=Math.min(c.store.energy,bank.store.getFreeCapacity(RESOURCE_ENERGY)-held);
+    cm.lastAction=c.transfer(bank,RESOURCE_ENERGY,amount);
+    if(cm.lastAction===OK)reservations.set(bank.id,held+amount);
+    if(cm.lastAction===ERR_NOT_IN_RANGE)movement.approach(c,bank.pos,1,m);
+    return true;
+  }
+  delete cm.recoveryHub;
+  cm.task='FREIGHT_STRANDED';
+  if(here!==home&&routes.canReturn(here,home,m)&&!Game.rooms[home]?.storage)movement.recall(c,m);
+  return true;
+}
+/** @param {Creep} c @param {BotMemory} m @param {RoomPosition} hub @param {RoomPosition} remote */
+function proceed(c,m,hub,remote){
+  const cm=c.memory,q=cm.corridor;
+  if(cm.moveReason==='WAIT_TRAFFIC')cm.freightWait=Math.min(timing.transportRetry,(cm.freightWait||0)+1);
+  if(q&&q.retreat===cm.home&&
+      (cm.role==='supply'?q.hub:q.pickup).roomName===remote.roomName&&valid(c,m,q,false))return true;
+  return dispatch(c,m,hub,remote,c.store.energy||undefined);
+}
+
+/** Check the actual pickup side rather than assuming the planned approach
+ * reached the same connected component. @param {Creep} c @param {BotMemory} m @param {RoomPosition} hub */
+function canLoad(c,m,hub){
+  const back=leg(c,m,c.pos,hub,true);
+  if(!back)return false;
+  const deadline=Math.min(c.ticksToLive||0,...back.map(s=>s.expires-Game.time));
+  return back.reduce((n,s)=>n+s.ticks,Number(timing.transportSlack))<deadline;
+}
+module.exports={quote,dispatch,proceed,canLoad,valid,recover};

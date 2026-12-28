@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Check both freight legs before dispatch and loading. Route stranded energy to owned storage and attribute resolved delivery to the receiving room (#140, #162).
+
 ## [0.4.197]
 
 - Let idle scouts retry their actual entrance after a failed approach from an earlier visit to a split room (#195).

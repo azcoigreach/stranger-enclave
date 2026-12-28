@@ -18,6 +18,7 @@ module.exports = Object.freeze({
   failureKeyLimit: 160,
   npcStructures: 32, // per structure type in one NPC observation
   movementOps: Object.freeze({local:1500, detour:4000, work:10000, travel:20000}),
+  transportHops: 6, // maximum crossings per recurring freight leg
   movementCacheSize: 256, // entries per path or route cache
   cpuSampleWindow: 100,
   cpuWindowTicks: 1500,
@@ -37,6 +38,7 @@ module.exports = Object.freeze({
     demandRoute: 100, miningGeometry: 100, stationGeometry: 100,
     survey: 25, scoutReverse: 50, scoutStall: 12, scoutProgress: 65, claimSurvey: 500, roomRoute: 15, tilePath: 5, trafficRetry: 4, surveyPaths: 151,
     keeperWarning: 15,
+    transportSlack: 5, transportEvidence: 500, transportRetry: 25,
     scoutMissing: 125, scoutDamage: 250, scoutTower: 500, scoutEvidence: 1500,
     signApproach: 50, crewSample: 11, report: 100, alert: 100,
   }),

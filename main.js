@@ -95,7 +95,7 @@ module.exports.loop = function loop() {
   runtime.guard(memory,'child-bootstrap',()=>require('expansion.bootstrap').update(memory));
   runtime.guard(memory,'controller-pressure',()=>require('operations.pressure').update(memory));
   for(const c of actors)if(!evacuated.has(c.name)&&['pioneer','supply'].includes(c.memory.role||''))
-    runtime.guard(memory,'support:'+c.name,()=>require('expansion.bootstrap').run(c,memory));
+    runtime.guard(memory,'support:'+c.name,()=>require('expansion.bootstrap').run(c,memory,deliveries));
   for(const c of actors)if(!evacuated.has(c.name)&&c.memory.role==='reliefWorker')
     runtime.guard(memory,'relief:'+c.name,()=>require('colony.relief').run(c,memory));
   for(const c of actors)if(!evacuated.has(c.name)&&c.memory.role==='claimer')
