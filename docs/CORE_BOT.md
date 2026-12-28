@@ -445,6 +445,12 @@ When a fresh path encounters an occupant at its first step, the creep rechecks t
 
 `movementOps` limits each work search sequence to 1,500 + 4,000 + 4,000 + 10,000 operations and ordinary remote travel to 4,000 + 20,000. These limits exclude room routing, yielding and other work. If even a static work route fails, recheck just the static route during the retry interval. A remote static search that exhausts its budget returns `ERR_BUSY` with `SEARCH_LIMIT` and creates no physical exit failure. The full static budget remains available for economic distance estimates. On a scout trip or recorded return, a busy result from the previous tick on this same hop allows up to 65 ticks without progress. Continued congestion then triggers a 12-tick private retry. An unexplained stall still triggers recovery after 12 ticks.
 
+### Scout passage through Keeper rooms (#136)
+
+Routine scouts can consider a room with known Keeper lairs and resource sites. Cores, roaming Invaders, armed players, active towers and incomplete structure evidence still close the route. Civilian and campaign permits are unchanged. The scout policy never funds a Keeper expedition.
+
+The common travel search excludes tiles within Chebyshev range four of a Keeper, adds costs of 18 and 8 at ranges five and six and rechecks the next step. The same mask protects the area between a lair and nearby resource sites when spawn is within 15 ticks or its timer is unknown. With lost vision every known lair, site and last known Keeper remains protected on both sides of the crossing. Hazard changes invalidate the five-tick path cache. The four-tick retry limit also covers blocked approaches. A scout inside the buffer takes one legal interior step that increases clearance. A scout losing a corridor can withdraw through its last safe entrance.
+
 ### NPC evidence (#135)
 
 `territoryReport().rooms[].npcState` separates underlying geography from current occupation. A neutral controller can host a lesser core. A Keeper room or an unguarded center can host a deploying or active stronghold. Ruins, the last confirmed removal of a core and roaming Invaders have separate fields. A timer never confirms clearance. Only a new observation can remove a threat. A stale neutral lesser core remains eligible for the existing scout recheck under #99. Civilian travel stays closed until fresh, safe evidence arrives.

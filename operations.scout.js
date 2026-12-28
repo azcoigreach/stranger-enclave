@@ -40,6 +40,8 @@ function step(creep,memory,state,cancelled){
   const track=cm.surveyTrack;
   if(track&&track.recovery?.action!=='BACKTRACK')delete track.recovery;
   const danger=require('operations.risk').watch(creep,memory);
+  const keeper=require('movement.keeper');
+  if(info&&keeper.permitted(info)&&keeper.escape(creep,info))return;
   const campaign=state.leases[here]?.scout===creep.name&&state.leases[here].kind==='campaign'&&memory.campaign?.recon===here;
   if((here!==home||!creep.room.controller?.my)&&info&&(danger||!routes.scoutThrough(info,username)||(campaign&&!intel.safe(info,username,false)))){
     if(track){delete track.recovery;delete track.pendingReturn;}
@@ -124,7 +126,11 @@ function step(creep,memory,state,cancelled){
           }else track.recovery={reason:'NO_ROUTE_HOME',action:'RECHECK',to:cm.home,retryAt:nextCheck(creep,memory)};
         }
       }
-    }else recover(creep,memory,state);
+    }else{
+      const entry=track?.crossings.slice(-1)[0];
+      if(track&&entry?.to===here&&keeper.permitted(info))track.pendingReturn=entry.from;
+      recover(creep,memory,state);
+    }
     return;
   }
   if(track){delete track.recovery;delete track.returnedFrom;delete track.pendingReturn;}
@@ -148,6 +154,15 @@ function step(creep,memory,state,cancelled){
   cm.task='SCOUT_'+target;
   const result=movement.travel(creep,target,memory,true);
   const next=cm.moveGoal?.roomName;
+  if(result===ERR_BUSY&&cm.moveReason==='WAIT_DANGER'&&cm.moveGoal?.tick===Game.time&&
+      track&&keeper.permitted(info)){
+    const entry=track.crossings.slice(-1)[0];
+    if(entry?.to===here&&entry.from!==next){
+      survey.retry(creep,target,require('core.config').intervals.scoutStall);
+      survey.release(creep,memory);track.pendingReturn=entry.from;
+      return recover(creep,memory,state);
+    }
+  }
   if(result===ERR_NO_PATH&&cm.moveGoal?.tick===Game.time&&cm.moveReason==='NO_COMPLETE_ROUTE'&&next)
     survey.blockEdge(creep,memory,here,next,'BLOCKED_APPROACH');
 }
