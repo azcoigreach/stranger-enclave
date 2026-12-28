@@ -18,6 +18,27 @@ def fixture():
     return rows
 
 
+class TestMovementEvidence(unittest.TestCase):
+    def test_weighted_cost_includes_stalls_and_skips_reset(self):
+        rows = [dict(t=1, cold=True),
+                dict(t=2, movement=dict(tick=1, cpu=4, requested=3, resolved=2)),
+                dict(t=3, cold=True),
+                dict(t=4, movement=dict(tick=3, cpu=2, requested=1, resolved=0))]
+        self.assertEqual(checker.movement_cost(rows), dict(
+            transitions=2, requested=4, resolved=2, cpu=6, cpuPerMovedCreep=3))
+        rows[1]['movement']['resolved'] = 0
+        self.assertIsNone(checker.movement_cost(rows)['cpuPerMovedCreep'])
+        self.assertIsNone(checker.movement_cost([dict(t=1), dict(t=2)]))
+
+    def test_reject_inconsistent_counts_and_missing_transitions(self):
+        rows = [dict(t=1), dict(t=2, movement=dict(tick=1, cpu=1, requested=1, resolved=2))]
+        with self.assertRaises(AssertionError):
+            checker.movement_cost(rows)
+        rows[1]['movement']['resolved'] = 1
+        with self.assertRaises(AssertionError):
+            checker.movement_cost(rows + [dict(t=3)])
+
+
 class TestDefenseEvidence(unittest.TestCase):
     def test_regional_response(self):
         checker.verify_defense(fixture(), True)

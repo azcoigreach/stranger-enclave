@@ -1,0 +1,109 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {harness,position}=require('./harness');
+
+function setup(){
+  const h=harness(),home=h.addRoom('E41S11',{level:4}).room,target='E42S11';
+  const m=h.load('core.memory').initialize();
+  h.Game.map.describeExits=n=>n===home.name?{3:target}:{7:home.name};
+  let routes=0,tiles=0;
+  h.Game.map.findRoute=()=>{routes++;return [{room:target,exit:3}];};
+  h.context.PathFinder.search=from=>{
+    tiles++;
+    const path=[];
+    for(let x=from.x+1;x<50;x++)path.push(position(x,from.y,home.name));
+    for(let x=0;x<=2;x++)path.push(position(x,from.y,target));
+    return {incomplete:false,path,cost:path.length};
+  };
+  const c=h.addWorker(home,'probe');c.memory.role='scout';c.pos=position(24,24,home.name);
+  const run=()=>h.load('movement.remote').travel(c,target,m,true);
+  return {h,home,target,m,c,run,routes:()=>routes,tiles:()=>tiles};
+}
+
+test('a 257th route evicts one entry and preserves the other 255',()=>{
+  const {h,home,target,m,routes}=setup();
+  // Mix nine real directional exclusions into 257 distinct route policies.
+  const get=i=>{
+    const blocked={};
+    for(let bit=0;bit<9;bit++)if(i&(1<<bit))blocked['E'+(41+bit)+'S15/E'+(41+bit)+'S16']=h.Game.time+20;
+    return h.load('territory.routes').find(home.name,target,m,home.name,'test','scout',blocked);
+  };
+  for(let i=0;i<=256;i++)assert.equal(get(i)[0].room,target);
+  assert.equal(routes(),257);
+  for(let i=1;i<=256;i++)get(i);
+  assert.equal(routes(),257);
+  get(0);assert.equal(routes(),258);
+});
+
+test('remote movement follows the saved path but replans after a displacement',()=>{
+  const {h,home,c,run,tiles}=setup();
+  assert.equal(run(),0);
+  c.pos=position(25,24,home.name);h.Game.time++;
+  assert.equal(run(),0);assert.equal(tiles(),1);
+  c.pos=position(25,30,home.name);h.Game.time++;
+  assert.equal(run(),0);assert.equal(tiles(),2);
+  assert.equal(c.calls.at(-1).path[0].y,30);
+});
+
+test('reusing a name cannot give a replacement creep the previous tile path',()=>{
+  const {h,c,run,tiles}=setup();
+  assert.equal(run(),0);c.id='new-owner';h.Game.time++;
+  assert.equal(run(),0);assert.equal(tiles(),2);
+});
+
+test('a displaced engineer next to the original step must get fresh directions',()=>{
+  const {h,c,home,m}=setup();
+  home.controller.pos=position(30,30,home.name);
+  c.memory.role='engineer';
+  const run=()=>h.load('movement.local').move(c,position(14,10,home.name),2,m.block);
+  let searches=0;
+  function start(y){
+    c.pos=position(10,y,home.name);
+    c.pos.findPathTo=()=>{searches++;return [{x:11,y:10,direction:y===10?3:2},{x:12,y:10,direction:3}];};
+  }
+  start(10);assert.equal(run(),0);start(11);h.Game.time++;
+  assert.equal(run(),0);assert.equal(searches,2);
+  assert.equal(c.calls.at(-1).path[0].direction,2);
+});
+
+test('a cached approach rechecks current route restrictions before another move',()=>{
+  const {h,m,c,run,tiles,target}=setup();
+  assert.equal(run(),0);
+  h.Game.time++;
+  m.intel[target]={lastSeen:h.Game.time,unsafeUntil:h.Game.time+10};
+  assert.equal(run(),h.constants.ERR_NO_PATH);
+  delete m.intel[target];
+  h.Game.map.getRoomStatus=n=>({status:n===target?'closed':'normal'});
+  assert.equal(run(),h.constants.ERR_NO_PATH);
+  assert.equal(c.calls.length,1);
+  assert.equal(tiles(),1);
+});
+
+test('changing role, losing globals and expiring a path all require a fresh search',()=>{
+  const {h,c,run,tiles}=setup();
+  assert.equal(run(),0);
+  c.memory.role='remoteMiner';h.Game.time++;
+  assert.equal(run(),0);assert.equal(tiles(),2);
+  h.Game.time+=h.load('core.config').intervals.tilePath;
+  assert.equal(run(),0);assert.equal(tiles(),2);
+  h.Game.time++;assert.equal(run(),0);assert.equal(tiles(),3);
+  const search=h.context.PathFinder.search;
+  h.reset();h.context.PathFinder.search=search;
+  assert.equal(h.load('movement.remote').travel(c,'E42S11',h.Memory.enclave,true),0);
+  assert.equal(tiles(),4);
+});
+
+test('closing a public rampart invalidates the next step before issuing a move',()=>{
+  const {h,c,home,run,tiles}=setup();
+  const rampart={structureType:'rampart',isPublic:true,my:false,pos:position(25,24,home.name)};
+  home.find(h.constants.FIND_STRUCTURES).push(rampart);
+  assert.equal(run(),0);
+  h.Game.time++;
+  assert.equal(run(),0);assert.equal(tiles(),1);
+  h.Game.time++;
+  rampart.isPublic=false;
+  h.context.PathFinder.search=()=>({incomplete:true,path:[]});
+  assert.equal(run(),h.constants.ERR_NO_PATH);
+  assert.equal(c.calls.length,2);
+});

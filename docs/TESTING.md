@@ -527,3 +527,17 @@ Repeat the scout exit and guard interception scenarios above. For #148 compare t
 Run `node --test tests/carrier-trips.test.js` for local and remote dispatch. The tick's issued map and the coordinator's pending totals partition the reservations. `outstanding()` excludes dispatched carriers. `track()` records their next-tick jobs and removes their previous pending share. Every successful cargo dispatch also commits its share to the issued map. Adding it back to pending totals would subtract that amount twice from availability.
 
 With three 50-capacity carriers and 70 energy, the first two claim 50 and 20. After a serialized reset with stock increased to 110, they claim 50 each and the third gets 10. In-memory checks of adding dispatched amounts back to pending totals left 20 unused on new trips or 50 unused on renewed trips. Both changes failed the local and remote tests.
+
+### Movement cost per resolved creep (#162)
+
+Run `node --test tests/movement-cache.test.js tests/complete-route.test.js tests/highway.test.js`. The capacity regression fills all 256 route slots with distinct directed exclusions, inserts one more and expects every newer route to remain usable. The displacement regressions verify the direction actually issued to an engineer and a remote traveler.
+
+Use a clean disposable directory per run. From the candidate checkout, use the same fixture with the previous game code and then the candidate. Replace the paths in the environment variables with the private server directory, previous checkout and a new output directory.
+
+```bash
+python3 -B tools/run-private-world.py --tcp-storage --observer-timeout 360 --bot-root "$previous" "$server" cpu-world.py "$out/before" movement 38500 120
+python3 -B tools/run-private-world.py --tcp-storage --observer-timeout 360 "$server" cpu-world.py "$out/after" movement 38504 120
+python3 -B tools/check-cpu.py "$out/before" "$out/after"
+```
+
+The private `movement` variant times the outermost calls to local move, remote travel, approach, entry and parking, and defensive move, flee and disengage. It counts each requesting creep once per tick, then checks whether the same ID changed tile or room on the next tick. The numerator includes stalled work. The denominator counts resolved displacements of those actors. A successful return code alone does not count. A swap can also move a requester. No causal attribution to a specific intent is implied. The last tick and transitions across global resets lack matching samples and are excluded. A run with no resolved movement reports null for the ratio. Compare the normal scenario separately for total CPU and colony outcomes. Instrumentation stays in the fixture.
