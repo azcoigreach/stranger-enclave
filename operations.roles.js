@@ -19,6 +19,7 @@ function run(creep,memory,reservations,work = {}) {
     : ops.find(o=>o.room===creep.memory.targetRoom && o.sourceId===creep.memory.sourceId);
   const homeRoom=Game.rooms[home];
   const carrier=creep.memory.role==='remoteHauler';
+  if(carrier&&freight.enterHub(creep,memory))return;
   if(carrier&&creep.memory.recoveryHub&&freight.recover(creep,memory,reservations))return;
   if(carrier&&creep.store.energy&&!homeRoom?.controller?.my){freight.recover(creep,memory,reservations);return;}
   if (!homeRoom || !homeRoom.controller || !homeRoom.controller.my) {creep.memory.task='REMOTE_HOME_UNAVAILABLE';return;}

@@ -163,6 +163,17 @@ function dispatch(c,m,hub,remote,amount){
   cm.corridor=q;delete cm.freightStale;delete cm.freightWait;return true;
 }
 
+/**
+ * An actor left on an exit can be transferred right back to the hazard.
+ * Secure the receiving side before waiting, unloading or replanning.
+ * @param {Creep} c @param {BotMemory} m */
+function enterHub(c,m){
+  const {home,recoveryHub,targetRoom,role}=c.memory,here=c.room.name;
+  if(here!==home&&here!==recoveryHub&&!(role==='supply'&&here===targetRoom))return false;
+  if(!c.room.controller?.my||!movement.onBorder(c.pos)||!routes.destination(here,m))return false;
+  c.memory.task='ENTER_FREIGHT_HUB';movement.enterRoom(c,m);return true;
+}
+
 /** Preserve the existing event-based accounting. Never reassign the source
  * operation to a fallback bank or count an accepted intent as a delivery.
  * @param {Creep} c @param {BotMemory} m @param {Map<string,number>} reservations */
@@ -214,4 +225,4 @@ function canLoad(c,m,hub){
   const delay=timing.transportSlack+Math.ceil(c.fatigue/(2*c.getActiveBodyparts(MOVE)));
   return back.reduce((n,s)=>n+s.ticks,delay)<deadline;
 }
-module.exports={quote,dispatch,proceed,canLoad,valid,recover};
+module.exports={quote,enterHub,dispatch,proceed,canLoad,valid,recover};

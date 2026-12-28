@@ -108,6 +108,7 @@ function run(c,memory,reservations=new Map()){
   const recall=()=>{
     if(!supply||!freight.recover(c,memory,reservations))movement.recall(c,memory);
   };
+  if(supply&&freight.enterHub(c,memory))return;
   if(supply&&c.memory.recoveryHub&&freight.recover(c,memory,reservations))return;
   if(!m||c.memory.missionId!==m.id||!routes.destination(m.target,memory)){recall();return;}
   const stage=m.child,room=Game.rooms[m.target],home=Game.rooms[m.home];

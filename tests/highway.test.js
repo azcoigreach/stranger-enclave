@@ -891,3 +891,19 @@ test('pickup requires enough ticks to clear fatigue before the loaded return',()
   c.ticksToLive=500;m.intel[hub.roomName].lastSeen=h.Game.time-490;
   assert.equal(service.canLoad(c,m,hub),false);
 });
+
+test('a recalled collector clears the home exit before waiting out a Keeper interruption',()=>{
+  const {h,c,m,home,hub,target}=freightWorld();
+  home.storage={my:true,id:'bank',pos:hub};
+  c.pos=position(24,49,home.name);
+  const source=m.intel[target.roomName].sources[0];
+  c.memory.sourceId=source.id;
+  m.colonies[home.name].expansion={remotes:[{room:target.roomName,sourceId:source.id,reason:'ACTIVE'}]};
+  const room=h.Game.rooms[target.roomName];
+  room.find(h.constants.FIND_DROPPED_RESOURCES).push({amount:50,resourceType:'energy',pos:position(source.x,source.y,target.roomName)});
+  m.intel[south[2]].npc=true;
+  h.reset();h.context.PathFinder.search=()=>({incomplete:false,path:[position(24,48,home.name)]});
+  h.load('operations.roles').run(c,h.Memory.enclave,new Map());
+  assert.equal(c.calls[0]?.path?.[0]?.y,48);
+  assert.equal(c.calls[0].path[0].roomName,home.name);
+});

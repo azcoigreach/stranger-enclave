@@ -276,4 +276,4 @@ function park(creep,anchor,memory,rendezvous=false){
     else approach(creep,target,0,memory);
   }
 }
-module.exports = {search,recall,route,travel,backtrack,enterRoom,approach,distance,park};
+module.exports = {search,onBorder,recall,route,travel,backtrack,enterRoom,approach,distance,park};
