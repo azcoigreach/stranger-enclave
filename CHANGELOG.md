@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Let idle scouts retry their actual entrance after a failed approach from an earlier visit to a split room (#195).
+
 ## [0.4.196]
 
 - Route scouts around moving Keepers and imminent spawns, including a safe exit from inside a newly blocked buffer (#136).

@@ -36,6 +36,8 @@ function step(creep,memory,state,cancelled){
   const username=intel.username(),info=memory.intel[here];
   for(const map of [cm.scoutBlocked,cm.scoutBlockedExits])if(map)
     for(const [key,end] of Object.entries(map))if(end<=Game.time)delete map[key];
+  if(cm.scoutApproaches)for(const [edge,record] of Object.entries(cm.scoutApproaches))
+    if(cm.scoutBlockedExits?.[edge]!==record.until)delete cm.scoutApproaches[edge];
   survey.progress(creep,memory);
   const track=cm.surveyTrack;
   if(track&&track.recovery?.action!=='BACKTRACK')delete track.recovery;
@@ -203,6 +205,16 @@ function recover(creep,m,state){
   // The last physical block may expire before this turn's cleanup.
   t.pendingReturn=to;
   const edge=here+'/'+to;
+  // The arrival proves access to a new side of this room. Only reconsider
+  // an older physical failure on that exact return. A failed probe writes
+  // a new timestamp, so the same crossing cannot trigger a second retry.
+  const old=cm.scoutApproaches?.[edge],destination=m.intel[to];
+  if(old&&old.tick<entry.tick&&cm.scoutBlockedExits?.[edge]===old.until&&
+      (state.edges[edge]||0)<=Game.time&&destination&&routes.transit(to,m)&&
+      routes.scoutThrough(destination,intel.username())&&!creep.fatigue){
+    delete cm.scoutBlockedExits[edge];
+    delete cm.scoutApproaches?.[edge];
+  }
   const retryAt=Math.max(state.edges[edge]||0,cm.scoutBlockedExits?.[edge]||0);
   if(retryAt>Game.time){
     t.recovery={reason:'RETURN_BLOCKED',action:'RECHECK',to,retryAt:nextCheck(creep,m,to)};return;

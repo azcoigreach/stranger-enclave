@@ -694,3 +694,75 @@ test('a traffic jam on a recorded way back allows immediate movement once clear'
     assert.equal(a.calls.length,i===40?1:0);
   }
 });
+
+function northPocket(reverse=false,reason='BLOCKED_APPROACH'){
+  const here='E42S14',from='E42S13',other='E41S14',edge=here+'/'+from;
+  const {h,m,home,visit}=world([other,here,from]);
+  const room=visit(here),northRoom=visit(from);
+  h.Game.time=80024256;
+  const survey=h.load('operations.survey');
+  const pair=[['32141',32],['32148',4]].map(([name,x])=>{
+    const c=h.addWorker(room,name);
+    c.memory={role:'scout',home:home.name};
+    c.pos=position(20,40,here);
+    survey.progress(c,m);survey.blockEdge(c,m,here,from,reason);
+    c.room=northRoom;c.pos=position(x,48,from);
+    return c;
+  });
+  h.Game.time=80024439;
+  for(const c of pair)survey.progress(c,m);
+  h.Game.time++;
+  for(const c of pair){
+    c.room=room;c.pos=position(c.pos.x,1,here);
+    survey.progress(c,m);survey.blockEdge(c,m,here,other,'BLOCKED_APPROACH');
+  }
+  let count=0;
+  function run(open=true){
+    h.Game.time++;h.reset();
+    h.context.PathFinder.search=(origin,goal)=>{
+      count++;
+      assert.equal(goal.pos.roomName,from);
+      return {incomplete:!open,path:open?[position(origin.x,0,here),position(origin.x,49,from)]:[],ops:30};
+    };
+    for(const c of reverse?[...pair].reverse():pair)h.load('operations.scout').run(c,h.Memory.enclave);
+  }
+  return {h,pair,from,here,edge,run,northRoom,count:()=>count};
+}
+
+for(const reverse of [false,true])test('E42S14 retries an older physical approach after entering from the north, reverse='+reverse,()=>{
+  const {h,pair,edge,here,from,run,northRoom,count}=northPocket(reverse);
+  run();assert.equal(count(),2);
+  for(const c of pair){
+    assert.equal(c.memory.task,'SCOUT_BACKTRACK');
+    assert.equal(c.calls.at(-1).path.at(-1).roomName,from);
+    assert.equal(c.memory.scoutBlockedExits[edge],undefined);
+    c.room=northRoom;c.pos=position(c.pos.x,48,from);
+  }
+  run();assert.equal(count(),2);
+  for(const c of pair)assert.ok(c.memory.scoutBlockedExits[from+'/'+here]>h.Game.time);
+});
+
+test('a failed new approach spends one retry only, surviving resets and later ticks',()=>{
+  const {pair,run,count,edge,h}=northPocket();
+  run(false);assert.equal(count(),4);
+  const until=pair[0].memory.scoutBlockedExits[edge];
+  assert.equal(until,h.Game.time+500);
+  for(let i=0;i<5;i++)run(false);
+  assert.equal(count(),4);
+  assert.equal(pair[0].memory.surveyTrack.recovery.retryAt,until);
+});
+
+for(const reason of ['ROOM_LOOP','EXIT_TILE_LOOP','BLOCKED_ENTRY','RETURN_STALLED'])
+  test('a new crossing never bypasses '+reason,()=>{
+    const {run,count}=northPocket(true,reason);run();assert.equal(count(),0);
+  });
+
+test('shared danger and fresh private evidence both override the older approach',()=>{
+  const {h,run,pair,edge,count,here,from}=northPocket();
+  h.Memory.enclave.survey.edges[edge]=h.Game.time+2;
+  h.load('operations.survey').blockEdge(pair[1],h.Memory.enclave,here,from,'BLOCKED_APPROACH');
+  run();assert.equal(count(),0);
+  run();assert.equal(count(),1);
+  assert.equal(pair[0].memory.task,'SCOUT_BACKTRACK');
+  assert.equal(pair[1].memory.task,'SCOUT_WAIT_ROUTE');
+});

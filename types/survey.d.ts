@@ -10,6 +10,7 @@ interface RegionalSurvey {
 }
 interface BotMemory { survey?:RegionalSurvey }
 interface CreepMemory {
+  scoutApproaches?:Record<string,{tick:number;until:number}>;
   surveyStrandedSince?:number;
   surveyBurst?:number;
   surveyRetries?:{from:string;to:string;until:number}[];
