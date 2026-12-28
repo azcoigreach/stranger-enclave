@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.4.189]
+
 - Evict the oldest route at capacity and replan displaced paths or newly blocked steps. Measure CPU per resolved move in private replays (#162).
+
+[PR #189](https://github.com/azcoigreach/stranger-enclave/pull/189)
 
 ## [0.4.188]
 
