@@ -1,6 +1,6 @@
 interface TransportPoint {roomName:string;x:number;y:number}
 interface Crossing {
-  from:string;to:string;exit:ExitConstant;arrival:TransportPoint;plain:number;swamp:number;road:number;
+  segment:string;from:string;to:string;exit:ExitConstant;arrival:TransportPoint;plain:number;swamp:number;road:number;
   ticks:number;expires:number;visible:boolean
 }
 interface TransportQuote {

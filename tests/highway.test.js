@@ -907,3 +907,19 @@ test('a recalled collector clears the home exit before waiting out a Keeper inte
   assert.equal(c.calls[0]?.path?.[0]?.y,48);
   assert.equal(c.calls[0].path[0].roomName,home.name);
 });
+
+test('ordinary steps reuse the proof but displacement must be repriced before dispatch',()=>{
+  const {h,c,m,hub,target,service,tiles}=freightWorld();
+  assert.ok(service.dispatch(c,m,hub,target));
+  const q=c.memory.corridor;
+  c.pos=position(17,18,c.room.name);h.Game.time++;
+  assert.ok(service.proceed(c,m,hub,target));assert.equal(tiles(),4);
+  c.pos=position(37,30,c.room.name);h.Game.time++;
+  c.ticksToLive=q.ticks+1;
+  const normal=h.context.PathFinder.search;
+  h.context.PathFinder.search=(from,goal)=>from.x===37?
+    {incomplete:false,path:[...Array.from({length:45},()=>position(23,21,from.roomName)),position(22,22,goal.pos.roomName)]}:normal(from,goal);
+  assert.equal(service.proceed(c,m,hub,target),false);
+  assert.equal(c.memory.corridor,undefined);
+  assert.equal(c.memory.task,'WAIT_ROUND_TRIP');
+});

@@ -11,7 +11,7 @@ function point({x,y,roomName:p}){return {x,y,roomName:p};}
 function pos(p){return new RoomPosition(p.x,p.y,p.roomName);}
 
 /** Share only static geometry, never cargo, permissions, fatigue or deadlines.
- * @type {Map<string,{tick:number,end:TransportPoint,road:number,plain:number,swamp:number}>} */
+ * @type {Map<string,{tick:number,segment:string,tiles:Set<number>,end:TransportPoint,road:number,plain:number,swamp:number}>} */
 const segments=new Map();
 /** @type {Map<string,number>} */
 const exhausted=new Map();
@@ -35,7 +35,8 @@ function layout(name,m){
 /** @param {RoomPosition} start @param {RoomPosition} target @param {number} range @param {BotMemory} m */
 function measure(start,target,range,m){
   const a=layout(start.roomName,m),b=layout(target.roomName,m);
-  const key=[start.roomName,start.x,start.y,target.roomName,target.x,target.y,range,a.key,b.key].join('/');
+  const segment=[start.roomName,start.x,start.y,target.roomName,target.x,target.y,range].join('/');
+  const key=[segment,a.key,b.key].join('/');
   const saved=segments.get(key);
   if(saved&&Game.time>=saved.tick&&Game.time-saved.tick<timing.remoteRoute)return saved;
   if((exhausted.get(key)||0)>Game.time)return;
@@ -46,15 +47,17 @@ function measure(start,target,range,m){
     require('movement.cache').remember(exhausted,key,Game.time+timing.trafficRetry);
     return;
   }
+  const tiles=new Set([start.y*50+start.x]);
   let road=0,plain=0,swamp=0;
   for(const step of result.path){
+    if(step.roomName===start.roomName)tiles.add(step.y*50+step.x);
     const room=Game.rooms[step.roomName];
     const terrain=room?.getTerrain()||Game.map.getRoomTerrain(step.roomName);
     if((step.roomName===start.roomName?a:b).roads.has(step.y*50+step.x))road++;
     else if(terrain.get(step.x,step.y)&TERRAIN_MASK_SWAMP)swamp++;
     else plain++;
   }
-  const data={tick:Game.time,end:point(end),road,plain,swamp};
+  const data={tick:Game.time,segment,tiles,end:point(end),road,plain,swamp};
   require('movement.cache').remember(segments,key,data);
   return data;
 }
@@ -93,7 +96,7 @@ function leg(c,m,start,target,loaded){
     const {road,plain,swamp,end}=metric;
     const delay=(/** @type {number} */ cost)=>Math.max(1,Math.ceil(weight*cost/(2*moves)));
     const ticks=road*delay(1)+plain*delay(2)+swamp*delay(10);
-    steps.push({from,to,exit,arrival:end,plain,road,swamp,ticks,
+    steps.push({segment:metric.segment,from,to,exit,arrival:end,plain,road,swamp,ticks,
       visible:!!Game.rooms[to],expires:info.lastSeen+timing.transportEvidence});
     at=pos(end);
   }
@@ -138,6 +141,14 @@ function valid(c,m,q,returning){
   const line=returning?back:out,index=line.findIndex(s=>s.from===c.room.name);
   if(index<0||c.getActiveBodyparts(MOVE)!==q.moves||
      c.getActiveBodyparts(CARRY)*CARRY_CAPACITY!==q.capacity)return false;
+  // Retain the full segment time as a conservative bound only while
+  // following its measured tiles. A displacement, different entry tile
+  // or cache eviction needs a new estimate from the actual position.
+  const current=line[index];
+  const key=[current.segment,layout(current.from,m).key,layout(current.to,m).key].join('/');
+  const geometry=segments.get(key);
+  if(!geometry||geometry.tick>q.checked||Game.time-geometry.tick>=timing.remoteRoute||
+      !geometry.tiles.has(c.pos.y*50+c.pos.x))return false;
   const steps=line.slice(index).concat(returning?[]:back),user=intel.username();
   const path=movement.route(c.room.name,line[line.length-1].to,m,c.memory.home||'',false,c.memory.travelBlocked);
   if(!path||path.length!==line.length-index||path.some((s,i)=>s.room!==line[index+i].to))return false;
