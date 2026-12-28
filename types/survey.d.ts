@@ -14,6 +14,7 @@ interface CreepMemory {
   surveyBurst?:number;
   surveyRetries?:{from:string;to:string;until:number}[];
   surveyTrack?:{room:string;x:number;y:number;moved:number;crossings:{from:string;to:string;tick:number}[];
+    returnedFrom?:string;
     recovery?:{reason:string;action:string;to?:string;retryAt?:number;started?:number};
     outbound?:string;best:number;advanced:number;goal?:string;next?:string;previousTile?:number;reversals?:number;reason?:string};
 }

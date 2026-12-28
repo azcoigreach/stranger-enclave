@@ -94,15 +94,15 @@ function step(creep,memory,state,cancelled){
   if((creep.ticksToLive??CREEP_LIFE_TIME)<=10){
     survey.release(creep,memory);cm.task='SCOUT_HANDOFF';return;
   }
-  let paths;
+  let choice;
   if(!target&&!cancelled&&track?.recovery?.action!=='BACKTRACK'){
     if(!require('core.runtime').optionalWorkAllowed()){cm.task='SCOUT_DEFERRED_CPU';return;}
-    paths=survey.choose(creep,memory);target=cm.targetRoom;
+    choice=survey.choose(creep,memory);target=cm.targetRoom;
   }
   if(!target){
     if(require('territory.policy').highway(here,memory.block)&&routes.canReturn(here,cm.home||'',memory)){
       // The survey already traversed the directed graph for this scout.
-      if(paths&&paths[cm.home||'']===undefined&&track){
+      if(choice&&choice.paths[cm.home||'']===undefined&&track){
         cm.task='SCOUT_WAIT_ROUTE';
         track.recovery={reason:'NO_ROUTE_HOME',action:'RECHECK',to:cm.home};
       }else{
@@ -111,10 +111,10 @@ function step(creep,memory,state,cancelled){
     }else recover(creep,memory,state);
     return;
   }
-  if(track)delete track.recovery;
+  if(track){delete track.recovery;delete track.returnedFrom;}
   if(state.leases[target]?.kind==='campaign'){
     if(memory.campaign?.recon===target&&memory.campaign.phase!=='recovery'){
-      const path=survey.reconPath(creep.pos,memory,home,target,cm.scoutBlockedExits);
+      const path=choice?.probe||survey.reconPath(creep.pos,memory,cm.home||'',target,cm.scoutBlockedExits);
       if(path?.path.length){
         const step=path.path.find(p=>p.roomName!==here);
         if(!step||!(state.edges[here+'/'+step.roomName]>Game.time)){
@@ -143,6 +143,9 @@ function recover(creep,m,state){
   cm.task='SCOUT_WAIT_ROUTE';
   if(!t)return;
   const entry=t.crossings[t.crossings.length-1],to=entry?.from;
+  if(t.returnedFrom&&t.returnedFrom===to){
+    t.recovery={reason:'RETURN_COMPLETE',action:'RECHECK',to};return;
+  }
   const failure=Object.keys(cm.scoutBlockedExits||{}).some(key=>key.startsWith(here+'/'));
   if(!to||entry.to!==here||!failure&&t.recovery?.action!=='BACKTRACK'){
     t.recovery={reason:failure?'NO_ENTRY':'NO_OBJECTIVE',action:'RECHECK'};return;

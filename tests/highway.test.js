@@ -428,3 +428,138 @@ test('a failed probe retries locally without a search every tick or delaying a p
   survey.choose(b,m);
   assert.equal(m.survey.leases[north].scout,b.name);
 });
+
+test('a later physical failure cannot erase a possible earlier unsafe crossing during migration',()=>{
+  const {h,m,scouts:[a]}=dividedRoom(false,true);
+  const hazard=west+'/'+split;
+  a.memory.surveyTrack.crossings=[{from:west,to:split,tick:810}];
+  a.memory.scoutBlockedExits[hazard]=m.survey.edges[hazard]=1310;
+  const survey=h.load('operations.survey');
+  survey.registry(m);
+  assert.equal(m.survey.edges[hazard],1310);
+  survey.reopened(west,m);
+  assert.equal(m.survey.edges[hazard],1310);
+  h.Game.time=1310;
+  assert.equal(survey.clean(m).edges[hazard],undefined);
+});
+
+test('an unsafe last reason cannot keep proven physical failures shared',()=>{
+  const {h,m,scouts:[a]}=dividedRoom(false,true);
+  const hazard=west+'/'+split;
+  a.memory.surveyTrack.reason='UNSAFE_ENTRY';
+  a.memory.scoutBlockedExits[hazard]=m.survey.edges[hazard]=1035;
+  h.load('operations.survey').registry(m);
+  assert.equal(m.survey.edges[hazard],1035);
+  for(const to of [north,eastExit,southExit])assert.equal(m.survey.edges[split+'/'+to],undefined);
+});
+
+test('campaign searches take a safe detour around a blocked exit without delaying a peer',()=>{
+  const side='E42S13',w=world([southExit,split,north],[split,eastExit,side,north]);
+  const {h,m,visit}=w;
+  for(const room of [split,eastExit,side,north])visit(room);
+  const survey=h.load('operations.survey'),origin=position(20,20,split),edge=split+'/'+north;
+  let count=0;
+  h.context.PathFinder.search=(from,goal,opts)=>{
+    count++;
+    const costs=opts.roomCallback(split);
+    if(costs.get(22,0)!==255)return {path:[position(22,49,north)]};
+    assert.notEqual(costs.get(49,23),255);
+    return {path:[position(0,23,eastExit),position(20,49,side),position(49,17,north)]};
+  };
+  const probe=blocks=>survey.reconPath(origin,m,southExit,north,blocks)?.path[0].roomName;
+  const blocks={[edge]:h.Game.time+20};
+  assert.equal(probe(blocks),eastExit);
+  assert.equal(probe(),north);
+  survey.registry(m).edges[edge]=h.Game.time+40;
+  assert.equal(probe(),eastExit);
+  h.Game.time+=40;
+  assert.equal(probe(blocks),north);
+  assert.equal(count,4);
+});
+
+test('a resolved idle return stays consumed after cooldown and reset until new evidence',()=>{
+  const {h,scouts:[a,b],visit,run}=dividedRoom(false,false);
+  b.spawning=true;
+  const room=visit(north);
+  visit(eastExit);
+  a.memory.surveyTrack.crossings=[{from:north,to:split,tick:35}];
+  delete a.memory.scoutBlockedExits[split+'/'+north];
+  a.memory.scoutBlockedExits[north+'/E42S13']=1500;
+  // Allow the fixture pathfinder to follow this interior entry.
+  a.pos=position(22,22,split);
+  run();assert.equal(a.memory.task,'SCOUT_BACKTRACK');
+  a.room=room;a.pos=position(22,49,north);run();
+  a.pos=position(22,48,north);a.calls.length=0;
+  h.Game.time=a.memory.scoutBlockedExits[north+'/'+split];
+  run();
+  assert.equal(a.memory.task,'SCOUT_WAIT_ROUTE');
+  assert.equal(a.memory.surveyTrack.recovery.reason,'RETURN_COMPLETE');
+  assert.equal(a.calls.length,0);
+  h.load('operations.survey').reopened(split,h.Memory.enclave);
+  run();assert.equal(a.memory.task,'SCOUT_BACKTRACK');
+});
+
+test('the reverse exclusion does not close the arrival side of a campaign path',()=>{
+  const {h,m,visit}=world([southExit,split,north]);
+  visit(split);visit(north);
+  h.context.PathFinder.search=(from,goal,opts)=>{
+    const closed=opts.roomCallback(north).get(23,49)===255;
+    return {incomplete:closed,path:closed?[]:[position(23,49,north)]};
+  };
+  const reverse={[north+'/'+split]:h.Game.time+15};
+  const path=h.load('operations.survey').reconPath(position(23,22,split),m,southExit,north,reverse);
+  assert.equal(path?.path[0].roomName,north);
+});
+
+test('emergency withdrawal can ignore private failures but must retain shared warnings',()=>{
+  const {h,m,visit}=world([southExit,split]);
+  const c=h.addWorker(visit(split),'retreat');
+  c.memory={role:'scout',home:southExit,task:'SCOUT_RETREAT',scoutBlockedExits:{[split+'/'+southExit]:50}};
+  m.intel[split].unsafeUntil=140;
+  const state=h.load('operations.survey').registry(m);
+  state.edges[split+'/'+southExit]=20;
+  const travel=()=>h.load('movement.remote').travel(c,southExit,m,true);
+  assert.equal(travel(),h.constants.ERR_NO_PATH);
+  assert.equal(c.calls.length,0);
+  h.Game.time=20;c.memory.task='SCOUT_RETREAT';
+  assert.equal(travel(),h.constants.OK);
+  assert.equal(c.calls.at(-1).path[0].roomName,southExit);
+});
+
+test('a blocked transit crossing gets one reroute without closing the incoming side',()=>{
+  const side='E42S13',{h,m,visit}=world([southExit,split,north],[split,eastExit,side,north]);
+  for(const room of [split,eastExit,side,north])visit(room);
+  let searches=0;
+  h.context.PathFinder.search=(from,goal,opts)=>{
+    searches++;
+    const costs=opts.roomCallback(split);
+    assert.notEqual(costs.get(23,49),255);
+    const path=[position(23,49,split)];
+    if(costs.get(22,0)===255)path.push(position(0,23,eastExit),position(20,49,side));
+    path.push(position(22,49,north));
+    return {path};
+  };
+  const blocked={[split+'/'+north]:20,[split+'/'+southExit]:20};
+  const path=h.load('operations.survey').reconPath(position(23,22,southExit),m,southExit,north,blocked);
+  assert.equal(path?.path[1].roomName,eastExit);
+  assert.equal(searches,2);
+});
+
+test('the campaign lease and first movement use the same validated probe',()=>{
+  const {h,m,scouts:[,b]}=dividedRoom(false,false);
+  m.campaign={home:southExit,recon:north,phase:'survey'};
+  m.intel[north]={kind:'controller',lastSeen:1,owner:'opponent'};
+  const corridor=h.load('operations.corridor');
+  let probes=0;
+  corridor.search=origin=>{
+    if(origin.roomName===split)probes++;
+    return {path:[position(22,49,north)]};
+  };
+  h.load('operations.scout').run(b,m);
+  assert.equal(b.memory.task,'CAMPAIGN_RECON');
+  assert.equal(b.calls.at(-1).path[0].roomName,north);
+  assert.equal(probes,1);
+  h.Game.time++;
+  h.load('operations.scout').run(b,m);
+  assert.equal(probes,2,'the next tick must recheck the path');
+});

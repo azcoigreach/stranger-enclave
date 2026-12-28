@@ -53,7 +53,7 @@ function travel(creep,destination,memory,scout = false) {
   // emergency withdrawal, with every geography and threat check still active.
   if(!path&&scout&&creep.memory.task==='SCOUT_RETREAT'&&memory.intel[here]&&
       !intel.safe(memory.intel[here],intel.username(),false))
-    path=route(here,destination,memory,home,true);
+    path=route(here,destination,memory,home,true,memory.survey?.edges);
   if (!path || !path.length) { creep.memory.task = path ? 'AT_DESTINATION' : 'NO_SAFE_ROUTE'; return ERR_NO_PATH; }
   const next = path[0].room;
   if(yielding.held(creep))return OK;

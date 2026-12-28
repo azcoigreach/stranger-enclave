@@ -6,8 +6,9 @@ const intel=require('territory.intel');
  * objective can have exceptional ownership or lairs. A core closes any room.
  * @param {RoomPosition} origin @param {RoomPosition} goal @param {number} range
  * @param {BotMemory} memory @param {string} home @param {string} objective
- * @param {boolean} [occupancy] @param {boolean} [avoidEnemies] @param {string} [opening] */
-function search(origin,goal,range,memory,home,objective,occupancy=true,avoidEnemies=false,opening){
+ * @param {boolean} [occupancy] @param {boolean} [avoidEnemies] @param {string} [opening]
+ * @param {(from:string,to:string)=>boolean} [allowExit] */
+function search(origin,goal,range,memory,home,objective,occupancy=true,avoidEnemies=false,opening,allowExit){
   if(!routes.destination(home,memory)||!routes.destination(objective,memory)||!routes.destination(goal.roomName,memory))return null;
   const user=intel.username();
   const permit=(/** @type {string} */ name)=>{
@@ -22,10 +23,11 @@ function search(origin,goal,range,memory,home,objective,occupancy=true,avoidEnem
   const route=PathFinder.search(origin,{pos:goal,range},{plainCost:1,swampCost:5,maxOps:12000,
     roomCallback:name=>{
       if(!permit(name))return false;
+      const mayCross=allowExit?(/** @type {string} */ next)=>allowExit(name,next)&&permit(next):permit;
       const room=Game.rooms[name],matrix=new PathFinder.CostMatrix();
       if(!room){
         for(const wall of memory.intel[name]?.wallAccess?.walls || [])matrix.set(wall.x,wall.y,255);
-        return routes.borders(matrix,name,permit);
+        return routes.borders(matrix,name,mayCross);
       }
       for(const s of room.find(FIND_STRUCTURES)){
         if(s.id===opening)continue;
@@ -39,7 +41,7 @@ function search(origin,goal,range,memory,home,objective,occupancy=true,avoidEnem
       if(avoidEnemies)for(const c of room.find(FIND_HOSTILE_CREEPS))
         for(let x=Math.max(0,c.pos.x-4);x<=Math.min(49,c.pos.x+4);x++)
           for(let y=Math.max(0,c.pos.y-4);y<=Math.min(49,c.pos.y+4);y++)matrix.set(x,y,255);
-      return routes.borders(matrix,name,permit);
+      return routes.borders(matrix,name,mayCross);
     }});
   return route.incomplete?null:route;
 }

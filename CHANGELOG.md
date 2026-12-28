@@ -7,6 +7,7 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 ## [0.4.190]
 
 - Keep failed scout approaches private, recover old split-room lockouts and show safe backtracking or wait reasons in the scout report (#153).
+- Preserve uncertain legacy danger warnings, limit idle returns to one hop and take safe campaign detours without repeating the first movement search (#153).
 
 [PR #190](https://github.com/azcoigreach/stranger-enclave/pull/190)
 
