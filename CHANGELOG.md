@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.4.200]
+
+- Keep the last safe departure tick for remote haulers carrying a partial load (#199).
+
+[PR #200](https://github.com/azcoigreach/stranger-enclave/pull/200)
+
 ## [0.4.198]
 
 - Check both freight legs before dispatch and loading. Route stranded energy to owned storage and attribute resolved delivery to the receiving room (#140, #162).

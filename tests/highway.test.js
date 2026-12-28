@@ -890,9 +890,10 @@ test('changing a road or closing a public rampart reprices an in-flight quote',(
 test('pickup requires enough ticks to clear fatigue before the loaded return',()=>{
   const {c,m,service,h,hub,target}=freightWorld();
   c.room=h.Game.rooms[target.roomName];c.pos=target;
-  c.ticksToLive=10;assert.ok(service.canLoad(c,m,hub));
+  c.ticksToLive=10;assert.equal(service.canLoad(c,m,hub),false);
+  c.ticksToLive=11;assert.ok(service.canLoad(c,m,hub));
   c.fatigue=2;assert.equal(service.canLoad(c,m,hub),false);
-  c.ticksToLive=500;m.intel[hub.roomName].lastSeen=h.Game.time-490;
+  c.ticksToLive=500;m.intel[hub.roomName].lastSeen=h.Game.time-489;
   assert.equal(service.canLoad(c,m,hub),false);
 });
 

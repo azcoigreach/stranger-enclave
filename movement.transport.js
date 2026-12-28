@@ -169,8 +169,8 @@ function valid(c,m,q,returning){
 }
 
 /** @param {Creep} c @param {BotMemory} m @param {CargoRoute} q
- * @param {Crossing[]} line @param {Crossing[]} back */
-function remaining(c,m,q,line,back){
+ * @param {Crossing[]} line @param {Crossing[]} back @param {number} [beforeDeparture] */
+function remaining(c,m,q,line,back,beforeDeparture=0){
   const index=line.findIndex(s=>s.from===c.room.name);
   if(index<0||c.getActiveBodyparts(MOVE)!==q.moves||
      c.getActiveBodyparts(CARRY)*CARRY_CAPACITY!==q.capacity)return false;
@@ -185,7 +185,7 @@ function remaining(c,m,q,line,back){
   const steps=line.slice(index).concat(back),user=intel.username();
   const path=movement.route(c.room.name,line[line.length-1].to,m,c.memory.home||'',false,c.memory.travelBlocked);
   if(!path||path.length!==line.length-index||path.some((s,i)=>s.room!==line[index+i].to))return false;
-  let ticks=timing.transportSlack+Math.ceil(c.fatigue/(2*q.moves));
+  let ticks=timing.transportSlack+beforeDeparture+Math.ceil(c.fatigue/(2*q.moves));
   for(const s of steps){
     const edge=s.from+'/'+s.to;
     ticks+=s.ticks;
@@ -275,7 +275,9 @@ function returnable(c,m,hub){
 /** Check the actual pickup side rather than assuming the planned approach
  * reached the same connected component. @param {Creep} c @param {BotMemory} m @param {RoomPosition} hub */
 function canLoad(c,m,hub){
-  return intel.safe(m.intel[c.room.name],intel.username())&&cargoPath(c,m,hub);
+  // Pickup uses this turn. A carrier that can still leave immediately
+  // may no longer have time to collect and start the return next turn.
+  return intel.safe(m.intel[c.room.name],intel.username())&&cargoPath(c,m,hub,1);
 }
 
 /** Recheck the empty trip from the actual recipient side. Do not reuse
@@ -287,21 +289,21 @@ function canDeliver(c,m,hub){
   return !!back&&fits(c,back);
 }
 
-/** @param {Creep} c @param {Crossing[]} back */
-function fits(c,back){
+/** @param {Creep} c @param {Crossing[]} back @param {number} [beforeDeparture] */
+function fits(c,back,beforeDeparture=0){
   const deadline=Math.min(c.ticksToLive||0,...back.map(s=>s.expires-Game.time));
-  const delay=timing.transportSlack+Math.ceil(c.fatigue/(2*c.getActiveBodyparts(MOVE)));
+  const delay=timing.transportSlack+beforeDeparture+Math.ceil(c.fatigue/(2*c.getActiveBodyparts(MOVE)));
   return back.reduce((n,s)=>n+s.ticks,delay)<deadline;
 }
 
 /** A loaded evacuation can begin in a room that no longer admits pickups.
- * @param {Creep} c @param {BotMemory} m @param {RoomPosition} hub */
-function cargoPath(c,m,hub){
+ * @param {Creep} c @param {BotMemory} m @param {RoomPosition} hub @param {number} [beforeDeparture] */
+function cargoPath(c,m,hub,beforeDeparture=0){
   const prior=c.memory.cargoRoute;
-  if(prior&&same(prior.hub,hub)&&remaining(c,m,prior,prior.loaded,[]))return true;
+  if(prior&&same(prior.hub,hub)&&remaining(c,m,prior,prior.loaded,[],beforeDeparture))return true;
   delete c.memory.cargoRoute;
   const back=leg(c,m,c.pos,hub,true,c.store.energy>0);
-  if(!back||!fits(c,back))return false;
+  if(!back||!fits(c,back,beforeDeparture))return false;
   c.memory.cargoRoute={hub:point(hub),checked:Game.time,moves:c.getActiveBodyparts(MOVE),
     capacity:c.getActiveBodyparts(CARRY)*CARRY_CAPACITY,expires:Math.min(...back.map(s=>s.expires)),loaded:back};
   return true;
