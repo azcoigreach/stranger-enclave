@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.4.192]
+
+- Limit repeated work and travel searches in traffic, resume on the first clear step and distinguish pathfinding exhaustion from a blocked exit (#162).
+
+[PR #192](https://github.com/azcoigreach/stranger-enclave/pull/192)
+
 ## [0.4.190]
 
 - Keep failed scout approaches private, recover old split-room lockouts and show safe backtracking or wait reasons in the scout report (#153).

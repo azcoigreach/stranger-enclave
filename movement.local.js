@@ -1,5 +1,6 @@
 'use strict';
 const paths=require('movement.cache');
+const config=require('core.config');
 const cpu=require('core.cpu');
 
 const territory = require('territory.policy');
@@ -8,7 +9,7 @@ const snapshot = require('colony.snapshot');
 const yielding = require('movement.yield');
 
 /** Disposable short-lived route cache: only paths confirmed to reach work range.
- * @type {Map<string,{tick:number,goal:string,origin:number,path:PathStep[]}>} */
+ * @type {Map<string,{tick:number,goal:string,origin:number,waiting:boolean,path:PathStep[]}>} */
 const workPaths = new Map();
 /** Engineers can cross the whole room for fortification. A partial search may end
  * in a cul-de-sac; never mistake that for a route to the requested work area.
@@ -38,29 +39,39 @@ function moveToWork(creep,target,options,transitOptions,staticOptions) {
     creep.memory.moveReason='FOLLOW_ROUTE';return cpu.probe('intent','local.moveByPath',()=>creep.moveByPath(path),undefined,creep);
   };
   const saved=workPaths.get(creep.id);
-  if(saved && saved.goal===goal && Game.time>=saved.tick && (options.reusePath || 0)>0 && Game.time-saved.tick<=(options.reusePath || 0)){
+  const waiting=saved && saved.goal===goal && paths.waiting(creep,saved);
+  const reusable=saved && !saved.waiting && (options.reusePath || 0)>0 && Game.time-saved.tick<=(options.reusePath || 0);
+  if(saved && saved.path.length && saved.goal===goal && Game.time>=saved.tick && (reusable||waiting)){
     const result=follow(saved.path,saved.origin,true);
+    if(result===OK)saved.waiting=false;
     if(result!==ERR_NOT_FOUND){
       cpu.hit('tiles','local.work',creep);
       return result;
     }
   }
-  workPaths.delete(creep.id);
+  const sealed=waiting && !saved.path.length;
+  if(!sealed)workPaths.delete(creep.id);
   const complete=(/** @type {PathStep[]} */ path)=>{
     const last=path[path.length-1];return Boolean(last && target.getRangeTo(last.x,last.y)<=range);
   };
   /** @param {MoveToOpts} opts @param {string} mode */
   const search=(opts,mode)=>cpu.probe('tiles','local.work',()=>creep.pos.findPathTo(target,opts),
     ()=>[cpu.point(creep.pos),goal,mode].join('/'),creep,steps=>!complete(steps));
-  let path=search(options,'normal');
-  if(!complete(path))path=search({...options,maxOps:10000},'extended');
+  // If even the static search failed, another occupancy mask cannot
+  // improve connectivity. Still test for a newly opened passage each tick.
+  let path=sealed?[]:search(options,'normal');
+  if(!sealed&&!complete(path))path=search({...options,maxOps:config.movementOps.detour},'extended');
   // Relax only empty reservations before trying a static route.
-  if(!complete(path))path=search({...transitOptions,maxOps:10000},'transit');
-  if(!complete(path))path=search({...staticOptions,maxOps:10000,ignoreCreeps:true},'static');
-  if(!complete(path)){creep.memory.moveReason='NO_COMPLETE_ROUTE';return ERR_NO_PATH;}
+  if(!sealed&&!complete(path))path=search({...transitOptions,maxOps:config.movementOps.detour},'transit');
+  if(!complete(path))path=search({...staticOptions,maxOps:config.movementOps.work,ignoreCreeps:true},'static');
   const origin=paths.origin(creep);
-  paths.remember(workPaths,creep.id,{tick:Game.time,goal,path,origin});
-  return follow(path,origin);
+  if(!complete(path)){
+    if(!sealed)paths.remember(workPaths,creep.id,{tick:Game.time,goal,path:[],origin,waiting:true});
+    creep.memory.moveReason='NO_COMPLETE_ROUTE';return ERR_NO_PATH;
+  }
+  const code=follow(path,origin);
+  paths.remember(workPaths,creep.id,{tick:Game.time,goal,path,origin,waiting:code===ERR_BUSY});
+  return code;
 }
 
 /** Single movement owner for the bootstrap worker. Room-local paths only; edge tiles
@@ -107,7 +118,7 @@ function execute(creep, target, range, block) {
       return matrix;
   };
   /** @type {MoveToOpts} */
-  const options = {range,maxRooms:1,maxOps:1500,reusePath:stuck>=2 || nearFormation || yielding.avoid(creep) ? 0 : require('core.config').intervals.tilePath,
+  const options = {range,maxRooms:1,maxOps:config.movementOps.local,reusePath:stuck>=2 || nearFormation || yielding.avoid(creep) ? 0 : config.intervals.tilePath,
     ignoreCreeps:!carrier && stuck<2,costCallback:costs};
   const result=(creep.memory.role==='engineer' || recoverUntil>=Game.time) ? moveToWork(creep,target,options,{...options,costCallback:(room,matrix)=>costs(room,matrix,true)},
     {...options,ignoreCreeps:true,costCallback:(room,matrix)=>costs(room,matrix,true,true)}) :

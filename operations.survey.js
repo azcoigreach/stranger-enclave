@@ -357,6 +357,13 @@ function reversingExit(pos,track,arrivedFrom){
   if(track.outbound&&neighbors.includes(track.outbound))return track.outbound;
   if(arrivedFrom&&neighbors.includes(arrivedFrom))return arrivedFrom;
 }
+// Only a recent attempt on this exact hop can defer the short stall timer.
+/** @param {Creep} c @param {string} next */
+function delayed(c,next){
+  const cm=c.memory;
+  return cm.lastMove===ERR_BUSY && cm.moveGoal?.tick===Game.time-1 && cm.moveGoal.roomName===next &&
+    (cm.moveReason==='WAIT_TRAFFIC'||cm.moveReason==='SEARCH_LIMIT');
+}
 /** Record resolved movement. A normal through-route, a single return and fatigue do not constitute a loop.
  * @param {Creep} c @param {BotMemory} m */
 function progress(c,m){
@@ -408,7 +415,9 @@ function progress(c,m){
     const side=Object.entries(Game.map.describeExits(room)||{}).find(([,n])=>n===next)?.[0];
     const range=side==='1'?y:side==='3'?49-x:side==='5'?49-y:side==='7'?x:100;
     if(range<t.best||c.fatigue){t.best=range;t.advanced=now;}
-    if(now-t.moved>=require('core.config').intervals.scoutStall||now-t.advanced>=65)blockEdge(c,m,room,next,'NO_APPROACH_PROGRESS');
+    const limits=require('core.config').intervals,waiting=delayed(c,next);
+    if(now-t.moved>=(waiting?limits.scoutProgress:limits.scoutStall)||now-t.advanced>=limits.scoutProgress)
+      blockEdge(c,m,room,next,waiting?'BUSY_APPROACH':'NO_APPROACH_PROGRESS',waiting?limits.scoutStall:undefined);
   }
   t.x=x;t.y=y;t.room=room;
 }
@@ -470,4 +479,4 @@ function choose(c,m){
   if(best&&claim(c,m,best.n,best.priority?'priority':'routine')&&ordinaryTurn&&!general)c.memory.surveyBurst=0;
   return {paths,probe:undefined};
 }
-module.exports={capacity,dangerRetry,reconPath,campaignDue,reopened,accepted,roster,infrastructureBusy,registry,clean,distances,objectives,horizon,sector,plan,schedule,wants,release,claim,progress,blockEdge,retry,choose};
+module.exports={capacity,dangerRetry,reconPath,campaignDue,reopened,accepted,roster,infrastructureBusy,registry,clean,distances,objectives,horizon,sector,plan,schedule,wants,release,claim,progress,delayed,blockEdge,retry,choose};

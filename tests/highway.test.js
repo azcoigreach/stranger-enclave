@@ -675,3 +675,22 @@ test('a dead scout can leave an unsafe warning with the exact deadline of a live
   h.Game.time++;
   assert.equal(survey.clean(m).edges[edge],undefined);
 });
+
+test('a traffic jam on a recorded way back allows immediate movement once clear',()=>{
+  const {h,scouts:[a,b]}=dividedRoom(false,false);
+  b.spawning=true;
+  const miner=h.addWorker(a.room,'stationary');miner.memory.role='miner';
+  miner.pos=position(1,21,split);
+  for(let i=0;i<=40;i++){
+    if(i===15)h.reset();else h.persistMemory();
+    h.Game.time++;
+    if(i===40)miner.pos=position(4,20,split);
+    h.context.PathFinder.search=(from,goal,opts)=>{
+      const blocked=opts.roomCallback(split).get(1,21)===255;
+      return {incomplete:blocked,path:blocked?[]:[position(1,21,split),position(0,21,split),position(49,21,west)]};
+    };
+    h.load('operations.scout').run(a,h.Memory.enclave);
+    assert.equal(a.memory.task,'SCOUT_BACKTRACK','lost return at tick '+i);
+    assert.equal(a.calls.length,i===40?1:0);
+  }
+});
