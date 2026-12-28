@@ -368,7 +368,7 @@ function progress(c,m){
       const blocks=c.memory.scoutBlockedExits||={},edge=room+'/'+t.room;
       blocks[edge]=Math.max(blocks[edge]||0,now+require('core.config').intervals.scoutReverse);
     }else delete t.returnedFrom;
-    delete t.recovery;
+    delete t.recovery;delete t.pendingReturn;
     delete t.outbound;
     t.crossings=t.crossings.filter(s=>now-s.tick<=16).slice(-2);
     t.crossings.push({from:t.room,to:room,tick:now});

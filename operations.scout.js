@@ -40,7 +40,7 @@ function step(creep,memory,state,cancelled){
   const track=cm.surveyTrack;
   if(track&&track.recovery?.action!=='BACKTRACK')delete track.recovery;
   if((here!==home||!creep.room.controller?.my)&&info&&!intel.safe(info,username,false)){
-    if(track)delete track.recovery;
+    if(track){delete track.recovery;delete track.pendingReturn;}
     const entry=cm.surveyTrack?.crossings.slice(-1)[0];
     const campaign=state.leases[here]?.scout===creep.name&&state.leases[here].kind==='campaign'&&memory.campaign?.recon===here;
     const armed=!!(info.npc||info.hostiles?.some(require('defense.threat').armedProfile)||info.campaignSurvey?.towers.some(t=>t.energy>=10));
@@ -122,7 +122,7 @@ function step(creep,memory,state,cancelled){
     }else recover(creep,memory,state);
     return;
   }
-  if(track){delete track.recovery;delete track.returnedFrom;}
+  if(track){delete track.recovery;delete track.returnedFrom;delete track.pendingReturn;}
   if(state.leases[target]?.kind==='campaign'){
     if(memory.campaign?.recon===target&&memory.campaign.phase!=='recovery'){
       const path=choice?.probe||survey.reconPath(creep.pos,memory,cm.home||'',target,cm.scoutBlockedExits);
@@ -158,9 +158,12 @@ function recover(creep,m,state){
     t.recovery={reason:'RETURN_COMPLETE',action:'RECHECK',to};return;
   }
   const failure=Object.keys(cm.scoutBlockedExits||{}).some(key=>key.startsWith(here+'/'));
-  if(!to||entry.to!==here||!failure&&t.recovery?.action!=='BACKTRACK'){
+  if(!to||entry.to!==here||(!failure&&t.pendingReturn!==to&&t.recovery?.action!=='BACKTRACK')){
     t.recovery={reason:failure?'NO_ENTRY':'NO_OBJECTIVE',action:'RECHECK'};return;
   }
+  // Preserve the intended crossing independently of the transient report.
+  // The last physical block may expire before this turn's cleanup.
+  t.pendingReturn=to;
   const edge=here+'/'+to;
   const retryAt=Math.max(state.edges[edge]||0,cm.scoutBlockedExits?.[edge]||0);
   if(retryAt>Game.time){

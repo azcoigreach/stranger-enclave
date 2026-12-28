@@ -607,3 +607,24 @@ test('a physically impassable highway return cools only that approach and stops 
   assert.equal(searches,count);
   assert.equal(c.memory.surveyTrack.recovery.reason,'NO_ROUTE_HOME');
 });
+
+test('a pending interior return survives the final deadline with no other objective',()=>{
+  const {h,scouts:[a,b],visit,run,count}=dividedRoom(false,false);
+  b.spawning=true;
+  const limit=h.load('core.config').intervals.scoutStall;
+  for(let i=0;i<=limit;i++)run();
+  assert.equal(a.memory.surveyTrack.recovery.reason,'RETURN_STALLED');
+  const until=a.memory.scoutBlockedExits[split+'/'+west],before=count();
+  h.Game.time=until-2;
+  // All the original approaches have expired. Keep the other exits fresh.
+  visit(north);visit(eastExit);visit(split);
+  run();
+  assert.deepEqual(Object.keys(a.memory.scoutBlockedExits),[split+'/'+west]);
+  assert.equal(a.memory.surveyTrack.recovery.retryAt,until);
+  assert.equal(count(),before);
+  run();
+  assert.deepEqual(Object.keys(a.memory.scoutBlockedExits),[]);
+  assert.equal(a.memory.task,'SCOUT_BACKTRACK');
+  assert.equal(a.memory.surveyTrack.recovery.started,until);
+  assert.equal(a.calls.at(-1).path.at(-1).roomName,west);
+});
