@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.4.197]
+
 - Let idle scouts retry their actual entrance after a failed approach from an earlier visit to a split room (#195).
+
+[PR #197](https://github.com/azcoigreach/stranger-enclave/pull/197)
 
 ## [0.4.196]
 
