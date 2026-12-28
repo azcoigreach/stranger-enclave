@@ -64,6 +64,14 @@ function observe(room, memory) {
     }).sort((a,b) => a.id.localeCompare(b.id)),
   };
   const info=memory.intel[room.name];
+  if(previous?.scoutIncident&&Game.time-previous.scoutIncident.tick<require('core.config').intervals.scoutEvidence)
+    info.scoutIncident=previous.scoutIncident;
+  const armed=info.hostiles?.filter(require('defense.threat').armedProfile);
+  if(!npc&&armed?.length&&armed.every(p=>p.kind==='player')&&
+      (!(previous?.unsafeUntil&&previous.unsafeUntil>Game.time)||previous.scoutPlayerUntil===previous.unsafeUntil))
+    info.scoutPlayerUntil=info.unsafeUntil;
+  else if(!npc&&!armed?.length&&previous?.scoutPlayerUntil===info.unsafeUntil)
+    info.scoutPlayerUntil=previous?.scoutPlayerUntil;
   // Transit vision supplies threat and exit evidence, never a work survey.
   if(!territory.contains(room.name,memory.block)){
     const walls=structures.filter(s=>s.structureType===STRUCTURE_WALL).map(s=>({x:s.pos.x,y:s.pos.y}));
@@ -93,8 +101,8 @@ function safe(intel, username, fresh = true) {
  * @param {IntelRecord | undefined} intel @param {string} username */
 function scoutDestination(intel, username) {
   if (!intel) return true;
+  if (!intel.npc) return require('operations.risk').allowed(intel,true);
   if (!uncontested(intel, username)) return false;
-  if (!intel.npc) return true;
   return intel.kind === 'controller' && !intel.owner && Game.time - intel.lastSeen > 500 &&
     intel.outpost?.kind === 'stronghold' && intel.outpost.lairs.length === 0;
 }

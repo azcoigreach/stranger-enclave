@@ -19,3 +19,7 @@ interface CreepMemory {
     outbound?:string;best:number;advanced:number;goal?:string;next?:string;previousTile?:number;reversals?:number;reason?:string};
 }
 interface ColonyRecord {scoutDeferred?:number;scoutSuppressedSince?:number}
+interface ScoutIncident {tick:number;reason:string;strikes:number;until:number}
+interface RegionalSurvey {incidents?:Record<string,ScoutIncident>}
+interface IntelRecord {scoutPlayerUntil?:number;scoutIncident?:ScoutIncident}
+interface CreepMemory {scoutWatch?:{id:string;tick:number;room:string;from?:string;ttl:number;hits:number}}

@@ -19,7 +19,7 @@ function canReturn(from,home,m){
   return territory.operational(from,m.block)&&destination(home,m)&&!!Game.rooms[home]?.controller?.my;
 }
 /** @param {IntelRecord|undefined} info @param {string} user */
-function scoutThrough(info,user){return !info||intel.safe(info,user,false);}
+function scoutThrough(info,user){return !info||require('operations.risk').allowed(info);}
 
 /** Scout cleanup can follow spawn planning. Keep independent deadlines
  * in their own maps and combine them only when reading a route.
@@ -65,6 +65,9 @@ function find(from,to,m,home,user,kind,blocked){
     if(!transit(name,m)||(blocked?.[previous+'/'+name]||0)>Game.time)return false;
     if(name===to&&(kind==='guard'||name===home&&canReturn(from,home,m)))return true;
     const info=m.intel[name];
+    // An orphan may scout foreign territory but cannot retreat to a
+    // captured sponsor under its old home assignment.
+    if(kind==='scout'&&name===to&&name===home&&info?.owner&&info.owner!==user)return false;
     if(kind==='scout')return name===to?intel.scoutDestination(info,user):scoutThrough(info,user);
     return intel.safe(info,user);
   };

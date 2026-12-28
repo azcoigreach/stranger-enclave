@@ -18,7 +18,7 @@ function report(){
     const restricted=!intel.scoutDestination(info,username);
     const status=owned?'owned':restricted?'restricted':steps===undefined?'unreachable':visible?'visible':
       age===null?'unknown':age>threshold?'stale':'fresh';
-    return {name,sector:survey.sector(name,m.block),age,threshold,status,visible,owned,reachable:steps!==undefined,
+    return {name,incident:info?.scoutIncident,sector:survey.sector(name,m.block),age,threshold,status,visible,owned,reachable:steps!==undefined,
       requested:objective.priority.has(name)||objective.strategic.has(name)||m.campaign?.recon===name,lease:m.survey?.leases[name]};
   });
   /** @param {typeof rooms} rows */
@@ -57,6 +57,6 @@ function report(){
   const outstanding=rooms.filter(r=>r.reachable&&!r.owned&&(r.age===null||r.age>r.threshold));
   outstanding.sort((a,b)=>(b.age??Infinity)-(a.age??Infinity)||a.name.localeCompare(b.name));
   return {tick:Game.time,...summarize(rooms),scouts,assignments:m.survey?.leases||{},sectors:[0,1,2,3].map(id=>({id,...summarize(rooms.filter(r=>r.sector===id))})),
-    oldestOutstanding:outstanding[0]||null,loops:m.survey?.loops||0,blockedEdges:m.survey?.edges||{},sponsors,map,rooms};
+    oldestOutstanding:outstanding[0]||null,loops:m.survey?.loops||0,blockedEdges:m.survey?.edges||{},incidents:m.survey?.incidents||{},sponsors,map,rooms};
 }
 module.exports={report};

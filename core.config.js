@@ -35,6 +35,7 @@ module.exports = Object.freeze({
     remoteSurvey: 25, investment: 25, relief: 25, remoteRoute: 100,
     demandRoute: 100, miningGeometry: 100, stationGeometry: 100,
     survey: 25, scoutReverse: 50, scoutStall: 12, scoutProgress: 65, claimSurvey: 500, roomRoute: 15, tilePath: 5, trafficRetry: 4, surveyPaths: 151,
+    scoutMissing: 125, scoutDamage: 250, scoutTower: 500, scoutEvidence: 1500,
     signApproach: 50, crewSample: 11, report: 100, alert: 100,
   }),
   guardLocalAfterFailures: 3,
