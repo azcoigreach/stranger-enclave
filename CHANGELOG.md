@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Evict the oldest route at capacity and replan displaced paths or newly blocked steps. Measure CPU per resolved move in private replays (#162).
+
 ## [0.4.188]
 
 - Start 0.4 development after v0.3 publication

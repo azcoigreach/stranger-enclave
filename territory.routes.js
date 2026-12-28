@@ -1,4 +1,5 @@
 'use strict';
+const paths=require('movement.cache');
 const cpu=require('core.cpu');
 const territory=require('territory.policy');
 const intel=require('territory.intel');
@@ -78,8 +79,7 @@ function find(from,to,m,home,user,kind,blocked){
     if(Math.abs(a.x-b.x)+Math.abs(a.y-b.y)!==1)return null;
     previous=step.room;
   }
-  if(cache.size>=256)cache.clear();
-  cache.set(key,{tick:Game.time,path});
+  paths.remember(cache,key,{tick:Game.time,path});
   return path;
 }
 module.exports={borders,transit,destination,canReturn,scoutThrough,find};

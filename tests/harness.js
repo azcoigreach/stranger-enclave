@@ -35,6 +35,7 @@ function harness(savedMemory = {}, options = {}) {
     CLAIM: 'claim', ATTACK: 'attack', RANGED_ATTACK: 'ranged_attack', HEAL: 'heal', WORK: 'work', CARRY: 'carry', MOVE: 'move', RESOURCE_ENERGY: 'energy',
     OBSTACLE_OBJECT_TYPES:['constructedWall','spawn','extension','tower','storage','terminal','lab','link','factory','observer','nuker','powerSpawn','keeperLair','invaderCore'],
     STRUCTURE_LINK: 'link', STRUCTURE_LAB:'lab', STRUCTURE_TERMINAL:'terminal', STRUCTURE_OBSERVER:'observer', STRUCTURE_POWER_SPAWN:'powerSpawn', STRUCTURE_NUKER:'nuker', STRUCTURE_FACTORY:'factory', STRUCTURE_EXTRACTOR:'extractor', STRUCTURE_KEEPER_LAIR: 'keeperLair', STRUCTURE_INVADER_CORE: 'invaderCore', STRUCTURE_SPAWN: 'spawn', STRUCTURE_EXTENSION: 'extension', STRUCTURE_TOWER: 'tower',
+    LOOK_STRUCTURES:'structure',
     STRUCTURE_WALL: 'constructedWall', STRUCTURE_CONTAINER: 'container', STRUCTURE_STORAGE: 'storage', STRUCTURE_ROAD: 'road', STRUCTURE_RAMPART: 'rampart',
     CONTROLLER_DOWNGRADE: {1:20000,2:10000,3:20000,4:40000,5:80000,6:120000,7:150000,8:200000},
     CONTROLLER_DOWNGRADE_RESTORE: 100, SPAWN_ENERGY_CAPACITY: 300, EXTENSION_ENERGY_CAPACITY: {3:50,4:50}, MAX_CREEP_SIZE:50, CREEP_SPAWN_TIME: 3, TOWER_ENERGY_COST: 10, MAX_CONSTRUCTION_SITES: 100, TERRAIN_MASK_WALL: 1, TERRAIN_MASK_SWAMP: 2,
@@ -101,6 +102,10 @@ function harness(savedMemory = {}, options = {}) {
     const objects = {};
     const controller = { my: true, level: options.level || 1, ticksToDowngrade: 20000, pos: position(10, 10, name), owner: { username: 'test' } };
     const room = { name, controller, energyAvailable: 300, energyCapacityAvailable: 300,
+      lookForAt(kind,x,y) {
+        if(kind!==constants.LOOK_STRUCTURES)throw Error('Unsupported look '+kind);
+        return this.find(constants.FIND_STRUCTURES).filter(s=>s.pos.x===x && s.pos.y===y);
+      },
       find: kind => objects[kind] || [], getTerrain: () => ({ get: () => 0 }), getEventLog: () => [],
       getPositionAt: (x, y) => position(x, y, name),
       siteCalls: [], createConstructionSite(x, y, type) { this.siteCalls.push({ x, y, type }); return 0; } };

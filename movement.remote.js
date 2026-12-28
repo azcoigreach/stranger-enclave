@@ -1,10 +1,11 @@
 'use strict';
+const paths=require('movement.cache');
 const cpu=require('core.cpu');
 const territory = require('territory.policy');
 const intel = require('territory.intel');
 const routes=require('territory.routes');
 const yielding=require('movement.yield');
-/** @type {Map<string,{tick:number,key:string,path:RoomPosition[]}>} */ const travelPaths=new Map();
+/** @type {Map<string,{tick:number,key:string,origin:number,path:RoomPosition[]}>} */ const travelPaths=new Map();
 
 /** Routes have interior destinations and may use the surrounding ring. Unknown rooms are scout-only.
  * @param {string} from @param {string} to @param {BotMemory} memory @param {string} home @param {boolean} scout
@@ -87,11 +88,12 @@ function walk(creep,target,range,memory,scout=false){
 function execute(creep,target,range,memory,scout=false){
   const next=target.roomName;
   creep.memory.moveGoal={x:target.x,y:target.y,roomName:next,range,tick:Game.time};
-  const key=`${creep.room.name}:${next}/${target.x}/${target.y}/${range}`,saved=travelPaths.get(creep.name);
-  /** @param {RoomPosition[]} steps */
-  const follow=steps=>{
+  const key=`${creep.memory.role}/${scout}/${creep.room.name}:${next}/${target.x}/${target.y}/${range}`,saved=travelPaths.get(creep.id);
+  /** @param {RoomPosition[]} steps @param {number} start @param {boolean} [cached] */
+  const follow=(steps,start,cached=false)=>{
     const at=steps.findIndex(p=>p.roomName===creep.pos.roomName&&p.x===creep.pos.x&&p.y===creep.pos.y),step=steps[at+1];
-    if(!step)return ERR_NOT_FOUND;
+    if(!step||(at<0&&paths.origin(creep)!==start))return ERR_NOT_FOUND;
+    if(cached && paths.blocked(Game.rooms[step.roomName],step))return ERR_NOT_FOUND;
     if(step.roomName===creep.room.name){
       if(yielding.denied(creep,step))return ERR_BUSY;
       const occupants=[...creep.room.find(FIND_CREEPS),...creep.room.find(FIND_POWER_CREEPS),...require('colony.snapshot').present(creep.room.name)];
@@ -106,10 +108,10 @@ function execute(creep,target,range,memory,scout=false){
     creep.memory.moveReason=result===OK ? 'FOLLOW_ROUTE' : 'PATH_REJECTED';
     return result;
   };
-  if(saved && saved.key===key && Game.time-saved.tick<=5){
-    const result=follow(saved.path);if(result!==ERR_NOT_FOUND && result!==ERR_BUSY){cpu.hit('tiles','remote.search',creep);creep.memory.lastMove=result;return result;}
+  if(saved && saved.key===key && Game.time>=saved.tick && Game.time-saved.tick<=require('core.config').intervals.tilePath){
+    const result=follow(saved.path,saved.origin,true);if(result!==ERR_NOT_FOUND && result!==ERR_BUSY){cpu.hit('tiles','remote.search',creep);creep.memory.lastMove=result;return result;}
   }
-  travelPaths.delete(creep.name);
+  travelPaths.delete(creep.id);
   let result=search(creep.pos,target,range,true,undefined,creep);
   // A transient mining claim cannot establish a structural route failure.
   // The step check above still protects claimed tiles on this static fallback.
@@ -118,9 +120,9 @@ function execute(creep,target,range,memory,scout=false){
     if(scout&&creep.memory.role==='scout'&&Game.rooms[next]&&territory.contains(next,memory.block))
       require('operations.passage').propose(memory,{home:creep.memory.home||'',room:next,x:target.x,y:target.y,range:23,kind:'scout',id:'survey/'+next});
     creep.memory.moveReason='NO_COMPLETE_ROUTE';creep.memory.lastMove=ERR_NO_PATH;return ERR_NO_PATH;}
-  if(travelPaths.size>=256)travelPaths.clear();
-  travelPaths.set(creep.name,{tick:Game.time,key,path:result.path});
-  creep.memory.lastMove=follow(result.path);return creep.memory.lastMove;
+  const origin=paths.origin(creep);
+  paths.remember(travelPaths,creep.id,{tick:Game.time,key,path:result.path,origin});
+  creep.memory.lastMove=follow(result.path,origin);return creep.memory.lastMove;
 }
 /** Local work movement. A stranded remote crew can backtrack to its sponsor.
  * @param {Creep} creep @param {RoomPosition} target @param {number} range @param {BotMemory} memory
