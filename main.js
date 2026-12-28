@@ -132,7 +132,8 @@ module.exports.loop = function loop() {
   }
   // The engine can expose new spawns this tick. Rebuild before crew and
   // industry reconciliation so reservations include newly accepted bodies.
-  snapshot.indexHomes(Object.values(Game.creeps));
+  const afterSpawning = Object.values(Game.creeps);
+  snapshot.indexHomes(afterSpawning);
   // Reserve approved crews before allocating or dispatching optional regional deliveries.
   for(const colony of colonies)runtime.guard(memory,`operations:${colony.room.name}`,()=>
     operations.update(colony,memory,memory.colonies[colony.room.name],deliveries));
@@ -214,5 +215,5 @@ module.exports.loop = function loop() {
       return next;
     });
   }
-  cpu.finish(memory, actors.length);
+  cpu.finish(memory, actors.length, afterSpawning.length);
 };

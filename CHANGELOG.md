@@ -6,7 +6,7 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [0.3.187]
 
-- Publish Phase 2 as v0.3. Workers, carriers, scouts and defenders retain assignments through travel and resets. The bot archives CPU measurements for unattended comparisons.
+- Publish Phase 2 as v0.3. Workers, carriers, scouts and defenders retain assignments through travel and resets. The bot archives CPU measurements for unattended comparisons and counts same-tick spawns in the ending roster.
 
 [PR #187](https://github.com/azcoigreach/stranger-enclave/pull/187)
 

@@ -129,3 +129,15 @@ test('main loop reuses the last reading and the pre-spawn roster without profili
   assert.ok(w.sum>m.observation.current.ordinary.cpu+m.observation.current.regional.cpu);
   assert.equal(m.profileTicks,undefined);
 });
+
+test('a spawn visible during the tick changes only the ending roster',()=>{
+  const h=harness(), {room,spawn}=h.addRoom();
+  spawn.spawnCreep=(_body,name,opts)=>{
+    if(!opts?.dryRun) h.addWorker(room,name).spawning=true;
+    return 0;
+  };
+  h.tick();
+  const w=h.Memory.enclave.cpu.history.current;
+  assert.equal(Object.keys(h.Game.creeps).length,1);
+  assert.deepEqual([w.creepsStart,w.creepsEnd],[0,1]);
+});

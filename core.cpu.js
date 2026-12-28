@@ -350,8 +350,8 @@ function scheduler(memory) {
   return schedule;
 }
 
-/** @param {BotMemory} memory @param {number} creeps */
-function finish(memory, creeps = 0) {
+/** @param {BotMemory} memory @param {number} creeps @param {number} [endCount] */
+function finish(memory, creeps = 0, endCount = creeps) {
   const profiled = !!profile;
   if(profile){
     const start=Game.cpu.getUsed();
@@ -380,7 +380,7 @@ function finish(memory, creeps = 0) {
   const sample = memory.samples[memory.samples.length - 1];
   if (sample?.tick === Game.time) sample.cpu = used;
   if (memory.cpu) history.record(memory.cpu, used, ownedRooms, creeps,
-    memory.pixels?.lastGenerated === Game.time, profiled);
+    memory.pixels?.lastGenerated === Game.time, profiled, endCount);
 }
 
 /** Detect topology and mission changes, never per-transfer stock noise.
