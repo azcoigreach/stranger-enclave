@@ -11,7 +11,7 @@ function observe(room,info){
   if(room.controller?.my)return;
   const structures=room.find(FIND_STRUCTURES);
   info.campaignSurvey={tick:Game.time,safeUntil:room.controller?.safeMode?Game.time+room.controller.safeMode:0,
-    towers:structures.filter(s=>s.structureType===STRUCTURE_TOWER).map(t=>({x:t.pos.x,y:t.pos.y,energy:t.store.energy})),
+    towers:structures.filter(s=>s.structureType===STRUCTURE_TOWER).map(t=>({x:t.pos.x,y:t.pos.y,energy:t.store.energy,active:t.isActive?.()===false?false:undefined})),
     barriers:structures.filter(s=>s.structureType===STRUCTURE_RAMPART||s.structureType===STRUCTURE_WALL)
       .map(s=>({x:s.pos.x,y:s.pos.y,hits:s.hits})),
     spawns:structures.filter(s=>s.structureType===STRUCTURE_SPAWN).map(s=>({x:s.pos.x,y:s.pos.y,hits:s.hits,ready:s.spawning?.remainingTime||0})),

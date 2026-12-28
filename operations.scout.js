@@ -39,11 +39,12 @@ function step(creep,memory,state,cancelled){
   survey.progress(creep,memory);
   const track=cm.surveyTrack;
   if(track&&track.recovery?.action!=='BACKTRACK')delete track.recovery;
-  if((here!==home||!creep.room.controller?.my)&&info&&!intel.safe(info,username,false)){
+  const danger=require('operations.risk').watch(creep,memory);
+  const campaign=state.leases[here]?.scout===creep.name&&state.leases[here].kind==='campaign'&&memory.campaign?.recon===here;
+  if((here!==home||!creep.room.controller?.my)&&info&&(danger||!routes.scoutThrough(info,username)||(campaign&&!intel.safe(info,username,false)))){
     if(track){delete track.recovery;delete track.pendingReturn;}
     const entry=cm.surveyTrack?.crossings.slice(-1)[0];
-    const campaign=state.leases[here]?.scout===creep.name&&state.leases[here].kind==='campaign'&&memory.campaign?.recon===here;
-    const armed=!!(info.npc||info.hostiles?.some(require('defense.threat').armedProfile)||info.campaignSurvey?.towers.some(t=>t.energy>=10));
+    const armed=!!(info.npc||info.hostiles?.some(require('defense.threat').armedProfile)||require('operations.risk').tower(info));
     let delay=500;
     if(campaign){
       if(armed){
@@ -58,7 +59,11 @@ function step(creep,memory,state,cancelled){
       const distances=survey.distances(memory,[here],state.edges);
       refuge=Object.keys(distances).filter(n=>routes.canReturn(here,n,memory)).sort((a,b)=>distances[a]-distances[b])[0];
     }
-    cm.task='SCOUT_RETREAT';if(refuge)movement.travel(creep,refuge,memory,true);return;
+    cm.task='SCOUT_RETREAT';
+    const result=refuge?movement.travel(creep,refuge,memory,true):ERR_NO_PATH;
+    if(danger&&result!==OK&&!creep.fatigue)
+      require('defense.movement').disengage(creep,creep.room.find(FIND_HOSTILE_CREEPS));
+    return;
   }
   let target=cm.targetRoom;
   const lease=target&&state.leases[target];
@@ -152,13 +157,13 @@ function step(creep,memory,state,cancelled){
 // expiry among adjacent directions after combining all blocks on each.
 /** @param {Creep} creep @param {BotMemory} m @param {string} [destination] */
 function nextCheck(creep,m,destination){
-  const here=creep.room.name,user=intel.username();
+  const here=creep.room.name;
   let earliest=Infinity;
   for(const to of destination?[destination]:Object.values(Game.map.describeExits(here)||{})){
     if(!routes.transit(to,m))continue;
     const edge=here+'/'+to,info=m.intel[to];
     const end=Math.max(m.survey?.edges[edge]||0,creep.memory.scoutBlockedExits?.[edge]||0,
-      info?.unsafeUntil||0,info?.reservation&&info.reservation!==user?info.reservationUntil||0:0);
+      info?.unsafeUntil||0);
     if(end>Game.time)earliest=Math.min(earliest,end);
   }
   return earliest===Infinity?undefined:earliest;

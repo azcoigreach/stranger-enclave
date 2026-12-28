@@ -5,6 +5,7 @@ const cpu=require('core.cpu');
 const territory = require('territory.policy');
 const intel = require('territory.intel');
 const routes=require('territory.routes');
+const risk=require('operations.risk');
 const yielding=require('movement.yield');
 /** @type {Map<string,{tick:number,key:string,origin:number,waiting:boolean,path:RoomPosition[]}>} */ const travelPaths=new Map();
 
@@ -53,7 +54,7 @@ function travel(creep,destination,memory,scout = false) {
   // Physical cooldowns must not trap an endangered scout. Retry only the
   // emergency withdrawal, with every geography and threat check still active.
   if(!path&&scout&&creep.memory.task==='SCOUT_RETREAT'&&memory.intel[here]&&
-      !intel.safe(memory.intel[here],intel.username(),false))
+      !routes.scoutThrough(memory.intel[here],intel.username()))
     path=route(here,destination,memory,home,true,memory.survey?.edges);
   if (!path || !path.length) { creep.memory.task = path ? 'AT_DESTINATION' : 'NO_SAFE_ROUTE'; return ERR_NO_PATH; }
   const next = path[0].room;
@@ -80,7 +81,7 @@ function backtrack(creep,from,memory){
   if(creep.memory.role!=='scout'||!routes.transit(from,memory)||
     !Object.values(Game.map.describeExits(here)||{}).includes(from)||
     (memory.survey?.edges[edge]||0)>Game.time||(creep.memory.scoutBlockedExits?.[edge]||0)>Game.time||
-    !intel.safe(memory.intel[from],intel.username(),false))return ERR_NO_PATH;
+    !memory.intel[from]||!routes.scoutThrough(memory.intel[from],intel.username()))return ERR_NO_PATH;
   if(yielding.held(creep))return OK;
   if(creep.fatigue){creep.memory.moveReason='FATIGUE';return ERR_TIRED;}
   return walk(creep,new RoomPosition(25,25,from),23,memory,true);
@@ -102,11 +103,15 @@ function walk(creep,target,range,memory,scout=false){
 function execute(creep,target,range,memory,scout=false){
   const next=target.roomName;
   creep.memory.moveGoal={x:target.x,y:target.y,roomName:next,range,tick:Game.time};
-  const key=`${creep.memory.role}/${scout}/${creep.room.name}:${next}/${target.x}/${target.y}/${range}`,saved=travelPaths.get(creep.id);
+  const visible=creep.memory.role==='scout'?
+    risk.hazards(memory.intel[creep.room.name])+'|'+risk.hazards(memory.intel[next]):'';
+  const danger=visible.length>1;
+  const key=`${creep.memory.role}/${scout}/${creep.room.name}:${next}/${target.x}/${target.y}/${range}/${visible}`,saved=travelPaths.get(creep.id);
   /** @param {RoomPosition[]} steps @param {number} start @param {boolean} [cached] */
   const follow=(steps,start,cached=false)=>{
     const at=steps.findIndex(p=>p.roomName===creep.pos.roomName&&p.x===creep.pos.x&&p.y===creep.pos.y),step=steps[at+1];
     if(!step||(at<0&&paths.origin(creep)!==start))return ERR_NOT_FOUND;
+    if(creep.memory.role==='scout'&&risk.exposed(memory.intel[step.roomName],step))return ERR_NOT_FOUND;
     if(cached && paths.blocked(Game.rooms[step.roomName],step))return ERR_NOT_FOUND;
     if(step.roomName===creep.room.name){
       if(yielding.denied(creep,step)){creep.memory.moveReason='WAIT_TRAFFIC';return ERR_BUSY;}
@@ -124,9 +129,9 @@ function execute(creep,target,range,memory,scout=false){
   };
   if(saved && saved.key===key && Game.time>=saved.tick && Game.time-saved.tick<=config.intervals.tilePath){
     const wait=paths.waiting(creep,saved);
-    // Empty entries represent budget exhaustion only, never a closed exit.
+    // A masked or exhausted search cannot establish a closed exit.
     if(!saved.path.length&&wait){
-      creep.memory.moveReason='SEARCH_LIMIT';creep.memory.lastMove=ERR_BUSY;return ERR_BUSY;
+      creep.memory.moveReason=danger?'WAIT_DANGER':'SEARCH_LIMIT';creep.memory.lastMove=ERR_BUSY;return ERR_BUSY;
     }
     if(saved.path.length&&(!saved.waiting||wait)){
       const result=follow(saved.path,saved.origin,true);
@@ -142,10 +147,10 @@ function execute(creep,target,range,memory,scout=false){
   let result=search(creep.pos,target,range,true,undefined,creep,urgent?config.movementOps.travel:config.movementOps.detour);
   // A transient mining claim cannot establish a structural route failure.
   // The step check above still protects claimed tiles on this static fallback.
-  if(result.incomplete)result=search(creep.pos,target,range);
-  if(result.incomplete&&result.ops>=config.movementOps.travel){
+  if(result.incomplete)result=search(creep.pos,target,range,false,undefined,creep.memory.role==='scout'?creep:undefined);
+  if(result.incomplete&&(danger||result.ops>=config.movementOps.travel)){
     paths.remember(travelPaths,creep.id,{tick:Game.time,key,path:[],origin,waiting:true});
-    creep.memory.moveReason='SEARCH_LIMIT';creep.memory.lastMove=ERR_BUSY;return ERR_BUSY;
+    creep.memory.moveReason=danger?'WAIT_DANGER':'SEARCH_LIMIT';creep.memory.lastMove=ERR_BUSY;return ERR_BUSY;
   }
   if(result.incomplete || !result.path.length){
     if(scout&&creep.memory.role==='scout'&&Game.rooms[next]&&territory.contains(next,memory.block))
@@ -188,7 +193,11 @@ function search(origin,target,range,occupied=false,slots,traveler,maxOps=config.
         }
         for (const s of [...room.find(FIND_SOURCES),...room.find(FIND_MINERALS)]) matrix.set(s.pos.x,s.pos.y,255);
         if (room.controller) matrix.set(room.controller.pos.x,room.controller.pos.y,255);
-        if(traveler && name===traveler.room.name)yielding.avoid(traveler,matrix);
+        if(traveler?.memory.role==='scout'){
+          risk.mask(Memory.enclave?.intel[name],matrix);
+          if(name===origin.roomName)risk.crossing(name,target.roomName,Memory.enclave?.intel[target.roomName],matrix);
+        }
+        if(occupied&&traveler && name===traveler.room.name)yielding.avoid(traveler,matrix);
         if(occupied)for(const c of [...room.find(FIND_CREEPS),...room.find(FIND_POWER_CREEPS),...require('colony.snapshot').present(name)]){
           if(c.pos.roomName!==origin.roomName||c.pos.x!==origin.x||c.pos.y!==origin.y)matrix.set(c.pos.x,c.pos.y,255);
         }
