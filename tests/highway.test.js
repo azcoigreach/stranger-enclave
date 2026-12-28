@@ -766,3 +766,244 @@ test('shared danger and fresh private evidence both override the older approach'
   assert.equal(pair[0].memory.task,'SCOUT_BACKTRACK');
   assert.equal(pair[1].memory.task,'SCOUT_WAIT_ROUTE');
 });
+
+function freightWorld(){
+  const [origin,via,trunk,end]=south;
+  const w=world(south,[origin,end]),{h,m,home,visit}=w;
+  south.slice(1).forEach(visit);
+  let searches=0;
+  h.context.PathFinder.search=(from,{pos})=>{
+    searches++;
+    return {incomplete:false,path:[position(17,18,from.roomName),position(22,22,pos.roomName)],cost:2};
+  };
+  h.Game.rooms[trunk].getTerrain=()=>({get:()=>2});
+  h.Game.rooms[via].find(h.constants.FIND_STRUCTURES).push({structureType:'road',pos:position(22,22,via)});
+  const hub=position(22,21,origin),target=position(22,21,end);
+  const c=h.addWorker(home,'freight');
+  Object.assign(c.memory,{role:'remoteHauler',targetRoom:end,travelBlocked:{[origin+'/'+end]:60},freightWait:3});
+  const service=h.load('movement.transport');
+  const quote=cost=>service.quote(c,m,hub,target,cost);
+  return {...w,c,hub,target,quote,service,tiles:()=>searches};
+}
+
+test('asymmetric highway freight prices both directions and reuses static trunk geometry only',()=>{
+  const {c,quote,tiles,h,m,service,hub}=freightWorld();
+  const q=quote({escortRate:0.5,lossProbability:0.1});
+  assert.deepEqual(Array.from(q.empty,s=>s.to),south.slice(1,4));
+  assert.deepEqual(Array.from(q.loaded,s=>s.to),[south[0]]);
+  assert.equal(q.empty[0].road,1);assert.equal(q.empty[1].swamp,1);
+  assert.equal(q.congestion,3);assert.equal(q.predicted,50);assert.equal(q.loss,25);
+  assert.equal(q.escort,q.ticks/2);assert.equal(q.repair,0.03);
+  assert.equal(q.net,50-q.replacement-q.escort-q.repair-25);
+  assert.equal(tiles(),4);
+  const other=h.addWorker(c.room,'other');
+  Object.assign(other.memory,{role:'remoteHauler',targetRoom:south[4],travelBlocked:c.memory.travelBlocked});
+  const q2=service.quote(other,m,hub,position(20,25,south[4]));
+  assert.ok(q2);assert.equal(q2.congestion,0);assert.equal(tiles(),7); // two outward crossings and one return were shared
+  assert.ok(!quote({expires:h.Game.time+q.ticks}));
+  c.ticksToLive=q.ticks;assert.ok(!quote());
+});
+
+test('live Keeper evidence, a missed crossing, loss of vision and expiring intel invalidate freight',()=>{
+  const {h,m,c,quote,service,exits}=freightWorld(),q=quote();
+  assert.ok(service.valid(c,m,q,false));
+  const info=m.intel[south[2]];
+  info.npc=true;assert.ok(!service.valid(c,m,q,false));assert.ok(!quote());delete info.npc;
+  c.memory.travelBlocked[south[3]+'/'+south[0]]=100;
+  assert.ok(!service.valid(c,m,q,false));assert.equal(quote().loaded.length,3);
+  delete c.memory.travelBlocked[south[3]+'/'+south[0]];
+  delete h.Game.rooms[south[2]];assert.ok(!service.valid(c,m,q,false));
+  info.lastSeen=h.Game.time-499;assert.ok(!quote());info.lastSeen=h.Game.time;
+  delete exits[south[1]][3];assert.ok(!quote());
+});
+
+test('only recurring supply and remote collection can quote a civilian corridor',()=>{
+  const {c,quote,h,target}=freightWorld();
+  for(const role of ['scout','defender','keeperHauler','salvageHauler','deposit','powerBank','reliefCarrier']){
+    c.memory.role=role;assert.ok(!quote(),role);
+  }
+  c.memory.role='supply';assert.ok(!quote());
+  h.Game.rooms[target.roomName].controller={my:true};
+  const q=quote({amount:35});
+  assert.equal(q.loaded.length,3);assert.equal(q.empty.length,1);
+  assert.equal(q.pickup.roomName,south[0]);assert.equal(q.hub.roomName,target.roomName);
+  assert.equal(q.predicted,35);
+});
+
+test('failed physical preflight tries a directed detour without blacklisting the reverse',()=>{
+  const {h,c,m,service,hub,target}=freightWorld();
+  delete c.memory.travelBlocked;
+  // Independently observed inner wall. The low operation count alone
+  // cannot prove that the crossing is physically blocked.
+  const walls=h.Game.rooms[south[3]].find(h.constants.FIND_STRUCTURES);
+  for(let y=1;y<=48;y++)walls.push({structureType:'constructedWall',pos:position(1,y,south[3])});
+  const normal=h.context.PathFinder.search;
+  h.context.PathFinder.search=(from,goal)=>from.roomName===south[0]&&goal.pos.roomName===south[3]
+    ? {path:[],incomplete:true,ops:42}:normal(from,goal);
+  assert.equal(service.dispatch(c,m,hub,target),false);
+  walls.length=0;h.Game.time++;
+  assert.equal(service.dispatch(c,m,hub,target),true);
+  assert.equal(c.memory.corridor.empty.length,3);
+  assert.equal(c.memory.corridor.loaded.length,1);
+});
+
+test('exhaustion backs off at the same tile without creating a blocked crossing',()=>{
+  const {h,c,m,service,hub,target}=freightWorld();
+  delete c.memory.travelBlocked;
+  const normal=h.context.PathFinder.search;
+  let calls=0;
+  h.context.PathFinder.search=()=>{calls++;return {path:[],incomplete:true,ops:h.load('core.config').movementOps.detour};};
+  for(let t=0;t<3;t++){assert.equal(service.dispatch(c,m,hub,target),false);h.Game.time++;}
+  assert.equal(calls,1);assert.equal(c.memory.travelBlocked,undefined);
+  h.context.PathFinder.search=normal;h.Game.time+=h.load('core.config').intervals.trafficRetry;
+  assert.equal(service.dispatch(c,m,hub,target),true);assert.equal(c.memory.corridor.empty.length,1);
+});
+
+test('an updated receiving point and damaged movement parts invalidate previous costs',()=>{
+  const {c,m,service,hub,target}=freightWorld();
+  c.body.push({type:'move',hits:100});
+  assert.ok(service.dispatch(c,m,hub,target));
+  const previous=c.memory.corridor;
+  c.body[2].hits=0;
+  assert.equal(service.valid(c,m,previous,false),false);
+  const changed=position(30,25,hub.roomName);
+  assert.ok(service.proceed(c,m,changed,target));
+  assert.equal(c.memory.corridor.hub.x,30);
+  assert.ok(c.memory.corridor.ticks>previous.ticks);
+});
+
+test('changing a road or closing a public rampart reprices an in-flight quote',()=>{
+  const {h,m,c,service,hub,target}=freightWorld();
+  assert.ok(service.dispatch(c,m,hub,target));
+  const first=c.memory.corridor;
+  const structures=h.Game.rooms[south[1]].find(h.constants.FIND_STRUCTURES);
+  h.Game.time++;assert.ok(service.valid(c,m,first,false));
+  structures.splice(0,1,{structureType:'rampart',isPublic:true,pos:position(22,22,south[1])});
+  h.Game.time++;assert.equal(service.valid(c,m,first,false),false);
+  assert.ok(service.proceed(c,m,hub,target));
+  const next=c.memory.corridor;
+  assert.equal(next.empty[0].road,0);assert.equal(next.repair,0);
+  structures[0].isPublic=false;h.Game.time++;
+  assert.equal(service.valid(c,m,next,false),false);
+});
+
+test('pickup requires enough ticks to clear fatigue before the loaded return',()=>{
+  const {c,m,service,h,hub,target}=freightWorld();
+  c.room=h.Game.rooms[target.roomName];c.pos=target;
+  c.ticksToLive=10;assert.ok(service.canLoad(c,m,hub));
+  c.fatigue=2;assert.equal(service.canLoad(c,m,hub),false);
+  c.ticksToLive=500;m.intel[hub.roomName].lastSeen=h.Game.time-490;
+  assert.equal(service.canLoad(c,m,hub),false);
+});
+
+test('a recalled collector clears the home exit before waiting out a Keeper interruption',()=>{
+  const {h,c,m,home,hub,target}=freightWorld();
+  home.storage={my:true,id:'bank',pos:hub};
+  c.pos=position(24,49,home.name);
+  const source=m.intel[target.roomName].sources[0];
+  c.memory.sourceId=source.id;
+  m.colonies[home.name].expansion={remotes:[{room:target.roomName,sourceId:source.id,reason:'ACTIVE'}]};
+  const room=h.Game.rooms[target.roomName];
+  room.find(h.constants.FIND_DROPPED_RESOURCES).push({amount:50,resourceType:'energy',pos:position(source.x,source.y,target.roomName)});
+  m.intel[south[2]].npc=true;
+  h.reset();h.context.PathFinder.search=()=>({incomplete:false,path:[position(24,48,home.name)]});
+  h.load('operations.roles').run(c,h.Memory.enclave,new Map());
+  assert.equal(c.calls[0]?.path?.[0]?.y,48);
+  assert.equal(c.calls[0].path[0].roomName,home.name);
+});
+
+test('ordinary steps reuse the proof but displacement must be repriced before dispatch',()=>{
+  const {h,c,m,hub,target,service,tiles}=freightWorld();
+  assert.ok(service.dispatch(c,m,hub,target));
+  const q=c.memory.corridor;
+  c.pos=position(17,18,c.room.name);h.Game.time++;
+  assert.ok(service.proceed(c,m,hub,target));assert.equal(tiles(),4);
+  c.pos=position(37,30,c.room.name);h.Game.time++;
+  c.ticksToLive=q.ticks+1;
+  const normal=h.context.PathFinder.search;
+  h.context.PathFinder.search=(from,goal)=>from.x===37?
+    {incomplete:false,path:[...Array.from({length:45},()=>position(23,21,from.roomName)),position(22,22,goal.pos.roomName)]}:normal(from,goal);
+  assert.equal(service.proceed(c,m,hub,target),false);
+  assert.equal(c.memory.corridor,undefined);
+  assert.equal(c.memory.task,'WAIT_ROUND_TRIP');
+});
+
+test('a loaded carrier with insufficient life for a changed return must salvage locally',()=>{
+  const {h,m,home,c,hub,target,service}=freightWorld();
+  const {store}=require('./harness');
+  home.storage={id:'original',my:true,pos:hub,store:store(0,1000)};
+  assert.ok(service.dispatch(c,m,hub,target));
+  c.room=h.Game.rooms[target.roomName];c.pos=target;c.store.energy=50;
+  c.room.controller={my:true};
+  c.room.storage={id:'nearby',my:true,pos:position(21,21,c.room.name),store:store(0,1000)};
+  assert.ok(service.canLoad(c,m,hub));
+  c.memory.travelBlocked[target.roomName+'/'+home.name]=100;
+  c.ticksToLive=12;
+  h.Game.time++;h.reset();
+  h.context.PathFinder.search=(from,{pos})=>({incomplete:false,path:[position(17,18,from.roomName),position(22,22,pos.roomName)]});
+  const held=new Map();h.load('operations.roles').run(c,h.Memory.enclave,held);
+  assert.equal(c.memory.recoveryHub,target.roomName);
+  assert.equal(c.calls[0]?.action,'transfer');
+  assert.equal(c.calls[0]?.target.id,'nearby');
+  assert.equal(held.get('nearby'),50);
+});
+
+test('a truncated static search below the operation cap cannot establish a closed exit',()=>{
+  const {h,c,m,service,hub,target}=freightWorld();
+  delete c.memory.travelBlocked;
+  // Only a diagonal step off the entry tile remains possible.
+  h.Game.rooms[target.roomName].getTerrain=()=>({get:(x,y)=>x===0&&y!==22||x===1&&y!==23?1:0});
+  const normal=h.context.PathFinder.search;
+  h.context.PathFinder.search=()=>({incomplete:true,path:[position(28,21,c.room.name)],ops:42});
+  assert.equal(service.dispatch(c,m,hub,target),false);
+  assert.equal(c.memory.travelBlocked,undefined);
+  h.context.PathFinder.search=normal;
+  h.Game.time+=h.load('core.config').intervals.trafficRetry;
+  assert.ok(service.dispatch(c,m,hub,target));
+  assert.equal(c.memory.corridor.empty.length,1);
+});
+
+test('unsafe pickup denies collection but does not trap a load in the same room',()=>{
+  const {c,h,m,service,hub,target}=freightWorld();
+  c.room=h.Game.rooms[target.roomName];c.pos=target;
+  assert.ok(service.canLoad(c,m,hub));
+  m.intel[target.roomName].npc=true;
+  assert.equal(service.canLoad(c,m,hub),false);
+  c.store.energy=50;
+  assert.ok(service.returnable(c,m,hub));
+  m.intel[target.roomName].npc=false;m.intel[target.roomName].owner='other';
+  assert.equal(service.canLoad(c,m,hub),false);
+});
+
+test('engine fatigue excludes MOVE and empty CARRY, including broken propulsion',()=>{
+  const {c,quote}=freightWorld();
+  const first=quote();
+  assert.equal(first.loaded[0].ticks,4);
+  assert.equal(first.empty[0].ticks,2);
+  c.body.push({type:'move',hits:0},{type:'carry',hits:0});
+  const damaged=quote();
+  assert.equal(damaged.loaded[0].ticks,4);
+  assert.equal(damaged.empty[0].ticks,2);
+});
+
+test('danger in the current transit room invalidates both new and cached dispatch',()=>{
+  const {c,h,m,service,hub,target}=freightWorld();
+  c.room=h.Game.rooms[south[1]];c.pos=position(22,22,c.room.name);
+  assert.ok(service.dispatch(c,m,hub,target));
+  m.intel[c.room.name].npc=true;
+  assert.equal(service.valid(c,m,c.memory.corridor,false),false);
+  assert.equal(service.dispatch(c,m,hub,target),false);
+  c.store.energy=50;
+  assert.ok(service.returnable(c,m,hub));
+});
+
+test('an empty hauler crosses swamp without cargo fatigue and prices the full loaded trip',()=>{
+  const {c,h,quote}=freightWorld();
+  c.body=['carry','carry','move'].map(type=>({type,hits:100}));
+  h.Game.rooms[south[0]].getTerrain=()=>({get:()=>2});
+  const q=quote();
+  assert.equal(q.empty[1].swamp,1);
+  assert.equal(q.empty[1].ticks,2);
+  assert.equal(q.loaded[0].swamp,1);
+  assert.equal(q.loaded[0].ticks,12);
+});

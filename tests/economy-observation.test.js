@@ -219,3 +219,16 @@ test('legacy observation memory uses visible structures once and drops stale ide
   cs[0].structures=[];h.Game.time+=2;sample();
   assert.equal(report().from,h.Game.time); assert.equal(report().block.linkLoss,0);
 });
+
+test('a redirected remote transfer belongs to exactly one receiving room after reset and death',()=>{
+  const {h,a,b,sample}=world();
+  const c=h.addWorker(b.room,'stranded',50);
+  Object.assign(c.memory,{role:'remoteHauler',home:a.room.name,targetRoom:'W4N1',sourceId:'ore',recoveryHub:b.room.name});
+  sample();assert.equal(h.Memory.enclave.observation.current.rooms[b.room.name].routes.ore,undefined);
+  delete h.Game.creeps[c.name];h.reset();h.Game.time++;
+  b.room.getEventLog=()=>[{objectId:c.id,event:12,data:{resourceType:'energy',amount:42}}];
+  sample();sample();
+  const rows=h.Memory.enclave.observation.current.rooms;
+  assert.equal(rows[b.room.name].routes.ore.delivered,42);
+  assert.equal(rows[a.room.name].routes.ore,undefined);
+});

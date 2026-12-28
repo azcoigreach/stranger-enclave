@@ -2,6 +2,7 @@
 const routes=require('territory.routes');
 const mission=require('expansion.mission');
 const movement=require('movement.remote');
+const freight=require('movement.transport');
 const intel=require('territory.intel');
 /** @param {ColonyRecord | undefined} record */
 function developmentReserve(record){
@@ -100,14 +101,22 @@ function request(colony,memory){
   if(!extraWave && m.remaining<600)return null;
   return {role,body,targetRoom:m.target,priority:5,reason:'CHILD_SUPPORT'};
 }
-/** @param {Creep} c @param {BotMemory} memory */
-function run(c,memory){
-  const m=memory.claimMission;if(!m||c.memory.missionId!==m.id||!routes.destination(m.target,memory)){movement.recall(c,memory);return;}
+/** @param {Creep} c @param {BotMemory} memory @param {Map<string,number>} reservations */
+function run(c,memory,reservations=new Map()){
   if(c.spawning)return;
+  const supply=c.memory.role==='supply',m=memory.claimMission;
+  const recall=()=>{
+    if(!supply||!freight.recover(c,memory,reservations))movement.recall(c,memory);
+  };
+  if(supply&&freight.enterHub(c,memory))return;
+  if(supply&&c.memory.recoveryHub&&freight.recover(c,memory,reservations))return;
+  if(!m||c.memory.missionId!==m.id||!routes.destination(m.target,memory)){recall();return;}
   const stage=m.child,room=Game.rooms[m.target],home=Game.rooms[m.home];
-  if(!stage||!room?.controller?.my||!home?.storage)return;
+  if(!stage||!room?.controller?.my||!home?.controller?.my||!home.storage){if(supply)recall();return;}
+  const landing=memory.intel[m.target]?.claimSurvey?.site;
+  const target=landing?new RoomPosition(landing.x,landing.y,m.target):room.controller.pos;
   const cargo=c.store.energy;
-  if(stage.reason==='SUPPLY_ROUTE_BLOCKED'){if(c.room.name!==m.target)movement.recall(c,memory);return;}
+  if(stage.reason==='SUPPLY_ROUTE_BLOCKED'){if(c.room.name!==m.target||supply)recall();return;}
   if(c.memory.role==='supply' && !cargo){
     if(Object.values(Game.spawns).some(s=>s.room.name===m.target)){
       if(c.room.name!==m.target)mission.travel(c,memory,m.target);
@@ -116,13 +125,19 @@ function run(c,memory){
     if(c.room.name!==m.home){mission.travel(c,memory,m.home);return;}
     if(stage.reason==='SPONSOR_RESERVE_LOW')return;
     const amount=Math.min(m.remaining,c.store.getFreeCapacity(RESOURCE_ENERGY),Math.max(0,home.storage.store.energy-mission.sponsorFloor(home)-developmentReserve(memory.colonies[m.home])));
-    if(amount<=0)return;
+    if(amount<=0||!freight.dispatch(c,memory,home.storage.pos,target,amount))return;
     const result=c.withdraw(home.storage,RESOURCE_ENERGY,amount);
     if(result===OK){m.remaining-=amount;memory.colonies[m.home].claimReserve=m.remaining;}
     act(c,home.storage,1,result,memory);return;
   }
-  if(c.room.name!==m.target){mission.travel(c,memory,m.target);return;}
+  if(c.room.name!==m.target){
+    if(!supply){mission.travel(c,memory,m.target);return;}
+    if(!freight.proceed(c,memory,home.storage.pos,target)||
+       movement.travel(c,m.target,memory,false,target)===ERR_NO_PATH)recall();
+    return;
+  }
   if(c.memory.role==='supply'){
+    if(!freight.canDeliver(c,memory,home.storage.pos)){recall();return;}
     const p=Object.values(Game.creeps).filter(w=>w.room===room&&w.memory.missionId===m.id&&w.memory.role==='pioneer'&&w.store.getFreeCapacity(RESOURCE_ENERGY)>0).sort((a,b)=>a.store.energy-b.store.energy)[0];
     const recipient=p||Object.values(Game.creeps).find(w=>w.room===room && w.memory.home===m.target &&
       w.memory.role==='bootstrap' && w.store.getFreeCapacity(RESOURCE_ENERGY)>0);

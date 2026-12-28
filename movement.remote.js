@@ -46,8 +46,9 @@ function workGoal(creep,destination,memory){
 }
 /** Cross toward the work endpoint in walled remotes, or an interior tile for general travel.
  * @param {Creep} creep @param {string} destination @param {BotMemory} memory @param {boolean} scout
+ * @param {RoomPosition} [endpoint] Verified civilian freight endpoint.
  */
-function travel(creep,destination,memory,scout = false) {
+function travel(creep,destination,memory,scout = false,endpoint) {
   const home=creep.memory.home||'',here=creep.room.name;
   const blocked=scout?routes.scoutBlocks(memory,creep.memory):creep.memory.travelBlocked;
   let path=route(here,destination,memory,home,scout,blocked);
@@ -61,15 +62,15 @@ function travel(creep,destination,memory,scout = false) {
   if(yielding.held(creep))return OK;
   if(creep.fatigue){creep.memory.moveReason='FATIGUE';return ERR_TIRED;}
   if(!scout&&onBorder(creep.pos)&&territory.highway(creep.room.name,memory.block))return enterRoom(creep,memory);
-  const reopened=require('operations.passage').follow(creep,destination,memory);
+  const reopened=endpoint?undefined:require('operations.passage').follow(creep,destination,memory);
   if(reopened!==undefined)return reopened;
-  const goal=workGoal(creep,next,memory);
+  const goal=endpoint?.roomName===next?endpoint:workGoal(creep,next,memory);
   const target=goal||new RoomPosition(25,25,next),range=goal?1:23;
   const result=walk(creep,target,range,memory,scout);
   if(!scout&&result===ERR_NO_PATH&&creep.memory.moveReason==='NO_COMPLETE_ROUTE'){
     const failures=creep.memory.travelBlocked||={};
     for(const edge of Object.keys(failures))if(failures[edge]<=Game.time)delete failures[edge];
-    failures[here+'/'+next]=Game.time+25;
+    failures[here+'/'+next]=Game.time+config.intervals.transportRetry;
   }
   return result;
 }
@@ -275,4 +276,4 @@ function park(creep,anchor,memory,rendezvous=false){
     else approach(creep,target,0,memory);
   }
 }
-module.exports = {recall,route,travel,backtrack,enterRoom,approach,distance,park};
+module.exports = {search,onBorder,recall,route,travel,backtrack,enterRoom,approach,distance,park};

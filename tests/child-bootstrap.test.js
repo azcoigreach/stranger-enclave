@@ -59,3 +59,39 @@ test('a marginal independent child reports its continuing local energy deficit',
  rec.economy.lastWindow.harvested=2000;w.h.load('expansion.bootstrap').supportNeeds(colony,rec);
  assert.equal(rec.independence.importNeedPerTick,0);
 });
+
+test('supply funding requires a viable empty return and cargo retreats on lost admission',()=>{
+  const {h,home,child,m,update}=scenario(),{position}=require('./harness');
+  home.room.storage.pos=position(24,24,home.room.name);
+  const c=h.addWorker(home.room,'supply');
+  Object.assign(c.memory,{role:'supply',missionId:'funded',targetRoom:child.room.name});
+  const run=()=>h.load('expansion.bootstrap').run(c,h.Memory.enclave);
+  const exits={W3N3:{3:'W2N3'},W2N3:{}};
+  h.Game.map.describeExits=n=>exits[n];
+  h.Game.map.findRoute=(a,b)=>[{room:b,exit:a==='W3N3'?3:7}];
+  h.context.PathFinder.search=(from,{pos})=>({incomplete:false,path:[position(22,22,pos.roomName)]});
+  update();run();assert.equal(c.calls.length,0);assert.equal(m.claimMission.remaining,15000);
+  exits.W2N3[7]='W3N3';run();assert.equal(c.calls[0].action,'withdraw');
+  assert.equal(m.claimMission.remaining,14950);
+  h.Game.time++;c.store.energy=50;c.calls=[];h.reset();
+  h.Memory.enclave.intel.W2N3.npc=true;run();
+  assert.equal(c.calls[0].action,'transfer');assert.equal(c.calls[0].target,home.room.storage);
+  assert.equal(h.Memory.enclave.claimMission.child.delivered,0);
+});
+
+test('supply at the child must recheck the empty return before handing off a load',()=>{
+  const {h,home,child,m,update}=scenario(),{position}=require('./harness');
+  home.room.storage.pos=position(24,24,home.room.name);
+  const c=h.addWorker(child.room,'carrier',50),p=h.addWorker(child.room,'builder');
+  Object.assign(c.memory,{role:'supply',home:home.room.name,missionId:'funded',targetRoom:child.room.name});
+  Object.assign(p.memory,{role:'pioneer',missionId:'funded'});
+  const exits={W3N3:{3:'W2N3'},W2N3:{7:'W3N3'}};
+  h.Game.map.describeExits=n=>exits[n];
+  h.Game.map.findRoute=(a,b)=>[{room:b,exit:a==='W3N3'?3:7}];
+  h.context.PathFinder.search=(from,{pos})=>({incomplete:false,path:[position(22,22,pos.roomName)]});
+  update();const run=()=>h.load('expansion.bootstrap').run(c,m);
+  delete exits.W2N3[7];run();
+  assert.equal(c.calls.length,0);assert.equal(m.claimMission.child.delivered,0);
+  exits.W2N3[7]=home.room.name;h.Game.time++;run();
+  assert.equal(c.calls[0].action,'transfer');assert.equal(c.calls[0].target,p);
+});
