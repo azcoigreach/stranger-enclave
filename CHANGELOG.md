@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.4.194]
+
 - Separate Keeper and center geography from roaming Invaders, lesser cores, strongholds, ruins and confirmed clearance in the territory report (#135).
+
+[PR #194](https://github.com/azcoigreach/stranger-enclave/pull/194)
 
 ## [0.4.193]
 
