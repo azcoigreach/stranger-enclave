@@ -144,7 +144,8 @@ function run(creep,memory,reservations,work = {}) {
     const drop=drops.find(r=>saved?.type==='COLLECT' && r.id===saved.target) ||
       drops.sort((a,b)=>creep.pos.getRangeTo(a)-creep.pos.getRangeTo(b) || a.id.localeCompare(b.id))[0];
     if (drop) {
-      if(!hub||creep.pos.inRangeTo(drop,1)&&!freight.canLoad(creep,memory,hub)){
+      if(!hub||(energy>0||creep.pos.inRangeTo(drop,1))&&!freight.canLoad(creep,memory,hub)){
+        work.assignments?.end(creep.name,'PREEMPTED');
         if(energy)creep.memory.working=true;
         creep.memory.task='REMOTE_RETREAT';retreat();return;
       }

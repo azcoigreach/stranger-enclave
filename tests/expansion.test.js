@@ -550,3 +550,60 @@ test('a stranded load is banked once at a safe alternate and never credited to t
   run();assert.equal(c.calls[0].target.id,'alt');assert.equal(op.delivered,0);
   c.store.energy=0;h.Game.time++;run();assert.equal(c.calls.length,1);
 });
+
+for(const deadline of ['lifetime','intel'])for(const reset of [false,true]){
+  test('partial load leaves on the last viable tick before '+deadline+' expiry, reset='+reset,()=>{
+    const {h,home,away,memory,role,activate}=setup();activate();
+    const c=role('partial','remoteHauler',away.room);
+    const bank=home.room.storage;
+    c.pos=position(21,20,away.room.name);
+    away.objects[h.constants.FIND_DROPPED_RESOURCES]=[
+      {id:'pile',amount:10,resourceType:'energy',pos:position(21,21,away.room.name)}];
+    h.Game.time=500;
+    const config=h.load('core.config').intervals;
+    // The fixture has one plain return step. Both deadlines are exclusive.
+    const left=1+config.transportSlack+2;
+    memory.intel[home.room.name].lastSeen=deadline==='intel'?h.Game.time+left-config.transportEvidence:h.Game.time;
+    memory.intel[away.room.name].lastSeen=h.Game.time;
+    c.ticksToLive=deadline==='lifetime'?left:500;
+    const run=()=>{
+      const held=new Map();
+      c.calls=[];h.load('operations.roles').run(c,h.Memory.enclave,held);return held;
+    };
+    assert.equal(run().get('pile'),10);
+    assert.equal(c.calls[0].action,'pickup');
+    assert.ok(c.memory.cargoRoute);
+    c.store.energy=10;h.Game.time++;c.ticksToLive--;
+    if(reset){
+      h.reset();
+      h.context.PathFinder.search=(from,goal)=>({incomplete:false,path:[position(27,26,goal.pos.roomName)]});
+    }
+    const held=run();
+    assert.equal(c.calls[0]?.action,'path');
+    assert.equal(c.calls[0].path.at(-1).roomName,home.room.name);
+    assert.ok(c.memory.working);
+    assert.equal(held.has('pile'),false);
+    c.room=home.room;c.pos=position(27,26,home.room.name);
+    h.Game.time++;c.ticksToLive--;
+    assert.equal(run().get(bank.id),10);
+    assert.equal(c.calls[0].action,'transfer');
+  });
+}
+
+test('a partial carrier releases a distant pile rather than spending its departure tick approaching',()=>{
+  const {h,home,away,memory,role,activate}=setup();activate();
+  const c=role('partial','remoteHauler',away.room);
+  c.pos=position(24,20,away.room.name);c.store.energy=12;
+  c.ticksToLive=h.load('core.config').intervals.transportSlack+2;
+  away.objects[h.constants.FIND_DROPPED_RESOURCES]=[
+    {id:'pile',amount:10,resourceType:'energy',pos:position(21,21,away.room.name)}];
+  const ended=[];
+  const assignments={taken:()=>false,stalled:()=>false,current:()=>({type:'COLLECT',target:'pile'}),
+    outstanding:()=>0,end:(name,reason)=>ended.push([name,reason])};
+  const held=new Map();
+  h.load('operations.roles').run(c,memory,held,{assignments});
+  assert.deepEqual(ended,[[c.name,'PREEMPTED']]);
+  assert.equal(held.size,0);
+  assert.equal(c.calls.length,1);
+  assert.equal(c.calls[0].path.at(-1).roomName,home.room.name);
+});
