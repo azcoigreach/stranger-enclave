@@ -42,8 +42,9 @@ function observe(room, memory) {
         !(s.structureType === STRUCTURE_RAMPART && s.my)) blocked.add(s.pos.y*50+s.pos.x);
   }
   const node=structures.find(s=>String(s.structureType)==='terminalNode');
+  const ruins=room.find(FIND_RUINS);
   const ruin=!node && typeof STRUCTURE_TERMINAL_NODE!=='undefined' &&
-    room.find(FIND_RUINS).find(r=>String(r.structure.structureType)==='terminalNode');
+    ruins.find(r=>String(r.structure?.structureType)==='terminalNode');
   memory.intel[room.name] = {
     terminalNode:node ? {x:node.pos.x,y:node.pos.y,hits:node.hits,active:node.isActive(),state:node.isActive()?'active':'regrowing'} :
       ruin ? {x:ruin.pos.x,y:ruin.pos.y,active:false,state:'ruin'} : undefined,
@@ -64,7 +65,7 @@ function observe(room, memory) {
     }).sort((a,b) => a.id.localeCompare(b.id)),
   };
   const info=memory.intel[room.name];
-  if(!controller?.my&&structures.some(s=>s.structureType===STRUCTURE_TOWER&&!s.my&&s.store.energy>=10&&s.isActive?.()!==false))
+  if(!controller?.my&&structures.some(s=>s.structureType===STRUCTURE_TOWER&&!s.my&&(s.store?.energy??10)>=10&&s.isActive?.()!==false))
     info.scoutTower=true;
   if(previous?.scoutIncident&&Game.time-previous.scoutIncident.tick<require('core.config').intervals.scoutEvidence)
     info.scoutIncident=previous.scoutIncident;
@@ -74,6 +75,7 @@ function observe(room, memory) {
     info.scoutPlayerUntil=info.unsafeUntil;
   else if(!npc&&!armed?.length&&previous?.scoutPlayerUntil===info.unsafeUntil)
     info.scoutPlayerUntil=previous?.scoutPlayerUntil;
+  require('territory.npc').observe(room,info,previous,memory.block,structures,ruins,blocked);
   // Transit vision supplies threat and exit evidence, never a work survey.
   if(!territory.contains(room.name,memory.block)){
     const walls=structures.filter(s=>s.structureType===STRUCTURE_WALL).map(s=>({x:s.pos.x,y:s.pos.y}));
@@ -90,7 +92,7 @@ function observe(room, memory) {
 }
 /** @param {IntelRecord} intel @param {string} username */
 function uncontested(intel, username) {
-  return !(intel.unsafeUntil && intel.unsafeUntil > Game.time) &&
+  return !intel.npcState?.roaming && !(intel.unsafeUntil && intel.unsafeUntil > Game.time) &&
     (!intel.owner || intel.owner === username) &&
     (!intel.reservation || intel.reservation === username || (intel.reservationUntil || 0) <= Game.time);
 }
@@ -106,7 +108,7 @@ function scoutDestination(intel, username) {
   if (!uncontested(intel, username)||intel.scoutTower) return false;
   if (!intel.npc) return true;
   return intel.kind === 'controller' && !intel.owner && Game.time - intel.lastSeen > 500 &&
-    intel.outpost?.kind === 'stronghold' && intel.outpost.lairs.length === 0;
+    (!intel.npcState||intel.npcState.phase==='lesser') && intel.outpost?.kind === 'stronghold' && intel.outpost.lairs.length === 0;
 }
 /** Game-owned objects reflect the current player even after the original colony is lost. */
 function username() {

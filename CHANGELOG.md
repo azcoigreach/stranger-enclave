@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Separate Keeper and center geography from roaming Invaders, lesser cores, strongholds, ruins and confirmed clearance in the territory report (#135).
+
 ## [0.4.193]
 
 - Let scouts pass harmless foreign rooms, avoid live weapon ranges and report directed loss evidence without changing worker permissions (#134).

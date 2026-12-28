@@ -16,6 +16,7 @@ module.exports = Object.freeze({
   profileLimit: 100,
   actorLimit: 24,
   failureKeyLimit: 160,
+  npcStructures: 32, // per structure type in one NPC observation
   movementOps: Object.freeze({local:1500, detour:4000, work:10000, travel:20000}),
   movementCacheSize: 256, // entries per path or route cache
   cpuSampleWindow: 100,
