@@ -42,7 +42,6 @@ function measure(start,target,range,m){
   if((exhausted.get(key)||0)>Game.time)return;
   const result=movement.search(start,target,range,false,undefined,undefined,config.movementOps.detour);
   const end=result.path[result.path.length-1];
-  if(result.incomplete&&result.ops<config.movementOps.detour)return null;
   if(result.incomplete||!end||end.roomName!==target.roomName){
     require('movement.cache').remember(exhausted,key,Game.time+timing.trafficRetry);
     return;
@@ -60,6 +59,30 @@ function measure(start,target,range,m){
   const data={tick:Game.time,segment,tiles,end:point(end),road,plain,swamp};
   require('movement.cache').remember(segments,key,data);
   return data;
+}
+
+/**
+ * A search budget cannot diagnose a wall. Independently inspect the inner
+ * row behind each visible opening. Even one diagonal escape keeps it open.
+ * @param {string} from @param {string} to */
+function sealed(from,to){
+  const room=Game.rooms[to];
+  if(!room)return false;
+  const {coordinates}=require('territory.policy'),a=coordinates(from),b=coordinates(to);
+  const terrain=room.getTerrain(),blocked=require('movement.cache').blocked;
+  const inward=(/** @type {number} */ i,/** @type {number} */ depth)=>({
+    x:a.x===b.x?i:a.x<b.x?depth:49-depth,
+    y:a.y===b.y?i:a.y<b.y?depth:49-depth
+  });
+  for(let i=1;i<=48;i++){
+    const edge=inward(i,0);
+    if(terrain.get(edge.x,edge.y)&TERRAIN_MASK_WALL)continue;
+    for(let j=Math.max(1,i-1);j<=Math.min(48,i+1);j++){
+      const p=inward(j,1);
+      if(!(terrain.get(p.x,p.y)&TERRAIN_MASK_WALL)&&!blocked(room,p))return false;
+    }
+  }
+  return true;
 }
 
 /** Each hop starts where the last actually ended. No reverse-path assumption.
@@ -84,9 +107,7 @@ function leg(c,m,start,target,loaded){
     const metric=measure(at,last?target:new RoomPosition(25,25,to),last?1:23,m);
     if(!metric){
       cm.freightStale=edge;
-      // Only a completed static search can exclude an exit. Never turn
-      // a clipped search into a closure, or publish an actor's failure.
-      if(metric===null){
+      if(sealed(from,to)){
         const blocked=cm.travelBlocked||={};
         for(const k in blocked)if(blocked[k]<=Game.time)delete blocked[k];
         blocked[edge]=Game.time+timing.transportRetry;

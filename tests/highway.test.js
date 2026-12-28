@@ -833,11 +833,15 @@ test('only recurring supply and remote collection can quote a civilian corridor'
 test('failed physical preflight tries a directed detour without blacklisting the reverse',()=>{
   const {h,c,m,service,hub,target}=freightWorld();
   delete c.memory.travelBlocked;
+  // Independently observed inner wall. The low operation count alone
+  // cannot prove that the crossing is physically blocked.
+  const walls=h.Game.rooms[south[3]].find(h.constants.FIND_STRUCTURES);
+  for(let y=1;y<=48;y++)walls.push({structureType:'constructedWall',pos:position(1,y,south[3])});
   const normal=h.context.PathFinder.search;
   h.context.PathFinder.search=(from,goal)=>from.roomName===south[0]&&goal.pos.roomName===south[3]
     ? {path:[],incomplete:true,ops:42}:normal(from,goal);
   assert.equal(service.dispatch(c,m,hub,target),false);
-  h.Game.time++;
+  walls.length=0;h.Game.time++;
   assert.equal(service.dispatch(c,m,hub,target),true);
   assert.equal(c.memory.corridor.empty.length,3);
   assert.equal(c.memory.corridor.loaded.length,1);
@@ -942,4 +946,19 @@ test('a loaded carrier with insufficient life for a changed return must salvage 
   assert.equal(c.calls[0]?.action,'transfer');
   assert.equal(c.calls[0]?.target.id,'nearby');
   assert.equal(held.get('nearby'),50);
+});
+
+test('a truncated static search below the operation cap cannot establish a closed exit',()=>{
+  const {h,c,m,service,hub,target}=freightWorld();
+  delete c.memory.travelBlocked;
+  // Only a diagonal step off the entry tile remains possible.
+  h.Game.rooms[target.roomName].getTerrain=()=>({get:(x,y)=>x===0&&y!==22||x===1&&y!==23?1:0});
+  const normal=h.context.PathFinder.search;
+  h.context.PathFinder.search=()=>({incomplete:true,path:[position(28,21,c.room.name)],ops:42});
+  assert.equal(service.dispatch(c,m,hub,target),false);
+  assert.equal(c.memory.travelBlocked,undefined);
+  h.context.PathFinder.search=normal;
+  h.Game.time+=h.load('core.config').intervals.trafficRetry;
+  assert.ok(service.dispatch(c,m,hub,target));
+  assert.equal(c.memory.corridor.empty.length,1);
 });
