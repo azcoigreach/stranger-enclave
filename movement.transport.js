@@ -13,7 +13,9 @@ function pos(p){return new RoomPosition(p.x,p.y,p.roomName);}
 /** Share only static geometry, never cargo, permissions, fatigue or deadlines.
  * @type {Map<string,{tick:number,end:TransportPoint,road:number,plain:number,swamp:number}>} */
 const segments=new Map();
-/** @type {Map<string,{tick:number,key:string,roads:Set<number>}>} */
+/** @type {Map<string,number>} */
+const exhausted=new Map();
+/** @type {Map<string,{tick:number,since:number,key:string,roads:Set<number>}>} */
 const layouts=new Map();
 /** @param {string} name @param {BotMemory} m */
 function layout(name,m){
@@ -25,7 +27,10 @@ function layout(name,m){
     if(s.structureType===STRUCTURE_ROAD)roads.add(tile);
     return s.structureType+tile+(s.structureType===STRUCTURE_RAMPART&&(s.my||s.isPublic)?'+':'');
   }).join(','):'unseen/'+m.intel[name]?.wallAccess?.signature;
-  const result={tick:Game.time,key,roads};layouts.set(name,result);return result;
+  // Keep full keys off creep Memory. A global reset starts new evidence
+  // and forces one fresh measurement before reusing a persisted quote.
+  const since=old&&old.key===key&&old.tick<Game.time?old.since:Game.time;
+  const result={tick:Game.time,since,key,roads};layouts.set(name,result);return result;
 }
 /** @param {RoomPosition} start @param {RoomPosition} target @param {number} range @param {BotMemory} m */
 function measure(start,target,range,m){
@@ -33,9 +38,14 @@ function measure(start,target,range,m){
   const key=[start.roomName,start.x,start.y,target.roomName,target.x,target.y,range,a.key,b.key].join('/');
   const saved=segments.get(key);
   if(saved&&Game.time>=saved.tick&&Game.time-saved.tick<timing.remoteRoute)return saved;
+  if((exhausted.get(key)||0)>Game.time)return;
   const result=movement.search(start,target,range,false,undefined,undefined,config.movementOps.detour);
   const end=result.path[result.path.length-1];
-  if(result.incomplete||!end||end.roomName!==target.roomName)return;
+  if(result.incomplete&&result.ops<config.movementOps.detour)return null;
+  if(result.incomplete||!end||end.roomName!==target.roomName){
+    require('movement.cache').remember(exhausted,key,Game.time+timing.trafficRetry);
+    return;
+  }
   let road=0,plain=0,swamp=0;
   for(const step of result.path){
     const room=Game.rooms[step.roomName];
@@ -69,7 +79,17 @@ function leg(c,m,start,target,loaded){
     }
     const last=to===target.roomName;
     const metric=measure(at,last?target:new RoomPosition(25,25,to),last?1:23,m);
-    if(!metric){cm.freightStale=edge;return;}
+    if(!metric){
+      cm.freightStale=edge;
+      // Only a completed static search can exclude an exit. Never turn
+      // a clipped search into a closure, or publish an actor's failure.
+      if(metric===null){
+        const blocked=cm.travelBlocked||={};
+        for(const k in blocked)if(blocked[k]<=Game.time)delete blocked[k];
+        blocked[edge]=Game.time+timing.transportRetry;
+      }
+      return;
+    }
     const {road,plain,swamp,end}=metric;
     const delay=(/** @type {number} */ cost)=>Math.max(1,Math.ceil(weight*cost/(2*moves)));
     const ticks=road*delay(1)+plain*delay(2)+swamp*delay(10);
@@ -105,7 +125,7 @@ function quote(c,m,hub,remote,cost={}){
   const capacity=c.getActiveBodyparts(CARRY)*CARRY_CAPACITY;
   const predicted=Math.min(capacity,cost.amount??capacity);
   const loss=(predicted+body)*Math.max(0,Math.min(1,cost.lossProbability||0));
-  return {origin:point(start),pickup:point(supply?hub:remote),hub:point(supply?remote:hub),retreat:home,
+  return {checked:Game.time,moves:c.getActiveBodyparts(MOVE),capacity,origin:point(start),pickup:point(supply?hub:remote),hub:point(supply?remote:hub),retreat:home,
     loaded:supply?out:back,empty:supply?back:out,expires,congestion,ticks,predicted,replacement,escort,repair,loss,
     net:predicted-replacement-escort-repair-loss};
 }
@@ -116,15 +136,17 @@ function quote(c,m,hub,remote,cost={}){
 function valid(c,m,q,returning){
   const out=c.memory.role==='supply'?q.loaded:q.empty,back=c.memory.role==='supply'?q.empty:q.loaded;
   const line=returning?back:out,index=line.findIndex(s=>s.from===c.room.name);
-  if(index<0)return false;
+  if(index<0||c.getActiveBodyparts(MOVE)!==q.moves||
+     c.getActiveBodyparts(CARRY)*CARRY_CAPACITY!==q.capacity)return false;
   const steps=line.slice(index).concat(returning?[]:back),user=intel.username();
   const path=movement.route(c.room.name,line[line.length-1].to,m,c.memory.home||'',false,c.memory.travelBlocked);
   if(!path||path.length!==line.length-index||path.some((s,i)=>s.room!==line[index+i].to))return false;
-  let ticks=timing.transportSlack;
+  let ticks=timing.transportSlack+Math.ceil(c.fatigue/(2*q.moves));
   for(const s of steps){
     const edge=s.from+'/'+s.to;
     ticks+=s.ticks;
-    if(!routes.transit(s.to,m)||!intel.safe(m.intel[s.to],user)||Game.map.describeExits(s.from)?.[s.exit]!==s.to||
+    if(layout(s.from,m).since>q.checked||layout(s.to,m).since>q.checked||
+        !routes.transit(s.to,m)||!intel.safe(m.intel[s.to],user)||Game.map.describeExits(s.from)?.[s.exit]!==s.to||
         (c.memory.travelBlocked?.[edge]||0)>Game.time||s.visible!==!!Game.rooms[s.to]){
       c.memory.freightStale=edge;return false;
     }
@@ -175,8 +197,11 @@ function recover(c,m,reservations){
 function proceed(c,m,hub,remote){
   const cm=c.memory,q=cm.corridor;
   if(cm.moveReason==='WAIT_TRAFFIC')cm.freightWait=Math.min(timing.transportRetry,(cm.freightWait||0)+1);
-  if(q&&q.retreat===cm.home&&
-      (cm.role==='supply'?q.hub:q.pickup).roomName===remote.roomName&&valid(c,m,q,false))return true;
+  const same=(/** @type {TransportPoint} */ a,/** @type {RoomPosition} */ b)=>
+    a.roomName===b.roomName&&a.x===b.x&&a.y===b.y;
+  const supply=cm.role==='supply';
+  if(q&&q.retreat===cm.home&&same(supply?q.hub:q.pickup,remote)&&
+      same(supply?q.pickup:q.hub,hub)&&valid(c,m,q,false))return true;
   return dispatch(c,m,hub,remote,c.store.energy||undefined);
 }
 
@@ -186,6 +211,7 @@ function canLoad(c,m,hub){
   const back=leg(c,m,c.pos,hub,true);
   if(!back)return false;
   const deadline=Math.min(c.ticksToLive||0,...back.map(s=>s.expires-Game.time));
-  return back.reduce((n,s)=>n+s.ticks,Number(timing.transportSlack))<deadline;
+  const delay=timing.transportSlack+Math.ceil(c.fatigue/(2*c.getActiveBodyparts(MOVE)));
+  return back.reduce((n,s)=>n+s.ticks,delay)<deadline;
 }
 module.exports={quote,dispatch,proceed,canLoad,valid,recover};

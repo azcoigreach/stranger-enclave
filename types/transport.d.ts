@@ -4,7 +4,7 @@ interface Crossing {
   ticks:number;expires:number;visible:boolean
 }
 interface TransportQuote {
-  origin:TransportPoint;pickup:TransportPoint;hub:TransportPoint;retreat:string;
+  checked:number;moves:number;capacity:number;origin:TransportPoint;pickup:TransportPoint;hub:TransportPoint;retreat:string;
   loaded:Crossing[];empty:Crossing[];congestion:number;expires:number;ticks:number;
   predicted:number;replacement:number;escort:number;repair:number;loss:number;net:number
 }

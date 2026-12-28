@@ -829,3 +829,65 @@ test('only recurring supply and remote collection can quote a civilian corridor'
   assert.equal(q.pickup.roomName,south[0]);assert.equal(q.hub.roomName,target.roomName);
   assert.equal(q.predicted,35);
 });
+
+test('failed physical preflight tries a directed detour without blacklisting the reverse',()=>{
+  const {h,c,m,service,hub,target}=freightWorld();
+  delete c.memory.travelBlocked;
+  const normal=h.context.PathFinder.search;
+  h.context.PathFinder.search=(from,goal)=>from.roomName===south[0]&&goal.pos.roomName===south[3]
+    ? {path:[],incomplete:true,ops:42}:normal(from,goal);
+  assert.equal(service.dispatch(c,m,hub,target),false);
+  h.Game.time++;
+  assert.equal(service.dispatch(c,m,hub,target),true);
+  assert.equal(c.memory.corridor.empty.length,3);
+  assert.equal(c.memory.corridor.loaded.length,1);
+});
+
+test('exhaustion backs off at the same tile without creating a blocked crossing',()=>{
+  const {h,c,m,service,hub,target}=freightWorld();
+  delete c.memory.travelBlocked;
+  const normal=h.context.PathFinder.search;
+  let calls=0;
+  h.context.PathFinder.search=()=>{calls++;return {path:[],incomplete:true,ops:h.load('core.config').movementOps.detour};};
+  for(let t=0;t<3;t++){assert.equal(service.dispatch(c,m,hub,target),false);h.Game.time++;}
+  assert.equal(calls,1);assert.equal(c.memory.travelBlocked,undefined);
+  h.context.PathFinder.search=normal;h.Game.time+=h.load('core.config').intervals.trafficRetry;
+  assert.equal(service.dispatch(c,m,hub,target),true);assert.equal(c.memory.corridor.empty.length,1);
+});
+
+test('an updated receiving point and damaged movement parts invalidate previous costs',()=>{
+  const {c,m,service,hub,target}=freightWorld();
+  c.body.push({type:'move',hits:100});
+  assert.ok(service.dispatch(c,m,hub,target));
+  const previous=c.memory.corridor;
+  c.body[2].hits=0;
+  assert.equal(service.valid(c,m,previous,false),false);
+  const changed=position(30,25,hub.roomName);
+  assert.ok(service.proceed(c,m,changed,target));
+  assert.equal(c.memory.corridor.hub.x,30);
+  assert.ok(c.memory.corridor.ticks>previous.ticks);
+});
+
+test('changing a road or closing a public rampart reprices an in-flight quote',()=>{
+  const {h,m,c,service,hub,target}=freightWorld();
+  assert.ok(service.dispatch(c,m,hub,target));
+  const first=c.memory.corridor;
+  const structures=h.Game.rooms[south[1]].find(h.constants.FIND_STRUCTURES);
+  h.Game.time++;assert.ok(service.valid(c,m,first,false));
+  structures.splice(0,1,{structureType:'rampart',isPublic:true,pos:position(22,22,south[1])});
+  h.Game.time++;assert.equal(service.valid(c,m,first,false),false);
+  assert.ok(service.proceed(c,m,hub,target));
+  const next=c.memory.corridor;
+  assert.equal(next.empty[0].road,0);assert.equal(next.repair,0);
+  structures[0].isPublic=false;h.Game.time++;
+  assert.equal(service.valid(c,m,next,false),false);
+});
+
+test('pickup requires enough ticks to clear fatigue before the loaded return',()=>{
+  const {c,m,service,h,hub,target}=freightWorld();
+  c.room=h.Game.rooms[target.roomName];c.pos=target;
+  c.ticksToLive=10;assert.ok(service.canLoad(c,m,hub));
+  c.fatigue=2;assert.equal(service.canLoad(c,m,hub),false);
+  c.ticksToLive=500;m.intel[hub.roomName].lastSeen=h.Game.time-490;
+  assert.equal(service.canLoad(c,m,hub),false);
+});
