@@ -628,3 +628,23 @@ test('a pending interior return survives the final deadline with no other object
   assert.equal(a.memory.surveyTrack.recovery.started,until);
   assert.equal(a.calls.at(-1).path.at(-1).roomName,west);
 });
+
+for(const warning of [1250,1650])for(const reverse of [false,true])
+  test('legacy conflict keeps a live warning with a different deadline '+warning+', reverse='+reverse,()=>{
+    const {h,m,scouts:[a,b],visit}=dividedRoom(false,true);
+    const edge=split+'/'+north;
+    b.room=visit(north);b.pos=position(25,48,north);
+    b.memory.surveyTrack={room:north,x:25,y:48,moved:900,best:100,advanced:900,
+      crossings:[{from:split,to:north,tick:warning-(warning>1500?1000:500)}]};
+    b.memory.scoutBlockedExits[edge]=warning;
+    // Numeric creep names always enumerate in ascending order.
+    a.name='westScout';b.name='southScout';
+    h.Game.creeps=Object.fromEntries((reverse?[b,a]:[a,b]).map(c=>[c.name,c]));
+    assert.equal(m.survey.edges[edge],1400);
+    const state=h.load('operations.survey').registry(m);
+    assert.equal(state.edges[edge],warning);
+    assert.equal(state.edges[split+'/'+eastExit],undefined);
+    assert.equal(a.memory.scoutBlockedExits[edge],1400);
+    h.Game.time=warning;
+    assert.equal(h.load('operations.survey').clean(m).edges[edge],undefined);
+  });

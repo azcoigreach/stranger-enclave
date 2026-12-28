@@ -14,20 +14,23 @@ function registry(m){
   // campaign) must have started after this scout arrived and stayed here.
   if(!state.privateApproaches){
     state.privateApproaches=true;
-    const user=intel.username(),physical=new Set(),uncertain=new Set();
+    const user=intel.username(),physical=new Set(),uncertain=new Map();
     for(const scout of Object.values(Game.creeps)){
       if(scout.memory.role!=='scout')continue;
       const track=scout.memory.surveyTrack,entry=track?.crossings.slice(-1)[0];
       for(const [edge,end] of Object.entries(scout.memory.scoutBlockedExits||{})){
-        if(state.edges[edge]!==end)continue;
+        if(end<=Game.time||state.edges[edge]===undefined)continue;
         const [from,to]=edge.split('/');
         if(entry?.to===from&&track?.room===from&&scout.room.name===from&&
-            entry.tick<end-1000&&end<=Game.time+500&&routes.scoutThrough(m.intel[to],user))
-          physical.add(edge);
-        else uncertain.add(edge);
+            entry.tick<end-1000&&end<=Game.time+500&&routes.scoutThrough(m.intel[to],user)){
+          if(state.edges[edge]===end)physical.add(edge);
+        }else uncertain.set(edge,Math.max(uncertain.get(edge)||0,end));
       }
     }
-    for(const edge of physical)if(!uncertain.has(edge))delete state.edges[edge];
+    // A later wall report could have overwritten another scout's warning.
+    // Restore that warning at its own deadline regardless of iteration order.
+    for(const edge of physical)delete state.edges[edge];
+    for(const [edge,end] of uncertain)state.edges[edge]=Math.max(state.edges[edge]||0,end);
     cached=undefined;
   }
   return state;
