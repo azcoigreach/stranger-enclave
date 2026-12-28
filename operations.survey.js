@@ -8,29 +8,28 @@ const threat=require('defense.threat');
 /** @param {BotMemory} m */
 function registry(m){
   const state=m.survey ||= {leases:{},edges:{},campaignAfter:0,loops:0};
-  // Old saves gave both hazards and physical failures a private copy. A
-  // hazard requires an actual crossing. Only reclaim a matching outbound
-  // copy if even the longest legacy entry warning (1,000 ticks for a
-  // campaign) must have started after this scout arrived and stayed here.
+  // Legacy shared deadlines have no author. A physical failure may match
+  // an unsafe entry by a scout that has since died. Never shorten a shared
+  // deadline, even on a perfect match. An overlapping private warning may
+  // also have been overwritten by a shorter shared one in the old format.
   if(!state.privateApproaches){
     state.privateApproaches=true;
-    const user=intel.username(),physical=new Set(),uncertain=new Map();
     for(const scout of Object.values(Game.creeps)){
       if(scout.memory.role!=='scout')continue;
-      const track=scout.memory.surveyTrack,entry=track?.crossings.slice(-1)[0];
-      for(const [edge,end] of Object.entries(scout.memory.scoutBlockedExits||{})){
-        if(end<=Game.time||state.edges[edge]===undefined)continue;
-        const [from,to]=edge.split('/');
-        if(entry?.to===from&&track?.room===from&&scout.room.name===from&&
-            entry.tick<end-1000&&end<=Game.time+500&&routes.scoutThrough(m.intel[to],user)){
-          if(state.edges[edge]===end)physical.add(edge);
-        }else uncertain.set(edge,Math.max(uncertain.get(edge)||0,end));
+      const blocks=scout.memory.scoutBlockedExits;
+      if(!blocks)continue;
+      const entry=scout.memory.surveyTrack?.crossings.slice(-1)[0];
+      for(const [edge,end] of Object.entries(blocks)){
+        if(state.edges[edge]===undefined||end<=Game.time)continue;
+        state.edges[edge]=Math.max(state.edges[edge],end);
+        // Keep the old approach preference private for one reversal
+        // interval. Otherwise simultaneous expiry recreates the lockout
+        // by assigning both scouts the same inaccessible exits again.
+        if(entry?.to===scout.room.name&&edge.startsWith(entry.to+'/')&&
+            edge!==entry.to+'/'+entry.from&&entry.tick<end-1000&&end<=Game.time+500)
+          blocks[edge]=end+require('core.config').intervals.scoutReverse;
       }
     }
-    // A later wall report could have overwritten another scout's warning.
-    // Restore that warning at its own deadline regardless of iteration order.
-    for(const edge of physical)delete state.edges[edge];
-    for(const [edge,end] of uncertain)state.edges[edge]=Math.max(state.edges[edge]||0,end);
     cached=undefined;
   }
   return state;

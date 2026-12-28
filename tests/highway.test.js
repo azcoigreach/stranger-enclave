@@ -324,6 +324,13 @@ function dividedRoom(reverse,legacy){
 for(const legacy of [false,true])for(const reverse of [false,true])
   test('E41S14 split exits recover after reset, legacy='+legacy+', reverse='+reverse,()=>{
     const {h,scouts:[a,b],run,visit}=dividedRoom(reverse,legacy);
+    if(legacy){
+      run();
+      assert.equal(a.calls.length+b.calls.length,0);
+      assert.equal(Object.keys(h.Memory.enclave.survey.edges).length,4);
+      h.Game.time=1398;run();
+      assert.equal(a.calls.length+b.calls.length,0);
+    }
     run();
     assert.equal(a.calls.at(-1)?.path.at(-1).roomName,west);
     assert.equal(a.memory.task,'SCOUT_BACKTRACK');
@@ -359,7 +366,7 @@ test('an unsafe backtrack stays closed to both scouts, even after a wall opens',
 });
 
 test('fresh danger cancels a return in flight, clearing it permits a retry',()=>{
-  const {h,scouts:[a],run}=dividedRoom(true,true);
+  const {h,scouts:[a],run}=dividedRoom(true,false);
   run();assert.equal(a.calls.length,1);
   h.Memory.enclave.intel[west].unsafeUntil=h.Game.time+2;
   run();assert.equal(a.calls.length,1);
@@ -369,7 +376,7 @@ test('fresh danger cancels a return in flight, clearing it permits a retry',()=>
 });
 
 test('a stalled backtrack stops searching, expires and retries after a reset',()=>{
-  const {h,scouts:[a,b],run,count}=dividedRoom(false,true);
+  const {h,scouts:[a,b],run,count}=dividedRoom(false,false);
   b.spawning=true;
   const limit=h.load('core.config').intervals.scoutStall;
   for(let i=0;i<=limit;i++)run();
@@ -385,7 +392,7 @@ test('a stalled backtrack stops searching, expires and retries after a reset',()
 });
 
 test('a scout stranded on the highway avoids repeated room searches while its route home is blocked',()=>{
-  const {h,scouts:[a,b],visit,run,searches}=dividedRoom(false,true);
+  const {h,scouts:[a,b],visit,run,searches}=dividedRoom(false,false);
   b.spawning=true;
   run();
   a.room=visit(west);a.pos=position(49,22,west);run();
@@ -402,7 +409,7 @@ test('legacy cleanup retains shared unsafe evidence and unrelated restrictions',
   m.survey.edges[unrelated]=1400;
   m.intel[west].unsafeUntil=1300;
   run();
-  assert.deepEqual(Object.keys(h.Memory.enclave.survey.edges).sort(),[split+'/'+west,unrelated].sort());
+  assert.deepEqual(Object.keys(h.Memory.enclave.survey.edges).sort(),[west,north,eastExit,southExit].map(to=>split+'/'+to).concat(unrelated).sort());
   assert.equal(a.calls.length,0);
 });
 
@@ -444,14 +451,14 @@ test('a later physical failure cannot erase a possible earlier unsafe crossing d
   assert.equal(survey.clean(m).edges[hazard],undefined);
 });
 
-test('an unsafe last reason cannot keep proven physical failures shared',()=>{
+test('an unsafe last reason cannot identify the authors of old shared deadlines',()=>{
   const {h,m,scouts:[a]}=dividedRoom(false,true);
   const hazard=west+'/'+split;
   a.memory.surveyTrack.reason='UNSAFE_ENTRY';
   a.memory.scoutBlockedExits[hazard]=m.survey.edges[hazard]=1035;
   h.load('operations.survey').registry(m);
   assert.equal(m.survey.edges[hazard],1035);
-  for(const to of [north,eastExit,southExit])assert.equal(m.survey.edges[split+'/'+to],undefined);
+  for(const to of [north,eastExit,southExit])assert.equal(m.survey.edges[split+'/'+to],1400);
 });
 
 test('campaign searches take a safe detour around a blocked exit without delaying a peer',()=>{
@@ -648,9 +655,23 @@ for(const warning of [1250,1650])for(const reverse of [false,true])
     h.Game.creeps=Object.fromEntries((reverse?[b,a]:[a,b]).map(c=>[c.name,c]));
     assert.equal(m.survey.edges[edge],1400);
     const state=h.load('operations.survey').registry(m);
-    assert.equal(state.edges[edge],warning);
-    assert.equal(state.edges[split+'/'+eastExit],undefined);
-    assert.equal(a.memory.scoutBlockedExits[edge],1400);
-    h.Game.time=warning;
+    assert.equal(state.edges[edge],Math.max(1400,warning));
+    assert.equal(state.edges[split+'/'+eastExit],1400);
+    assert.equal(a.memory.scoutBlockedExits[edge],1400+h.load('core.config').intervals.scoutReverse);
+    h.Game.time=Math.max(1400,warning);
     assert.equal(h.load('operations.survey').clean(m).edges[edge],undefined);
   });
+
+test('a dead scout can leave an unsafe warning with the exact deadline of a live physical failure',()=>{
+  const {h,m,scouts:[a]}=dividedRoom(false,true);
+  const edge=split+'/'+north;
+  // No private record for the dead scout survives normal Memory cleanup.
+  assert.equal(a.memory.scoutBlockedExits[edge],1400);
+  const survey=h.load('operations.survey');
+  assert.equal(survey.registry(m).edges[edge],1400);
+  survey.reopened(split,m);
+  h.Game.time=1399;
+  assert.equal(survey.clean(m).edges[edge],1400);
+  h.Game.time++;
+  assert.equal(survey.clean(m).edges[edge],undefined);
+});
