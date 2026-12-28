@@ -16,6 +16,7 @@ module.exports = Object.freeze({
   profileLimit: 100,
   actorLimit: 24,
   failureKeyLimit: 160,
+  movementOps: Object.freeze({local:1500, detour:4000, work:10000, travel:20000}),
   movementCacheSize: 256, // entries per path or route cache
   cpuSampleWindow: 100,
   cpuWindowTicks: 1500,
@@ -33,7 +34,7 @@ module.exports = Object.freeze({
     planning: 25, envelopeRetry: 100, passage: 10, wallSurvey: 100, wallProposal: 25,
     remoteSurvey: 25, investment: 25, relief: 25, remoteRoute: 100,
     demandRoute: 100, miningGeometry: 100, stationGeometry: 100,
-    survey: 25, scoutReverse: 50, scoutStall: 12, claimSurvey: 500, roomRoute: 15, tilePath: 5, surveyPaths: 151,
+    survey: 25, scoutReverse: 50, scoutStall: 12, claimSurvey: 500, roomRoute: 15, tilePath: 5, trafficRetry: 4, surveyPaths: 151,
     signApproach: 50, crewSample: 11, report: 100, alert: 100,
   }),
   guardLocalAfterFailures: 3,

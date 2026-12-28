@@ -30,4 +30,13 @@ function blocked(room,step){
       OBSTACLE_OBJECT_TYPES.some(type=>type===s.structureType));
 }
 
-module.exports={remember,origin,blocked};
+// Only hold a failed detour at the exact origin where it was tried.
+// Callers still check the next tile, traffic and permissions on every tick.
+/** @param {Creep} creep @param {{tick:number,origin:number,waiting?:boolean}} saved */
+function waiting(creep,saved){
+  return saved.waiting && creep.memory.task!=='SCOUT_RETREAT' &&
+    saved.origin===origin(creep) && Game.time>=saved.tick &&
+    Game.time-saved.tick<config.intervals.trafficRetry;
+}
+
+module.exports={remember,origin,blocked,waiting};

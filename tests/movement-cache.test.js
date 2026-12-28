@@ -107,3 +107,122 @@ test('closing a public rampart invalidates the next step before issuing a move',
   assert.equal(run(),h.constants.ERR_NO_PATH);
   assert.equal(c.calls.length,2);
 });
+
+function choke(local=false){
+  const {h,c,home,target,m}=setup();
+  c.memory.role=local?'engineer':'scout';
+  const miner=h.addWorker(home,'miner');
+  miner.memory.role='miner';miner.pos=position(25,24,home.name);
+  const goal=position(27,24,home.name),limits=[];
+  let detour=false;
+  const path=blocked=>{
+    if(blocked&&!detour)return [];
+    return [position(25,blocked?23:24,home.name),position(26,24,home.name)];
+  };
+  c.pos.findPathTo=(to,opts)=>{
+    limits.push(opts.maxOps);
+    return path(!opts.ignoreCreeps&&miner.pos.y===24);
+  };
+  const search=(from,goal,opts)=>{
+    limits.push(opts.maxOps);
+    const steps=path(opts.roomCallback(home.name).get(25,24)===255);
+    if(steps.length)for(let x=27;x<=51;x++)steps.push(position(x%50,24,x<50?home.name:target));
+    return {incomplete:!steps.length,path:steps,cost:steps.length};
+  };
+  const run=()=>{
+    h.context.PathFinder.search=search;
+    const memory=h.Memory.enclave;
+    return local?h.load('movement.local').move(c,goal,1,memory.block):
+      h.load('movement.remote').travel(c,target,memory,true);
+  };
+  return {h,c,home,miner,limits,run,open:()=>{detour=true;}};
+}
+
+for(const local of [false,true]){
+  const kind=local?'work':'travel';
+  test(kind+' bounds repeated traffic searches, checks each step and resumes immediately after a reset',()=>{
+    const {h,c,miner,limits,run}=choke(local);
+    for(let i=0;i<20;i++){
+      if(i===9)h.reset();else h.persistMemory();
+      h.Game.time++;
+      assert.equal(run(),h.constants.ERR_BUSY);
+      assert.equal(c.memory.moveReason,'WAIT_TRAFFIC');
+      assert.equal(c.calls.length,0);
+    }
+    assert.ok(limits.length<=(local?24:12),limits.length+' searches');
+    assert.ok(limits.reduce((a,b)=>a+b,0)<=144000);
+    assert.equal(c.memory.travelBlocked,undefined);
+    assert.equal(c.memory.scoutBlockedExits,undefined);
+    miner.pos=position(25,22,c.room.name);
+    h.Game.time++;
+    assert.equal(run(),h.constants.OK);
+    assert.equal(c.calls.at(-1).path[0].y,24);
+  });
+
+  test(kind+' periodically tries an open detour during a persistent traffic jam',()=>{
+    const {h,c,run,open}=choke(local);
+    assert.equal(run(),h.constants.ERR_BUSY);
+    open();
+    for(let i=0;i<h.load('core.config').intervals.tilePath&&!c.calls.length;i++){
+      h.Game.time++;run();
+    }
+    assert.equal(c.calls.at(-1)?.path[0].y,23);
+  });
+}
+
+test('an urgent scout withdrawal can immediately search past a civilian traffic wait',()=>{
+  const {h,c,run,open}=choke();
+  assert.equal(run(),h.constants.ERR_BUSY);
+  open();h.Game.time++;c.memory.task='SCOUT_RETREAT';
+  assert.equal(run(),h.constants.OK);
+  assert.equal(c.calls.at(-1).path[0].y,23);
+});
+
+test('a spent static search budget cannot establish a physical exit failure',()=>{
+  const {h,c,run}=setup();
+  let calls=0;
+  h.context.PathFinder.search=(from,goal,opts)=>{
+    calls++;
+    return {incomplete:true,path:[],ops:opts.maxOps};
+  };
+  for(let i=0;i<3;i++){
+    assert.equal(run(),h.constants.ERR_BUSY);
+    assert.equal(c.memory.moveReason,'SEARCH_LIMIT');
+    h.Game.time++;
+  }
+  assert.equal(calls,2);
+  c.memory.task='SCOUT_RETREAT';
+  assert.equal(run(),h.constants.ERR_BUSY);
+  assert.equal(calls,4);
+});
+
+test('sealed work paths skip redundant detours but recheck physical access every tick',()=>{
+  const {h,c,home,m}=setup();
+  c.memory.role='engineer';
+  const target=position(27,24,home.name);
+  let sealed=true,calls=0;
+  c.pos.findPathTo=()=>{
+    calls++;
+    return sealed?[]:[{x:25,y:24,direction:3},{x:26,y:24,direction:3}];
+  };
+  const run=()=>h.load('movement.local').move(c,target,1,m.block);
+  for(let i=0;i<3;i++){
+    assert.equal(run(),h.constants.ERR_NO_PATH);h.Game.time++;
+  }
+  assert.equal(calls,6);
+  assert.equal(c.calls.length,0);
+  sealed=false;
+  assert.equal(run(),h.constants.OK);
+  assert.equal(c.calls.length,1);
+});
+
+for(const local of [true,false])test('a newly closed door overrides a pending '+(local?'work':'travel')+' detour',()=>{
+  const {h,c,miner,home,run,open,limits}=choke(local);
+  assert.equal(run(),h.constants.ERR_BUSY);
+  home.find(h.constants.FIND_STRUCTURES).push({structureType:'rampart',isPublic:false,my:false,pos:miner.pos});
+  open();h.Game.time++;
+  const before=limits.length;
+  assert.equal(run(),h.constants.OK);
+  assert.ok(limits.length>before);
+  assert.equal(c.calls.at(-1).path[0].y,23);
+});

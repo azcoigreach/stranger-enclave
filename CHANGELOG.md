@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Limit repeated work and travel searches in traffic, resume on the first clear step and distinguish pathfinding exhaustion from a blocked exit (#162).
+
 ## [0.4.190]
 
 - Keep failed scout approaches private, recover old split-room lockouts and show safe backtracking or wait reasons in the scout report (#153).
