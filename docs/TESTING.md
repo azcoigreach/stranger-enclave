@@ -551,3 +551,7 @@ Direction and loop tests now check the failing scout's private exclusions and re
 The split-room cases mix legacy safety and approach records and advance past the reverse cooldown after a reset. Campaign checks inspect the border costs, verify directed detours and count searches on lease acquisition and the following tick. The passage fixture expects opening a wall to clear private failures while retaining an unclassified shared warning on the same exit.
 
 Highway tests also restore a sponsor mid-return across a reset, introduce danger on the recorded hop and check that an impassable first step toward home stops further searches until the route changes. The regional roster tests exercise both expiry orders before scout cleanup.
+
+### Enclosure test timing (#191)
+
+Run both `tests/mature-envelope.test.js` and `tests/mature-construction.test.js`. The first checks generation and reset behavior. The second checks construction and setbacks. Each gets the same ten-second file timeout and uses a fresh world for every scenario. Both share the original planner loop in `tests/mature-fixture.js`.
