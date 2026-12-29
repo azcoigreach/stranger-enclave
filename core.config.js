@@ -71,6 +71,7 @@ module.exports = Object.freeze({
   minePaybackLifetimes: 2,
   maxRemoteTravel: 200,
   maxSpawnUtilization: 0.8,
+  reliefMinimumLife: 120, // remaining ticks needed to start a ground load
   reserveFloor: 10000,
   reserveTarget: 50000,
   reserveRecoveryTicks: 5000,

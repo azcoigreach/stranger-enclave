@@ -115,7 +115,7 @@ function plan(colony, record) {
       const transport = transports[i];
       const income = source.energyCapacity / ENERGY_REGEN_TIME;
       return { id: source.id, work: Math.ceil(income / HARVEST_POWER),
-        carry: Math.max(2, Math.ceil(rates[i] * transport.roundTrip / CARRY_CAPACITY)),
+        carry: Math.max(2, Math.ceil(income * transport.roundTrip / CARRY_CAPACITY)),
         // A new hauler approaches empty. Use miner travel for legacy routes until their scheduled refresh.
         haulTravel: transport.haulTravel ?? transport.minerTravel, travel: transport.minerTravel,
         slots: (geometry.get(source.id) || []).length,
@@ -127,6 +127,11 @@ function plan(colony, record) {
     // Generalist WORK costs 200 energy per WORK/CARRY/MOVE unit, amortized over lifespan.
     const workerWork = Math.max(2, Math.floor((income - infrastructureCost / CREEP_LIFE_TIME) /
       (UPGRADE_CONTROLLER_POWER + 200 / CREEP_LIFE_TIME)));
+    // Price the same full buildout as before for generalists. Savings while
+    // extensions are incomplete cannot fund an additional permanent worker.
+    sources.forEach((s,i)=>{
+      if (rates[i]<s.income) s.carry=Math.max(2,Math.ceil(rates[i]*transports[i].roundTrip/CARRY_CAPACITY));
+    });
     return {specialized:true,sources,workerWork,income};
   },'SOURCE_OR_ROUTE');
   const reserveMode = recovering(colony) && !require('economy.construction').assignment(colony).focused;

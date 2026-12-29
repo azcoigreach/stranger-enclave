@@ -3,6 +3,7 @@
 const movement = require('defense.movement');
 const runtime = require('core.runtime');
 const growth = require('economy.growth');
+const config = require('core.config');
 
 /** Pick a usable endpoint before a young colony has storage. The room's workers consume buffer energy.
  * @param {Room} room @param {ReadonlyMap<string,number>} reservations */
@@ -66,7 +67,7 @@ function request(colony,memory,record) {
   const spawn=colony.spawns.find(s=>!s.spawning);
   const unit=[WORK,CARRY,MOVE], cost=600;
   if (!spawn || !bank?.my || !budget || home.energyAvailable<cost ||
-      bank.store.energy<growth.target(record)+cost || (budget.measuredSpawnLoad || 0)>=require('core.config').maxSpawnUtilization ||
+      bank.store.energy<growth.target(record)+cost || (budget.measuredSpawnLoad || 0)>=config.maxSpawnUtilization ||
       colony.hostiles.length || !runtime.optionalWorkAllowed() || !require('core.cpu').slot('relief',home.name)) return null;
   const username=colony.controller.owner?.username || '';
   for (const name of Object.values(Game.map.describeExits(home.name) || {}).sort()) {
@@ -135,7 +136,7 @@ function reuse(colony,memory,target,required){
     const carrier=crew.find(c=>{
       const size=c.getActiveBodyparts(CARRY);
       return size>=required && size<=spare && c.getActiveBodyparts(MOVE)>=size &&
-        !c.store.getUsedCapacity() && !c.fatigue && (c.ticksToLive || 0)>=120 &&
+        !c.store.getUsedCapacity() && !c.fatigue && (c.ticksToLive || 0)>=config.reliefMinimumLife &&
         !memory.assignments?.jobs['@'+c.name] && memory.passage?.worker!==c.name;
     });
     if(!carrier)continue;
@@ -201,7 +202,7 @@ function haul(creep,memory,reservations){
     return;
   }
   const load=safe && cargo(home,dest,memory,reservations);
-  if(!load || (creep.ticksToLive || 0)<120){
+  if(!load || (creep.ticksToLive || 0)<config.reliefMinimumLife){
     localCarrier(creep,memory);
     return;
   }
