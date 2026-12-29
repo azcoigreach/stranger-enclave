@@ -437,3 +437,25 @@ test('congested mining reports the miner and the blocker separately',()=>{
   }
   assert.ok(rows.some(a=>a.actor===miner.name&&a.caller==='mining-access/mining.assign'));
 });
+
+test('a hauler yielding the sole mining slot gives up its cargo claim before a teammate dispatches',()=>{
+  const {h,room,spawn,haul,miner,add}=setup('miner');
+  const peer=add('b','hauler',24,25);
+  spawn.store.energy=250;
+  haul.store.energy=peer.store.energy=50;
+  const mem=h.load('core.memory').initialize();
+  h.load('core.assignments').create(mem).track(haul,'DELIVER',spawn.id,50,15,0);
+  h.Game.time++;h.reset();
+  const m=h.Memory.enclave,snap=h.load('colony.snapshot');
+  snap.begin();
+  const colony=snap.create(room),reservations=new Map(),work={assignments:h.load('core.assignments').create(m)};
+  h.load('economy.mining').prepare(colony,undefined,work.assignments);
+  assert.equal(haul.memory.task,'YIELD_MINING_SLOT');
+  assert.equal(miner.memory.task,'CLAIM_MINING_SLOT');
+  for(const c of colony.workers)h.load('economy.worker').run(c,colony,m.block,reservations,work);
+  assert.equal(reservations.get(spawn.id),50);
+  assert.equal(peer.calls.find(c=>c.action==='transfer')?.target.id,spawn.id);
+  assert.equal(haul.calls.length,1);
+  assert.equal(haul.calls[0].action,'step');
+  assert.equal(m.assignments.reasons.PREEMPTED,1);
+});

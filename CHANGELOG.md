@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.5.203]
+
+- Account for inbound energy before withdrawing more from storage. Rank local deliveries by travel and consumption, and free a carrier's claim when it yields a mining tile (#163).
+
+[PR #203](https://github.com/azcoigreach/stranger-enclave/pull/203)
+
 ## [0.5.202]
 
 - Back-merge v0.4 and start the 0.5 development series

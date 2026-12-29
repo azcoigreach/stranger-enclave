@@ -106,59 +106,105 @@ function defenseSupplies(colony,reservations) {
   return [...lowTowers,...spawning,...topOff];
 }
 
+/**
+ * Build the static half of demand once per worker roster. Never cache the
+ * unfilled amount: pending trips move to the tick map during dispatch.
+ * @param {ColonySnapshot} colony
+ * @param {ReturnType<typeof construction.assignment>} plan
+ */
+function requests(colony,plan) {
+  if(colony.deliveryRequests?.roster===colony.workers)return colony.deliveryRequests;
+  /** @type {Array<StructureSpawn | StructureExtension>} */
+  const pool=[];
+  /** @type {StructureTower[]} */
+  const towers=[];
+  /** @type {Map<string,number>} */
+  const need=new Map();
+  /** @type {Map<string,number>} */
+  const rate=new Map();
+  for(const s of colony.structures){
+    if(s.structureType!==STRUCTURE_SPAWN && s.structureType!==STRUCTURE_EXTENSION && s.structureType!==STRUCTURE_TOWER)continue;
+    if(!s.my || s.isActive?.()===false)continue;
+    const free=s.store.getFreeCapacity(RESOURCE_ENERGY);
+    if(!free)continue;
+    need.set(s.id,free);
+    if(s.structureType===STRUCTURE_TOWER)towers.push(s);
+    else pool.push(s);
+  }
+  const recovering=!!demand.recovering(colony);
+  const consumers=plan.workers.filter(worker=>{
+    const builder=plan.builders.has(worker.name);
+    if(recovering && !plan.urgent && worker!==plan.workers[0] && !builder)return false;
+    const amount=deliveryNeed(worker,colony,plan.builders);
+    if(!amount)return false;
+    need.set(worker.id,amount);
+    rate.set(worker.id,Math.max(1,worker.getActiveBodyparts(WORK)*(builder?BUILD_POWER:UPGRADE_CONTROLLER_POWER)));
+    return true;
+  });
+  const board={roster:colony.workers,pool,towers,consumers,need,rate,recovering};
+  if(require('colony.snapshot').active())colony.deliveryRequests=board;
+  return board;
+}
+
+/** @param {Creep} creep @param {ColonySnapshot} colony
+ * @param {Map<string,number>} reservations @param {WorkerTurn} work */
+function inbound(creep,colony,reservations,work) {
+  const emergency=colony.hostiles.length || colony.controller.ticksToDowngrade<config.downgradeUrgency;
+  /** @param {string} id */
+  return id=>(reservations.get(id)||0)+(emergency ? 0 :
+    work.assignments?.outstanding(creep.name,'DELIVER',id)||0);
+}
+
 /** @param {ColonySnapshot} colony @param {Creep} creep @param {Map<string,number>} reservations
  * @param {ReturnType<typeof construction.assignment>} plan
+ * @param {ReturnType<typeof requests>} board @param {(id:string)=>number} incoming
+ * @param {boolean} [rank] Only loaded carriers need a ranked list.
  * @returns {Array<StructureSpawn | StructureExtension | StructureTower | StructureLink | Creep>}
  */
-function recipients(colony,creep,reservations,plan) {
+function recipients(colony,creep,reservations,plan,board,incoming,rank=true) {
   /** @type {Array<StructureSpawn | StructureExtension | StructureTower | StructureLink | Creep>} */
-  const targets = [];
+  const targets=[];
   const network=links.network(colony);
-  if (creep.memory.role === 'distributor') {
-    if (colony.hostiles.length) return defenseSupplies(colony,reservations);
-    const saving = demand.savingForIndustry(colony);
-    const service = saving ? undefined : serviceLink(creep,colony);
-    if (service) targets.push(service);
-    for (const structure of colony.structures) {
-      if ((structure.structureType === STRUCTURE_SPAWN || structure.structureType === STRUCTURE_EXTENSION) &&
-          structure.my && structure.isActive?.() !== false) targets.push(structure);
-    }
-    // A lone controller link is never a distributor destination. An established hub
-    // can still buffer one load while its receiver is under construction.
-    const hub = network.hub;
-    if (hub && !service && !saving && ownedStorage(colony) && (network.controller ||
-        colony.room.storage?.pos.inRangeTo(hub,2) || Memory.enclave?.colonies[colony.room.name]?.links)) targets.push(hub);
+  const distributor=creep.memory.role==='distributor';
+  if(colony.hostiles.length){
+    targets.push(...defenseSupplies(colony,reservations));
+    if(distributor)return targets;
+  } else {
+    // Compare approach distance within a supply tier. Never reorder the
+    // shared roster or replace combat priorities with travel estimates.
+    /** @param {Structure} a @param {Structure} b */
+    const nearer=(a,b)=>creep.pos.getRangeTo(a)-creep.pos.getRangeTo(b)||a.id.localeCompare(b.id);
+    targets.push(...(rank ? board.pool.slice().sort(nearer) : board.pool));
+    if(!distributor)targets.push(...(rank ? board.towers.slice().sort(nearer) : board.towers));
+  }
+  if(distributor){
+    const saving=demand.savingForIndustry(colony);
+    const service=saving ? undefined : serviceLink(creep,colony);
+    if(service)targets.unshift(service);
+    const hub=network.hub;
+    if(hub && !service && !saving && ownedStorage(colony) && (network.controller ||
+        colony.room.storage?.pos.inRangeTo(hub,2) || Memory.enclave?.colonies[colony.room.name]?.links))targets.push(hub);
     return targets;
   }
-  if(colony.hostiles.length)targets.push(...defenseSupplies(colony,reservations));
-  else {
-    for (const structure of colony.structures) {
-      if ((structure.structureType === STRUCTURE_SPAWN || structure.structureType === STRUCTURE_EXTENSION) && structure.my) targets.push(structure);
-    }
-    for (const structure of colony.structures) {
-      if (structure.structureType === STRUCTURE_TOWER && structure.my) targets.push(structure);
-    }
+  if(!board.recovering && network.hub && network.controller)targets.push(network.hub);
+  if(!rank)return targets.concat(board.consumers);
+  // Prefer a low work buffer and a short approach. The range estimate
+  // affects ordering only: never reserve predicted future free capacity.
+  const upgrader=plan.workers[0],controller=colony.controller;
+  const missed=CONTROLLER_DOWNGRADE[controller.level]-controller.ticksToDowngrade>=CONTROLLER_DOWNGRADE_RESTORE;
+  const ranked=[];
+  for(const worker of board.consumers){
+    const held=incoming(worker.id);
+    if(held>=(board.need.get(worker.id)||0))continue;
+    const buffer=(worker.store.energy+held)/(board.rate.get(worker.id)||1);
+    const builder=plan.builders.has(worker.name);
+    const upkeep=plan.focused && missed && worker===upgrader && !builder && buffer<config.storageWorkerRefillTicks;
+    const distance=Math.max(0,creep.pos.getRangeTo(worker)-1);
+    ranked.push({worker,upkeep,builder,score:buffer+distance});
   }
-  const recovering = demand.recovering(colony);
-  if(!recovering && network.hub && network.controller) targets.push(network.hub);
-  // Compare ticks of useful work left, including cargo reserved by earlier haulers.
-  const buffer = (/** @type {Creep} */ worker) => {
-    const energy = worker.store.getUsedCapacity(RESOURCE_ENERGY);
-    if (!plan.focused) return energy;
-    const rate = plan.builders.has(worker.name) ? BUILD_POWER : UPGRADE_CONTROLLER_POWER;
-    return (energy + (reservations.get(worker.id) || 0)) / Math.max(1, worker.getActiveBodyparts(WORK) * rate);
-  };
-  const upgrader = plan.workers[0];
-  const controller = colony.controller;
-  const missedUpkeep = CONTROLLER_DOWNGRADE[controller.level] - controller.ticksToDowngrade >= CONTROLLER_DOWNGRADE_RESTORE;
-  const refillUpgrader = plan.focused && upgrader && !plan.builders.has(upgrader.name) &&
-    missedUpkeep && buffer(upgrader) < config.storageWorkerRefillTicks;
-  const consumers = recovering && !plan.urgent
-    ? plan.workers.filter(worker => worker === upgrader || plan.builders.has(worker.name)) : plan.workers;
-  targets.push(...consumers.slice().sort((a, b) =>
-    (refillUpgrader ? Number(b === upgrader) - Number(a === upgrader) : 0) || buffer(a) - buffer(b) ||
-    (plan.focused ? Number(plan.builders.has(b.name)) - Number(plan.builders.has(a.name)) : 0) ||
-    a.name.localeCompare(b.name)));
+  ranked.sort((a,b)=>Number(b.upkeep)-Number(a.upkeep)||a.score-b.score||
+    (plan.focused ? Number(b.builder)-Number(a.builder) : 0)||a.worker.name.localeCompare(b.worker.name));
+  for(const row of ranked)targets.push(row.worker);
   return targets;
 }
 
@@ -174,16 +220,19 @@ function withdrawForDemand(creep, colony, block, reservations, work) {
   const storage=bankAvailable<=0 && colony.hostiles.length && terminal?.my && terminal.isActive() ? terminal : bank;
   if (!storage || travel.blocked(creep,work,storage.id)) return false;
   const plan = construction.assignment(colony);
-  const targets=recipients(colony,creep,reservations,plan);
+  const board=requests(colony,plan),incoming=inbound(creep,colony,reservations,work);
+  const targets=recipients(colony,creep,reservations,plan,board,incoming,false);
   const rec=Memory.enclave?.colonies[colony.room.name];
   const funding=require('economy.funding');
   const protect=rec && (rec.investment || rec.replacementReserve || rec.spawnRefill || rec.forwardReserve ||
     rec.claimReserve || rec.campaignReserve || funding.bridge(rec) || funding.project(rec) || funding.queuedEnergy(rec,colony.room)) && !colony.hostiles.length && !plan.urgent && !plan.focused;
-  const priority=targets.reduce((sum,t)=>sum+('structureType' in t &&
-    (t.structureType===STRUCTURE_SPAWN || t.structureType===STRUCTURE_EXTENSION || t.structureType===STRUCTURE_TOWER) ?
-    Math.max(0,deliveryNeed(t,colony,plan.builders)-(reservations.get(t.id)||0)) : 0),0);
-  const neededEnergy = targets.reduce((sum, target) =>
-    sum + Math.max(0, deliveryNeed(target, colony, plan.builders) - (reservations.get(target.id) || 0)), 0);
+  let priority=0,neededEnergy=0;
+  for(const target of targets){
+    const need=board.need.get(target.id) ?? deliveryNeed(target,colony,plan.builders);
+    const gap=Math.max(0,need-incoming(target.id));
+    neededEnergy+=gap;
+    if('structureType' in target && target.structureType!==STRUCTURE_LINK)priority+=gap;
+  }
   const issued = reservations.get(`pickup:${storage.id}`) || 0;
   const reserved = issued + (work.assignments?.outstanding(creep.name,'COLLECT',storage.id) || 0);
   if (neededEnergy <= reserved) return false;
@@ -389,18 +438,21 @@ function deliver(creep, colony, block, reservations, bankFirst = false, work = {
   if (work.assignments?.taken(creep.name)) return;
   const saved=work.assignments?.current(creep.name);
   const emergency=colony.hostiles.length || colony.controller.ticksToDowngrade<config.downgradeUrgency;
-  /** @param {string} id */
-  const incoming=id=>(reservations.get(id)||0)+(emergency ? 0 :
-    work.assignments?.outstanding(creep.name,'DELIVER',id)||0);
+  const incoming=inbound(creep,colony,reservations,work);
   const energy = creep.store.getUsedCapacity(RESOURCE_ENERGY);
   const plan = construction.assignment(colony);
+  const board=requests(colony,plan);
   /** @type {Array<StructureSpawn | StructureExtension | StructureTower | StructureLink | StructureStorage | Creep>} */
-  const targets = recipients(colony,creep,reservations,plan);
+  const targets = recipients(colony,creep,reservations,plan,board,incoming);
   const storage = ownedStorage(colony);
   if (storage && creep.memory.role !== 'distributor') {
     if (bankFirst) targets.unshift(storage);
     else targets.push(storage);
   }
+  const available = (/** @type {typeof targets[number]} */ t) => {
+    const needed=board.need.get(t.id) ?? deliveryNeed(t,colony,plan.builders);
+    return needed>0 ? needed-incoming(t.id) : 0;
+  };
   if(creep.memory.role==='remoteHauler' && !storage && !colony.hostiles.length &&
       colony.controller.ticksToDowngrade>=config.downgradeUrgency &&
       !needsSpawnRefill(colony,reservations) &&
@@ -416,16 +468,12 @@ function deliver(creep, colony, block, reservations, bankFirst = false, work = {
       return;
     }
     // A full load should reach the nearest useful bulk receiver before distant partial top-ups.
-    targets.sort((a,b)=>Math.min(energy,deliveryNeed(b,colony,plan.builders)-(reservations.get(b.id)||0))-
-      Math.min(energy,deliveryNeed(a,colony,plan.builders)-(reservations.get(a.id)||0)) ||
+    targets.sort((a,b)=>Math.min(energy,available(b))-
+      Math.min(energy,available(a)) ||
       creep.pos.getRangeTo(a)-creep.pos.getRangeTo(b));
   }
   // Retain a peer within its priority class. Combat ordering, protected
   // controller service and bank-first routing remain live decisions.
-  const available = (/** @type {typeof targets[number]} */ t) => {
-    const needed=deliveryNeed(t,colony,plan.builders);
-    return needed>0 ? needed-incoming(t.id) : 0;
-  };
   const eligible = (/** @type {typeof targets[number]} */ t) =>
     available(t)>0 && !travel.blocked(creep,work,t.id) &&
     (!('structureType' in t) || t.isActive?.()!==false);

@@ -60,7 +60,19 @@ function create(memory, preempted) {
         try {
           const target = Game.getObjectById(job.target);
           if (!target) release(name, 'TARGET_LOST');
-          else pending.set(name, target);
+          else if (job.type==='DELIVER' && !job.shared) {
+            // Rebuild from the new tick's stores before any other carrier
+            // prices a withdrawal. Never promise cargo the owner no longer has.
+            const receiver=/** @type {Creep | AnyStoreStructure} */(target);
+            const free=receiver.store?.getFreeCapacity(RESOURCE_ENERGY);
+            const amount=Math.min(job.amount,creep.store.getUsedCapacity(RESOURCE_ENERGY),free || 0);
+            if (!free || receiver.pos.roomName!==creep.room.name) release(name,'INVALID');
+            else {
+              adjust(job,amount-job.amount);
+              job.amount=amount;
+              pending.set(name,target);
+            }
+          } else pending.set(name, target);
         } catch (error) {
           release(name, 'FAULT');
           require('core.runtime').alert(memory, 'assignment:' + name, String(error));

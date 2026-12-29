@@ -136,6 +136,10 @@ interface LocalPickup {
   target: Resource | StructureContainer; key: string; amount: number; range: number;
 }
 interface ColonySnapshot {
+  deliveryRequests?: {
+    roster:Creep[]; pool:(StructureSpawn|StructureExtension)[]; towers:StructureTower[];
+    consumers:Creep[]; need:Map<string,number>; rate:Map<string,number>; recovering:boolean;
+  };
   towerTransfers?:Map<string,number>;
   bankCarrier?:Creep|null;
   construction?:{roster:Creep[];plan:{workers:Creep[];builders:Set<string>;urgent:boolean;focused:boolean;order:StructureConstant[]}};

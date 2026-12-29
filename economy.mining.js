@@ -125,8 +125,9 @@ function assign(colony) {
 
 /** After defense and before controller traffic or individual roles. Keep coordinated
  * moves separate from planning (which also runs during spawn arbitration).
- * @param {ColonySnapshot} colony @param {ColonyRecord} [record] */
-function prepare(colony,record) {
+ * @param {ColonySnapshot} colony @param {ColonyRecord} [record]
+ * @param {WorkerTurn['assignments']} [jobs] */
+function prepare(colony,record,jobs) {
   if (colony.miningPrepared) return;
   colony.miningPrepared=true;
   const traffic=require('movement.yield'), assignments=assign(colony);
@@ -152,6 +153,9 @@ function prepare(colony,record) {
         (approaching && (blocker.memory.role!=='hauler' || (blocker.store.energy && !owner.memory.motion?.stuck)))) continue;
     const retry=owner.memory.task==='CLAIM_MINING_SLOT' && blocker.memory.task==='YIELD_MINING_SLOT';
     actions.set(name,traffic.swap(owner,blocker,colony,retry));
+    // A held carrier cannot deliver or collect this tick. Release its
+    // pending trip before peers dispatch, regardless of roster order.
+    if(traffic.held(blocker))jobs?.interrupt(blocker.name);
   }
   if (!record) return;
   report(colony,record,actions);
