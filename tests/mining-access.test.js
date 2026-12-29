@@ -459,3 +459,36 @@ test('a hauler yielding the sole mining slot gives up its cargo claim before a t
   assert.equal(haul.calls[0].action,'step');
   assert.equal(m.assignments.reasons.PREEMPTED,1);
 });
+
+test('one station sizes hauling for affordable mining and tracks extension changes',()=>{
+  const {h,room,source,miner,haul}=setup();
+  room.controller.level=2;
+  source.pos.findPathTo=goal=>Array.from({length:24},()=>({x:goal.x-1,y:goal.y}));
+  const body=(c,parts)=>{c.body=parts.map(type=>({type,hits:100}));};
+  body(miner,['work','work','work','move']);
+  body(haul,Array(7).fill(['carry','move']).flat());
+  const record={};
+  function turn(capacity){
+    h.Game.time++;
+    room.energyCapacityAvailable=capacity;
+    room.energyAvailable=300;
+    const snap=h.load('colony.snapshot').create(room);
+    const plan=h.load('economy.demand').plan(snap,record);
+    return {source:plan.sources[0],request:h.load('economy.production').request(snap,plan)};
+  }
+  const first=turn(350);
+  assert.notEqual(first.request?.role,'hauler','seven CARRY cover six energy per tick over 52 ticks');
+  assert.equal(first.source.carry,7);
+  assert.equal(first.source.work,5,'keep full replacement target');
+  assert.equal(turn(450).source.carry,9);
+  assert.equal(turn(550).source.carry,11);
+  assert.equal(turn(300).source.carry,7,'surviving three-WORK miner still needs service');
+  h.reset();
+  body(miner,['work','work','move']);
+  assert.equal(turn(300).source.carry,5);
+  miner.ticksToLive=1;
+  const next=turn(350).request;
+  assert.equal(next.role,'miner');
+  assert.equal(next.body.filter(x=>x==='work').length,3);
+  assert.equal(turn(550).request.body.filter(x=>x==='work').length,5);
+});
