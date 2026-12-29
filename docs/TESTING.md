@@ -555,3 +555,11 @@ Highway tests also restore a sponsor mid-return across a reset, introduce danger
 ### Enclosure test timing (#191)
 
 Run both `tests/mature-envelope.test.js` and `tests/mature-construction.test.js`. The first checks generation and reset behavior. The second checks construction and setbacks. Each gets the same ten-second file timeout and uses a fresh world for every scenario. Both share the original planner loop in `tests/mature-fixture.js`.
+
+### Inbound energy (#163)
+
+Run `node --test tests/inbound-cargo.test.js tests/mining-access.test.js tests/carrier-trips.test.js`. The fixtures reverse dispatch order, serialize Memory and reload the modules. They cover partial loads, loss of an owner, a full or inactive receiver, a mining swap, attack and idle spawn recovery.
+
+For a matched comparison, run `node tools/replay-inbound.cjs /path/to/previous-checkout` and `node tools/replay-inbound.cjs .` from the candidate. The 120-turn simulation starts with a loaded carrier on the way to the spawn. Its empty teammate enters on turn two. Movement is one horizontal step per turn on separate lanes. The replay counts energy reaching the spawn by carrier, empty steps, changes of destination before completing a trip, and storage withdrawals.
+
+The separate dispatch benchmark uses six carriers, six workers and 40 extensions over 1,500 calls after 100 warm-up calls. The first or last ten extensions need a refill. It exercises repeated selection without resolving movement. The extension counts measure free-capacity queries including rehydration. Host CPU time includes snapshot and assignment work. Compare medians across alternating runs. Host timings are not CI thresholds or live shard CPU.

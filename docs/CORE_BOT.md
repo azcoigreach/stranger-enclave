@@ -433,6 +433,12 @@ Home haulers, distributors and remote carriers use the same coordinator through 
 
 An active carrier retains its destination among peers. Adjacent collectors get first choice of uncommitted stock. Emergency tower and spawn demand, controller protection, distributor link service and storage funding still take precedence. Live stock and remaining demand bound each commitment. A rejected delivery move reserves no capacity. An out-of-range distributor cannot commit protected cash. A trip without progress expires after `intervals.assignmentStall` ticks. A blocked route uses the existing `intervals.assignmentRetry` delay. A lost target, changed identity, changed room or source, retreat or skipped turn releases the trip. A remote carrier returning with a partial load finishes delivery even if the operation becomes safe on the way home.
 
+### Local delivery requests (#163)
+
+The worker snapshot holds one list of active spawn, extension, tower and consumer needs per roster. Each dispatch subtracts the other carriers' pending trips and the current tick's issued amounts. A renewed trip moves between these balances once. On the next tick the coordinator caps each pending delivery at both live cargo and free space. A full recipient, dead owner or mining swap releases the old claim before another carrier needs it. Observed stores determine the remaining gap even if the previous transfer settled for less than requested.
+
+A loaded carrier compares range within the spawn pool and tower tier. Worker priority uses current energy plus inbound commitments divided by the estimated WORK consumption rate, plus approach steps to transfer range. Lower scores go first. These estimates affect ordering only. A transfer never reserves more than the observed deficit. Existing emergency priorities, controller protection and bank-first service take precedence. Distributors can still withdraw a batch when there is uncovered demand.
+
 Station travel stores the source and exact tile index in the `STATION` job's target and priority fields. These trips reserve zero energy. The home mining allocator remains responsible for station access, swaps, handoff and harvesting. Remote miners first honor incumbents, then use saved coordinates and current station claims to avoid dispatching two replacements to one tile. Cross-room transit continues to follow the approved operation. Carriers only claim visible pickup or delivery targets in their current room.
 
 ### Bounded route and tile caches (#162)
