@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.5.204]
+
+- Size local hauling for the output affordable miners can sustain on the available stations. Reuse spare carriers for repeat relief trips while protecting local deliveries and replacements (#139).
+
+[PR #204](https://github.com/azcoigreach/stranger-enclave/pull/204)
+
 ## [0.5.203]
 
 - Account for inbound energy before withdrawing more from storage. Rank local deliveries by travel and consumption, and free a carrier's claim when it yields a mining tile (#163).

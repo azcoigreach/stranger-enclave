@@ -1,6 +1,9 @@
 'use strict';
 const demand = require('economy.demand');
 
+const viable = (/** @type {Creep} */ c, /** @type {number} */ travel) =>
+    c.spawning || (c.ticksToLive || 0) > c.body.length * CREEP_SPAWN_TIME + travel + 10;
+
 /** Specialized spawn requests; bootstrap recovery remains in economy.spawn.
  * All targets use body-part throughput, pending creeps, and replacement lead time.
  * @param {ColonySnapshot} colony @param {EconomyDemand} plan
@@ -8,8 +11,6 @@ const demand = require('economy.demand');
  */
 function request(colony, plan) {
   const capacity = colony.room.energyCapacityAvailable;
-  const viable = (/** @type {Creep} */ c, /** @type {number} */ travel) =>
-    c.spawning || (c.ticksToLive || 0) > c.body.length * CREEP_SPAWN_TIME + travel + 10;
   const assigned = (/** @type {string} */ role, /** @type {SourceDemand} */ source) =>
     colony.workers.filter(c => c.memory.role === role && c.memory.sourceId === source.id &&
       viable(c, role === 'hauler' ? (source.haulTravel ?? source.travel) : source.travel));
@@ -65,4 +66,4 @@ function request(colony, plan) {
   requests.sort((a, b) => a.priority - b.priority || (a.sourceId || '').localeCompare(b.sourceId || ''));
   return requests[0] || null;
 }
-module.exports = { request };
+module.exports = { request, viable };

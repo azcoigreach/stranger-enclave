@@ -118,6 +118,37 @@ function run(creep,memory) {
     if(fallback?.my) creep.memory.lastMove=movement.move(creep,fallback.pos,3,memory);
   }
 }
+/** A returned shuttle may already be working locally. Only draw from a
+ * fully served source after relief wins spawn arbitration. Exclude pending
+ * bodies, outbound cargo, committed pickups and expiring replacements.
+ * @param {ColonySnapshot} colony @param {BotMemory} memory @param {string} target
+ * @param {number} required */
+function reuse(colony,memory,target,required){
+  const viable=require('economy.production').viable;
+  const demand=require('economy.demand');
+  for(const source of colony.demand?.sources || []){
+    if(!source.reachable)continue;
+    const crew=colony.workers.filter(c=>c.memory.role==='hauler' && c.memory.sourceId===source.id &&
+      demand.canCarry(c) && viable(c,source.haulTravel ?? source.travel));
+    const spare=crew.reduce((n,c)=>n+c.getActiveBodyparts(CARRY),0)-source.carry;
+    if(spare<required)continue;
+    const carrier=crew.find(c=>{
+      const size=c.getActiveBodyparts(CARRY);
+      return size>=required && size<=spare && c.getActiveBodyparts(MOVE)>=size &&
+        !c.store.getUsedCapacity() && !c.fatigue && (c.ticksToLive || 0)>=120 &&
+        !memory.assignments?.jobs['@'+c.name] && memory.passage?.worker!==c.name;
+    });
+    if(!carrier)continue;
+    carrier.memory.role='reliefCarrier';
+    carrier.memory.targetRoom=target;
+    delete carrier.memory.sourceId;
+    delete carrier.memory.reliefReturning;
+    memory.colonies[target].relief={worker:carrier.name,sponsor:colony.room.name,readyAt:Game.time};
+    colony.workers=colony.workers.filter(c=>c!==carrier);
+    return carrier;
+  }
+}
+
 /** Release the delivery assignment and give a returning carrier local work.
  * @param {Creep} creep @param {BotMemory} memory */
 function localCarrier(creep,memory){
@@ -189,4 +220,4 @@ function haul(creep,memory,reservations){
     reservations.set(key,(reservations.get(key)||0)+amount);
   }
 }
-module.exports={request,run,haul,receiver,groundCapacity};
+module.exports={request,reuse,run,haul,receiver,groundCapacity};

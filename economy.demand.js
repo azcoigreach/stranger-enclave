@@ -93,14 +93,29 @@ function plan(colony, record) {
     record.routeOrigins=origins;
   }
   const transports=colony.sources.map(source=>route(colony,source,record));
-  const key=colony.sources.map((s,i)=>[s.id,s.energyCapacity,geometry.get(s.id)?.length,
+  // Size transport for what can fit at the source. Keep the full WORK target
+  // for replacements and the strategic income estimate for development.
+  const affordable=Math.max(0,Math.floor((colony.room.energyCapacityAvailable-BODYPART_COST[MOVE])/BODYPART_COST[WORK]));
+  const rates=colony.sources.map(source=>{
+    const full=source.energyCapacity/ENERGY_REGEN_TIME;
+    const slots=geometry.get(source.id)?.length || 0;
+    let work=slots*affordable;
+    if (work*HARVEST_POWER>=full) return full;
+    // A lost extension must not strand a larger incumbent's output.
+    for (const c of colony.workers) {
+      if (c.memory.role==='miner' && colony.mining?.get(c.name)?.source.id===source.id)
+        work+=Math.max(0,parts(c,WORK)-affordable);
+    }
+    return Math.min(full,work*HARVEST_POWER);
+  });
+  const key=colony.sources.map((s,i)=>[s.id,s.energyCapacity,geometry.get(s.id)?.length,rates[i],
     transports[i].reachable,transports[i].roundTrip,transports[i].minerTravel,transports[i].haulTravel].join('/')).join('|');
   const desired=workforce(colony.room.name,key,()=>{
     const sources = colony.sources.map((source,i) => {
       const transport = transports[i];
       const income = source.energyCapacity / ENERGY_REGEN_TIME;
       return { id: source.id, work: Math.ceil(income / HARVEST_POWER),
-        carry: Math.max(2, Math.ceil(income * transport.roundTrip / CARRY_CAPACITY)),
+        carry: Math.max(2, Math.ceil(rates[i] * transport.roundTrip / CARRY_CAPACITY)),
         // A new hauler approaches empty. Use miner travel for legacy routes until their scheduled refresh.
         haulTravel: transport.haulTravel ?? transport.minerTravel, travel: transport.minerTravel,
         slots: (geometry.get(source.id) || []).length,
