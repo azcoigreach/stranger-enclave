@@ -158,9 +158,12 @@ test('a repeat load reuses spare hauling after reset without a new 600-energy sp
   assert.equal(shuttle.calls.at(-1).amount,300);
 });
 
-for(const condition of ['loaded','needed','reserved','evacuating'])test('relief protects '+condition+' carriers',()=>{
+for(const condition of ['loaded','needed','reserved','evacuating','expiring','spawning','fatigued'])test('relief protects '+condition+' carriers',()=>{
   const {h,home,primary,shuttle,run}=shuttleFixture();
   if(condition==='needed')primary.body.length=14;
+  if(condition==='expiring')shuttle.ticksToLive=119;
+  if(condition==='spawning')primary.spawning=true;
+  if(condition==='fatigued')shuttle.fatigue=1;
   if(condition==='loaded')shuttle.store.energy=50;
   if(condition==='reserved')h.Memory.enclave.assignments={jobs:{'@shuttle':{type:'COLLECT',amount:50}}};
   if(condition==='evacuating')shuttle.memory.evacuation={room:home.room.name};
