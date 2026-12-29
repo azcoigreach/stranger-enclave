@@ -34,6 +34,25 @@ def verify_defense(rows, regional):
         'no confirmed safe route after clearance verification')
 
 
+def movement_cost(rows):
+    """Sum CPU over observed transitions, including calls where no one moved."""
+    moves = [row['movement'] for row in rows if 'movement' in row]
+    if not moves:
+        return None
+    for row in rows:
+        if row.get('cold') or row['t'] == 1:
+            assert 'movement' not in row, 'no prior movement survives a reset'
+            continue
+        m = row.get('movement')
+        assert m and m['tick'] == row['t'] - 1, 'missing or misaligned movement'
+        assert 0 <= m['resolved'] <= m['requested'] and m['cpu'] >= 0
+    cpu = sum(m['cpu'] for m in moves)
+    resolved = sum(m['resolved'] for m in moves)
+    return dict(transitions=len(moves), requested=sum(m['requested'] for m in moves),
+                resolved=resolved, cpu=round(cpu, 3),
+                cpuPerMovedCreep=round(cpu/resolved, 5) if resolved else None)
+
+
 def analyze(path, paired):
     rows = [json.loads(s) for s in (path / 'samples.jsonl').read_text().splitlines()]
     assert rows and all(r['t'] == i for i, r in enumerate(rows, 1)), 'missing or duplicate ticks'
@@ -89,6 +108,9 @@ def analyze(path, paired):
         if group:
             stats[key] = {k: round(mean(g.get(k, 0) for g in group), 3)
                           for k in sorted(set().union(*group))}
+    movement = movement_cost(rows)
+    if movement is not None:
+        stats['movement'] = movement
     if 'profile' in last:
         p = last['profile']
         parts = sum(sum(g.values()) for g in [p['shared'], *p['rooms'].values()])

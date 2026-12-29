@@ -4,6 +4,74 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.4.201]
+
+- Release v0.4 · Movement and pathfinding
+
+[PR #201](https://github.com/azcoigreach/stranger-enclave/pull/201)
+
+## [0.4.200]
+
+- Keep the last safe departure tick for remote haulers carrying a partial load (#199).
+
+[PR #200](https://github.com/azcoigreach/stranger-enclave/pull/200)
+
+## [0.4.198]
+
+- Check both freight legs before dispatch and loading. Route stranded energy to owned storage and attribute resolved delivery to the receiving room (#140, #162).
+
+[PR #198](https://github.com/azcoigreach/stranger-enclave/pull/198)
+
+## [0.4.197]
+
+- Let idle scouts retry their actual entrance after a failed approach from an earlier visit to a split room (#195).
+
+[PR #197](https://github.com/azcoigreach/stranger-enclave/pull/197)
+
+## [0.4.196]
+
+- Route scouts around moving Keepers and imminent spawns, including a safe exit from inside a newly blocked buffer (#136).
+
+[PR #196](https://github.com/azcoigreach/stranger-enclave/pull/196)
+
+## [0.4.194]
+
+- Separate Keeper and center geography from roaming Invaders, lesser cores, strongholds, ruins and confirmed clearance in the territory report (#135).
+
+[PR #194](https://github.com/azcoigreach/stranger-enclave/pull/194)
+
+## [0.4.193]
+
+- Let scouts pass harmless foreign rooms, avoid live weapon ranges and report directed loss evidence without changing worker permissions (#134).
+
+[PR #193](https://github.com/azcoigreach/stranger-enclave/pull/193)
+
+## [0.4.192]
+
+- Limit repeated work and travel searches in traffic, resume on the first clear step and distinguish pathfinding exhaustion from a blocked exit (#162).
+
+[PR #192](https://github.com/azcoigreach/stranger-enclave/pull/192)
+
+## [0.4.190]
+
+- Keep failed scout approaches private, recover old split-room lockouts and show safe backtracking or wait reasons in the scout report (#153).
+- Honor old shared warnings through expiry even when the reporting scout died, limit idle returns to one hop and take safe campaign detours without repeating the first movement search (#153).
+- Keep a scout unavailable until both local and shared return restrictions expire, even before scout cleanup (#153).
+
+[PR #190](https://github.com/azcoigreach/stranger-enclave/pull/190)
+
+## [0.4.189]
+
+- Evict the oldest route at capacity and replan displaced paths or newly blocked steps. Measure CPU per resolved move in private replays (#162).
+
+[PR #189](https://github.com/azcoigreach/stranger-enclave/pull/189)
+
+## [0.4.188]
+
+- Start 0.4 development after v0.3 publication
+
+[PR #188](https://github.com/azcoigreach/stranger-enclave/pull/188)
+
 ## [0.3.187]
 
 - Publish Phase 2 as v0.3. Workers, carriers, scouts and defenders retain assignments through travel and resets. The bot archives CPU measurements for unattended comparisons and counts same-tick spawns in the ending roster.

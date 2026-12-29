@@ -71,6 +71,7 @@ function initialize() {
     if (managedRoles.has(creep.role || '') && !Game.creeps[name] && !spawning.has(name)) {
       if(creep.role==='industryHauler' && creep.home && creep.industryJob)
         require('industry.stock').settleExpired(name,creep.industryJob,Game.rooms[creep.home],memory.colonies[creep.home]?.industry);
+      if(creep.role==='scout')require('operations.risk').missing(creep,memory);
       delete Memory.creeps[name];
     }
   }

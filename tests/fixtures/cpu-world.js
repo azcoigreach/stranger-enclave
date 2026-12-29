@@ -32,7 +32,30 @@ function instrument(obj,key,label){
     }
   };
 }
+// Only the movement diagnostic wraps entry points. Match calls to resolved
+// displacements on the next tick, including border crossings. Never write Memory.
+let priorMoves,requests,elapsed,nesting;
+function measureMovement(obj,key){
+  const fn=obj[key];
+  obj[key]=function(creep,...args){
+    if(nesting)return fn.call(this,creep,...args);
+    requests.add(creep.id);
+    const start=Game.cpu.getUsed();
+    nesting=true;
+    try{return fn.call(this,creep,...args);}
+    finally{nesting=false;elapsed+=Game.cpu.getUsed()-start;}
+  };
+}
 module.exports.loop=function(){
+  if(variant==='movement'){
+    requests=new Set();elapsed=0;nesting=false;
+    if(cold){
+      for(const [mod,keys] of [['movement.local',['move']],['movement.remote',['travel','enterRoom','approach','park']],
+        ['defense.movement',['move','flee','disengage']]]){
+        for(const key of keys)measureMovement(require(mod),key);
+      }
+    }
+  }
   if(Game.time===1)setup();
   if(variant==='profile'&&Game.time===1)Memory.enclave.profileTicks=100;
   // Keep every economic input. Only omit the dedicated crew timing calls.
@@ -87,7 +110,16 @@ module.exports.loop=function(){
   const replacements=actors.filter(c=>!c.spawning&&c.name.includes('-')&&
     c.ticksToLive===(c.getActiveBodyparts(CLAIM)?CREEP_CLAIM_LIFE_TIME:CREEP_LIFE_TIME)-1);
   const s=Game.rooms.W7N6.find(FIND_SOURCES).find(s=>s.pos.x===10);
-  console.log('OBS '+JSON.stringify({t:Game.time,cold,cpu,limit:Game.cpu.limit,bucket:Game.cpu.bucket,chars:JSON.stringify(Memory).length,
+  let movement;
+  if(variant==='movement'){
+    const positions=new Map(actors.map(c=>[c.id,c.pos.roomName+'/'+c.pos.x+'/'+c.pos.y]));
+    if(priorMoves&&priorMoves.tick===Game.time-1){
+      const resolved=priorMoves.starts.filter(([id,pos])=>positions.has(id)&&positions.get(id)!==pos).length;
+      movement={tick:priorMoves.tick,cpu:priorMoves.cpu,requested:priorMoves.starts.length,resolved};
+    }
+    priorMoves={tick:Game.time,cpu:elapsed,starts:[...requests].filter(id=>positions.has(id)).map(id=>[id,positions.get(id)])};
+  }
+  console.log('OBS '+JSON.stringify({t:Game.time,cold,cpu,movement,limit:Game.cpu.limit,bucket:Game.cpu.bucket,chars:JSON.stringify(Memory).length,
     heap:Game.cpu.getHeapStatistics?.().used_heap_size,
     imports:Object.values(m.colonies).reduce((n,c)=>n+(c.tradeFlows?.energyIn||0)+(c.tradeFlows?.groundIn||0),0),
     born:replacements.map(c=>c.memory.role),medianAge:ages[Math.floor(ages.length/2)],refreshed:ages.filter(a=>a<Game.time).length,

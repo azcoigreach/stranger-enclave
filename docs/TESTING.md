@@ -527,3 +527,31 @@ Repeat the scout exit and guard interception scenarios above. For #148 compare t
 Run `node --test tests/carrier-trips.test.js` for local and remote dispatch. The tick's issued map and the coordinator's pending totals partition the reservations. `outstanding()` excludes dispatched carriers. `track()` records their next-tick jobs and removes their previous pending share. Every successful cargo dispatch also commits its share to the issued map. Adding it back to pending totals would subtract that amount twice from availability.
 
 With three 50-capacity carriers and 70 energy, the first two claim 50 and 20. After a serialized reset with stock increased to 110, they claim 50 each and the third gets 10. In-memory checks of adding dispatched amounts back to pending totals left 20 unused on new trips or 50 unused on renewed trips. Both changes failed the local and remote tests.
+
+### Movement cost per resolved creep (#162)
+
+Run `node --test tests/movement-cache.test.js tests/complete-route.test.js tests/highway.test.js`. The capacity regression fills all 256 route slots with distinct directed exclusions, inserts one more and expects every newer route to remain usable. The displacement regressions verify the direction actually issued to an engineer and a remote traveler.
+
+Use a clean disposable directory per run. From the candidate checkout, use the same fixture with the previous game code and then the candidate. Replace the paths in the environment variables with the private server directory, previous checkout and a new output directory.
+
+```bash
+python3 -B tools/run-private-world.py --tcp-storage --observer-timeout 360 --bot-root "$previous" "$server" cpu-world.py "$out/before" movement 38500 120
+python3 -B tools/run-private-world.py --tcp-storage --observer-timeout 360 "$server" cpu-world.py "$out/after" movement 38504 120
+python3 -B tools/check-cpu.py "$out/before" "$out/after"
+```
+
+The private `movement` variant times the outermost calls to local move, remote travel, approach, entry and parking, and defensive move, flee and disengage. It counts each requesting creep once per tick, then checks whether the same ID changed tile or room on the next tick. The numerator includes stalled work. The denominator counts resolved displacements of those actors. A successful return code alone does not count. A swap can also move a requester. No causal attribution to a specific intent is implied. The last tick and transitions across global resets lack matching samples and are excluded. A run with no resolved movement reports null for the ratio. Compare the normal scenario separately for total CPU and colony outcomes. Instrumentation stays in the fixture.
+
+### Split-room recovery (#153)
+
+Run `node --test tests/highway.test.js tests/regional-scout.test.js tests/economic-passage.test.js tests/mission-assignments.test.js`. The E41S14 regression models the exit sets reported in #153. The western scout at (1,22) can reach only E40S14. The scout at (27,28) can use north, east and south. The fixture supplies path responses and checks both actor orders with new and legacy cooldowns, resetting the VM between ticks. Check the actual requested exits and leases. Also exercise a closed return, a newly unsafe crossing, passage clearance, stationary retries and campaign probes.
+
+Direction and loop tests now check the failing scout's private exclusions and require the shared map to stay clear. The regional `corner-recovery` observer records both maps for the same reason. Its checker still requires the western detour and exactly one loop. Regenerate samples using the corresponding fixture before running that checker.
+
+The split-room cases mix legacy safety and approach records and advance past the reverse cooldown after a reset. Campaign checks inspect the border costs, verify directed detours and count searches on lease acquisition and the following tick. The passage fixture expects opening a wall to clear private failures while retaining an unclassified shared warning on the same exit.
+
+Highway tests also restore a sponsor mid-return across a reset, introduce danger on the recorded hop and check that an impassable first step toward home stops further searches until the route changes. The regional roster tests exercise both expiry orders before scout cleanup.
+
+### Enclosure test timing (#191)
+
+Run both `tests/mature-envelope.test.js` and `tests/mature-construction.test.js`. The first checks generation and reset behavior. The second checks construction and setbacks. Each gets the same ten-second file timeout and uses a fresh world for every scenario. Both share the original planner loop in `tests/mature-fixture.js`.

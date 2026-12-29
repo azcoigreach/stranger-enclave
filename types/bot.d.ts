@@ -125,7 +125,7 @@ interface CreepMemory { missionId?:string;
   sourceId?: Id<Source>;
   workTarget?: string;
   lastMove?: number;
-  moveReason?: 'FATIGUE' | 'IN_RANGE' | 'WAIT_TRAFFIC' | 'YIELD_TRAFFIC' | 'YIELD_TRANSIT' | 'FOLLOW_ROUTE' | 'PATH_REJECTED' | 'NO_COMPLETE_ROUTE';
+  moveReason?: 'FATIGUE' | 'IN_RANGE' | 'WAIT_TRAFFIC' | 'WAIT_DANGER' | 'SEARCH_LIMIT' | 'YIELD_TRAFFIC' | 'YIELD_TRANSIT' | 'FOLLOW_ROUTE' | 'PATH_REJECTED' | 'NO_COMPLETE_ROUTE';
   yieldUntil?: number;
   miningSpot?: {x:number; y:number};
   task?: string;

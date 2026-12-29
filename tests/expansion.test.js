@@ -523,3 +523,87 @@ test('an impassable walled exit is skipped across a reset while the scout takes 
   h.Game.time=802;
   assert.ok(movement.route(home.room.name,target,bot,home.room.name,true,scout.memory.scoutBlockedExits));
 });
+
+test('a collector must be able to get back before dispatch or pickup',()=>{
+  const {h,away,home,memory,role,activate,exits}=setup();activate();
+  const c=role('haul','remoteHauler'),miner=role('miner','remoteMiner',away.room);
+  miner.pos=position(21,20,away.room.name);
+  const run=()=>h.load('operations.roles').run(c,memory,new Map());
+  delete exits[away.room.name][7];run();assert.equal(c.calls.length,0);
+  exits[away.room.name][7]=home.room.name;c.ticksToLive=2;run();assert.equal(c.calls.length,0);
+  c.ticksToLive=500;run();assert.equal(c.calls[0].path.at(-1).roomName,away.room.name);
+  c.room=away.room;c.pos=position(21,20,away.room.name);c.calls=[];c.ticksToLive=1;
+  away.objects[h.constants.FIND_DROPPED_RESOURCES]=[{id:'drop',amount:50,resourceType:'energy',pos:c.pos}];
+  run();assert.ok(!c.calls.some(x=>x.action==='pickup'));
+});
+
+test('a stranded load is banked once at a safe alternate and never credited to the lost sponsor',()=>{
+  const {h,away,home,memory,role,activate,exits}=setup();const op=activate();
+  const c=role('haul','remoteHauler',away.room,50);
+  const alt=h.addRoom('E25S47',{level:5}).room;
+  alt.storage={id:'alt',my:true,pos:position(22,22,alt.name),store:store(0,1000)};
+  h.load('territory.intel').observe(alt,memory);
+  exits.E24S47[3]=alt.name;exits[alt.name]={7:away.room.name};
+  home.controller.my=false;const run=()=>h.load('operations.roles').run(c,h.Memory.enclave,new Map());
+  run();assert.equal(c.calls[0].path.at(-1).roomName,alt.name);
+  c.room=alt;c.pos=position(21,21,alt.name);c.calls=[];h.Game.time++;h.reset();
+  run();assert.equal(c.calls[0].target.id,'alt');assert.equal(op.delivered,0);
+  c.store.energy=0;h.Game.time++;run();assert.equal(c.calls.length,1);
+});
+
+for(const deadline of ['lifetime','intel'])for(const reset of [false,true]){
+  test('partial load leaves on the last viable tick before '+deadline+' expiry, reset='+reset,()=>{
+    const {h,home,away,memory,role,activate}=setup();activate();
+    const c=role('partial','remoteHauler',away.room);
+    const bank=home.room.storage;
+    c.pos=position(21,20,away.room.name);
+    away.objects[h.constants.FIND_DROPPED_RESOURCES]=[
+      {id:'pile',amount:10,resourceType:'energy',pos:position(21,21,away.room.name)}];
+    h.Game.time=500;
+    const config=h.load('core.config').intervals;
+    // The fixture has one plain return step. Both deadlines are exclusive.
+    const left=1+config.transportSlack+2;
+    memory.intel[home.room.name].lastSeen=deadline==='intel'?h.Game.time+left-config.transportEvidence:h.Game.time;
+    memory.intel[away.room.name].lastSeen=h.Game.time;
+    c.ticksToLive=deadline==='lifetime'?left:500;
+    const run=()=>{
+      const held=new Map();
+      c.calls=[];h.load('operations.roles').run(c,h.Memory.enclave,held);return held;
+    };
+    assert.equal(run().get('pile'),10);
+    assert.equal(c.calls[0].action,'pickup');
+    assert.ok(c.memory.cargoRoute);
+    c.store.energy=10;h.Game.time++;c.ticksToLive--;
+    if(reset){
+      h.reset();
+      h.context.PathFinder.search=(from,goal)=>({incomplete:false,path:[position(27,26,goal.pos.roomName)]});
+    }
+    const held=run();
+    assert.equal(c.calls[0]?.action,'path');
+    assert.equal(c.calls[0].path.at(-1).roomName,home.room.name);
+    assert.ok(c.memory.working);
+    assert.equal(held.has('pile'),false);
+    c.room=home.room;c.pos=position(27,26,home.room.name);
+    h.Game.time++;c.ticksToLive--;
+    assert.equal(run().get(bank.id),10);
+    assert.equal(c.calls[0].action,'transfer');
+  });
+}
+
+test('a partial carrier releases a distant pile rather than spending its departure tick approaching',()=>{
+  const {h,home,away,memory,role,activate}=setup();activate();
+  const c=role('partial','remoteHauler',away.room);
+  c.pos=position(24,20,away.room.name);c.store.energy=12;
+  c.ticksToLive=h.load('core.config').intervals.transportSlack+2;
+  away.objects[h.constants.FIND_DROPPED_RESOURCES]=[
+    {id:'pile',amount:10,resourceType:'energy',pos:position(21,21,away.room.name)}];
+  const ended=[];
+  const assignments={taken:()=>false,stalled:()=>false,current:()=>({type:'COLLECT',target:'pile'}),
+    outstanding:()=>0,end:(name,reason)=>ended.push([name,reason])};
+  const held=new Map();
+  h.load('operations.roles').run(c,memory,held,{assignments});
+  assert.deepEqual(ended,[[c.name,'PREEMPTED']]);
+  assert.equal(held.size,0);
+  assert.equal(c.calls.length,1);
+  assert.equal(c.calls[0].path.at(-1).roomName,home.room.name);
+});

@@ -38,9 +38,13 @@ function actors() {
   /** @type {Record<string,ObservationActor>} */ const roster = {};
   for (const c of Object.values(Game.creeps)) {
     if (!c.room.controller?.my) continue;
-    const {role, home, sourceId, targetRoom} = c.memory;
+    const {role, home, sourceId, targetRoom, recoveryHub} = c.memory;
+    // Attribute a settled load to the receiving bank even if the creep
+    // dies or is reassigned before the event becomes available.
+    const bank=recoveryHub===c.room.name?recoveryHub:undefined;
     roster[c.id] = role && home && ['remoteHauler','supply','reliefCarrier'].includes(role)
-      ? {role, home, source:sourceId, target:targetRoom} : 1;
+      ? {role, home:role==='remoteHauler'&&bank?bank:home, source:sourceId,
+          target:role==='supply'&&bank?bank:targetRoom} : 1;
   }
   return roster;
 }
