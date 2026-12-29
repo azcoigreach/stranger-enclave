@@ -4,6 +4,18 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.5.202]
+
+- Back-merge v0.4 and start the 0.5 development series
+
+[PR #202](https://github.com/azcoigreach/stranger-enclave/pull/202)
+
+## [0.4.201]
+
+- Release v0.4 · Movement and pathfinding
+
+[PR #201](https://github.com/azcoigreach/stranger-enclave/pull/201)
+
 ## [0.4.200]
 
 - Keep the last safe departure tick for remote haulers carrying a partial load (#199).
