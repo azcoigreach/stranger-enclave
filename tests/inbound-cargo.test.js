@@ -124,3 +124,25 @@ test('an inactive extension never triggers a storage withdrawal',()=>{
     store:store(0),isActive:()=>false});
   assert.equal(tick(carrier('empty')).has('pickup:bank'),false);
 });
+
+for(const emptyLedger of [false,true])for(const ownerFirst of [false,true]){
+  test('first traveling delivery survives main loop reset, empty ledger='+emptyLedger+', owner first='+ownerFirst,()=>{
+    const {h,room,spawn,carrier}=fixture();
+    if(emptyLedger)h.Memory.enclave.assignments={jobs:{},reasons:{},acquired:0};
+    const owner=carrier('m',50);
+    spawn.store.energy=room.energyAvailable=250;
+    // Exercise lazy creation in main without injecting a coordinator.
+    h.tick();
+    const trip=()=>h.Memory.enclave.assignments?.jobs['@'+owner.name];
+    assert.equal(trip()?.type,'DELIVER');
+    assert.equal(trip().target,spawn.id);
+    assert.equal(trip().amount,50);
+    h.Game.time++;h.reset();
+    const empty=carrier(ownerFirst?'z':'a');
+    h.tick();
+    assert.equal(empty.memory.task,'WAIT_MINER_OUTPUT');
+    assert.equal(empty.calls.some(c=>c.action==='withdraw'),false);
+    assert.equal(trip()?.amount,50);
+    assert.deepEqual(Object.keys(h.Memory.enclave.alerts),[]);
+  });
+}
