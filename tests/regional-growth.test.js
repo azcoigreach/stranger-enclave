@@ -6,6 +6,7 @@ const {harness,position,store}=require('./harness');
 test('regional targets fund upgrades, building and a bounded last ground leg from a single hub',()=>{
   const h=harness(),rooms=['W5N1','W6N1','W7N1'].map(n=>h.addRoom(n,{level:6}));
   const [front,inside,edge]=rooms.map(x=>x.room);
+  h.Game.market={calcTransactionCost:n=>Math.ceil(n/10),incomingTransactions:[]};
   const exits={[front.name]:{3:inside.name,7:'W4N1'},[inside.name]:{7:front.name,3:edge.name},[edge.name]:{7:inside.name}};
   h.Game.map.describeExits=n=>exits[n];
   const m=h.load('core.memory').initialize(),api=h.load('economy.growth');

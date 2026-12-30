@@ -128,7 +128,7 @@ function update(colony,record){
   const actualWork=observed ? (observed.workSpent||0)/observed.ticks : 0;
   const actualTower=observed ? (observed.towerRefill||0)/observed.ticks : 0;
   const expansionProvision=record.claimReserve||0;
-  const demand=(record.exportDemand || 0)+Math.max(controllerDemand,actualUpgrade)+Math.max(towerDemand,actualTower)+
+  const demand=(record.exportDemand || 0)+(record.unfundedDemand || 0)+Math.max(controllerDemand,actualUpgrade)+Math.max(towerDemand,actualTower)+
     Math.max(desiredSpending,actualWork)+reserveRecovery+expansionProvision/CREEP_LIFE_TIME;
   const remoteDemand=Math.max(0,demand-localNetIncome);
   let sampleTick=old?.sampleTick ?? Game.time,sampleStore=old?.sampleStore ?? stored,stockDeltaPerTick=old?.stockDeltaPerTick ?? 0;

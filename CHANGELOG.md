@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Share available donor energy across regional requests, account for freight and inbound cargo, and keep unfunded shortages out of claim commitments (#113).
+
 ## [0.5.204]
 
 - Size local hauling for the output affordable miners can sustain on the available stations. Reuse spare carriers for repeat relief trips while protecting local deliveries and replacements (#139).

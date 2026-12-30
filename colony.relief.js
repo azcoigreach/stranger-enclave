@@ -34,7 +34,8 @@ function groundCapacity(home,room,memory,reservations) {
   if (space<=0 || energy<=0) return;
   const shortfall=room.storage ? growth.importTarget(child)-dest.store.energy-(room.terminal?.store.energy || 0) : child.growth?.importNeed || 0;
   const minimum=room.storage ? Math.max(1,Math.min(1000,room.energyCapacityAvailable)) : 1;
-  return {dest,bank,space,energy,amount:shortfall>=minimum ? Math.min(space,energy,shortfall) : 0};
+  const allowance=room.storage ? require('economy.supply').allowance(child,home.name) : child.forwardCash ?? Infinity;
+  return {dest,bank,space,energy,amount:shortfall>=minimum ? Math.min(space,energy,shortfall,allowance) : 0};
 }
 
 /** Candidate storage-to-storage load when a terminal endpoint is missing.
@@ -211,6 +212,8 @@ function haul(creep,memory,reservations){
   const amount=Math.min(load.amount,creep.store.getFreeCapacity());
   creep.memory.lastAction=creep.withdraw(bank,load.resource,amount);
   if(creep.memory.lastAction===OK){
+    if(dest.storage && load.resource===RESOURCE_ENERGY)
+      require('economy.supply').sent(memory,dest.name,home.name,amount);
     if(!dest.storage && load.resource===RESOURCE_ENERGY){
       const donor=memory.colonies[home.name], child=memory.colonies[dest.name];
       const used=Math.min(amount,child.forwardCash ?? donor.forwardReserve ?? 0);
