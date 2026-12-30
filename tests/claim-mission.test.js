@@ -80,7 +80,7 @@ test('a lost former sponsor with stale mine memory cannot hold a funded claim ac
  assert.equal(h.Memory.enclave.claimMission?.target,b.room.name);
 });
 
-test('exhausted frontier suppliers leave the shortage available to the market and gate only the pledged sponsor',()=>{
+test('unfunded imports remain available to the market without blocking either claim sponsor',()=>{
  const {h,a,b,m,setup,api}=world(),other=h.addRoom('W2N4',{level:5}),inside=h.addRoom('W3N4',{level:6});
  setup(other);
  const exits={[a.room.name]:{1:inside.room.name,3:b.room.name},[other.room.name]:{5:b.room.name,7:inside.room.name},
@@ -95,6 +95,7 @@ test('exhausted frontier suppliers leave the shortage available to the market an
  dest.terminal={my:true,room:dest,id:'term',isActive:()=>true,store:store(0,300000)};
  m.colonies[dest.name]={budget:{reserveFloor:100000},growth:{balance:0,extra:0,frontier:0,importNeed:7500}};
  const colonies=[a,other,inside].map(c=>h.load('colony.snapshot').create(c.room));
+ h.load('defense.movement').path=()=>[inside.spawn.pos];
  const assess=c=>api().assess(m,c.room.name,b.room.name);
  const assign=()=>h.load('economy.growth').assign(colonies,m);
  const calls=[];
@@ -104,13 +105,15 @@ test('exhausted frontier suppliers leave the shortage available to the market an
  h.Game.time=100;
  assert.equal(assess(other).reason,'FUNDED');
  assign();
- assert.equal(m.colonies[dest.name].supplyHome,other.room.name);
- assert.equal(m.colonies[other.room.name].exportDemand,5);
- assert.equal(assess(other).reason,'RESERVE_SHORTFALL');assert.equal(assess(other).shortfall,7500);
+ assert.deepEqual([m.colonies[dest.name].supplyHome,m.colonies[other.room.name].exportDemand,
+   assess(other).reason,assess(other).shortfall],[undefined,0,'FUNDED',0]);
+ assert.equal(m.colonies[dest.name].supply.unmet,7500);
+ assert.equal(m.colonies[other.room.name].unfundedDemand,5);
  assert.equal(assess(a).reason,'FUNDED');
  h.Game.gcl.level=4;
  const decision=JSON.parse(JSON.stringify(m));api().update(decision);
- assert.equal(decision.claimMission?.home,a.room.name);
+ // Both remain funded. The ordinary deterministic tiebreak selects W2N4.
+ assert.equal(decision.claimMission?.home,other.room.name);
  assert.equal(decision.claimMission?.target,b.room.name);
  h.load('industry.market').run(colonies,m,new Map());
  assert.equal(calls[0]?.roomName,dest.name);assert.equal(calls[0]?.totalAmount,5000);

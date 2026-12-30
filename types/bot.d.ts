@@ -16,8 +16,10 @@ interface ColonyRecord {
   feeSample?:{tick:number;total:number;rate:number;transfers?:number;netTransfers?:number};
   tradeFlows?:{energyIn:number;energyOut:number;transferFees:number;marketFees:number;creditsSpent:number;creditsEarned:number;listingFees?:number;groundIn:number;groundOut:number};
   groundActor?:{id:string;home:string;tick:number};
-  forwardReserve?:number; groundHub?:string;
-  exportDemand?:number; supplyHome?:string;
+  forwardReserve?:number; forwardNeed?:number; forwardServed?:number; groundHub?:string;
+  exportDemand?:number; unfundedDemand?:number; supplyHome?:string;
+  supply?:{tick:number;since:number;waitSince:number;requested:number;inbound:number;funded:number;remaining:number;fee:number;unmet:number;reason:string};
+  exportPlan?:{tick:number;available:number;committed:number;outstanding:number;frontier:boolean};
   incomeBridge?:{mission:string;amount:number;until?:number;coveredWindows?:number};
   signTarget?: SignTarget;
   perimeterMigration?: PerimeterMigration;

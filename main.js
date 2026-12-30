@@ -141,7 +141,7 @@ module.exports.loop = function loop() {
   const refresh=cpu.changes(memory,colonies);
   let regionalSupply = false;
   schedule.periodic('regional',undefined,()=>runtime.guard(memory,'regional-supply',()=>{
-    regionalSupply=!!require('economy.growth').assign(colonies,memory);
+    regionalSupply=!!require('economy.growth').assign(colonies,memory,deliveries);
   }),refresh);
 
   for (const colony of colonies) {

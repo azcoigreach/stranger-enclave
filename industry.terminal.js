@@ -102,7 +102,7 @@ function reliefRequest(room,record,threatened,inboundEnergy) {
   const floor=record.budget?.reserveFloor || 0;
   const liquid=(room.storage?.store.energy || 0)+(room.terminal?.store.energy || 0)+
     (record.industry?.transit?.energy || 0)+inboundEnergy;
-  const shortfall=(threatened ? floor : growth.importTarget(record))-liquid;
+  const shortfall=(threatened ? floor : growth.supplyTarget(record))-liquid;
   if (shortfall >= (threatened ? 1 : Math.max(1,Math.min(1000,room.energyCapacityAvailable))))
     return {room,resource:RESOURCE_ENERGY,missing:shortfall,priority:threatened ? -3 : liquid<floor ? -2 : -1};
 }
@@ -149,7 +149,7 @@ function run(colonies,memory,reservations) {
       if(state.haul?.from===room.storage?.id && state.haul?.to===room.terminal?.id && !state.haul?.market)delete state.haul;
     }
   }
-  for (const {room:dest,resource,missing} of requests) {
+  for (const {room:dest,resource,missing,priority} of requests) {
     if (reserved.has(dest.name)) continue;
     const receiver = /** @type {StructureTerminal} */ (dest.terminal);
     for (const donor of donors) {
@@ -167,7 +167,12 @@ function run(colonies,memory,reservations) {
       // Local deliveries reserve first claim on their destination and source.
       const receiverState = /** @type {IndustryRoom} */ (memory.colonies[dest.name].industry);
       const free=receivingSpace(dest,receiverState); // Destinations with pending shipments were skipped above.
-      const limit = Math.min(stage?.amount ?? 1000,1000,missing,availableSurplus,free);
+      // Existing staging and emergency tower supply retain priority over new quotes.
+      const allowance=resource===RESOURCE_ENERGY && !stage && priority!==-3 ?
+        require('economy.supply').allowance(memory.colonies[dest.name],room.name) : Infinity;
+      // A full terminal still needs its local space-clearing job. The zero limit prevents a send.
+      if(!allowance && free>0)continue;
+      const limit = Math.min(stage?.amount ?? 1000,1000,missing,availableSurplus,free,allowance);
       const exportable=Math.max(0,Math.min(stage?.energy || 0,terminal.store.energy || 0),bank.store.energy+(terminal.store.energy || 0)-growth.importTarget(record)-
         (reservations?.get('pickup:'+bank.id) || 0));
       const energyBudget = resource===RESOURCE_ENERGY ? Math.min(availableSurplus,exportable) : Math.min(exportable,(terminal.store.energy || 0)+spendable,
@@ -214,6 +219,7 @@ function run(colonies,memory,reservations) {
       const result = action(terminal,()=>terminal.send(resource,amount,dest.name,tag));
       state.terminal = result === OK ? 'DISPATCHED' : 'SEND_FAILED_' + result;
       if (result !== OK) continue;
+      if(resource===RESOURCE_ENERGY)require('economy.supply').sent(memory,dest.name,room.name,amount);
       if(terminalHaul)delete state.haul;
       delete state.staging;
       state.shipment = {tick:Game.time,destination:dest.name,resource,amount,tag,fee};

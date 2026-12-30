@@ -192,10 +192,13 @@ function importSupplier(room,rec,memory) {
         true,Math.min(spare,available),name,room.name) : 0;
       const busy=inbound>0 || pendingDestinations.has(name) || shipment || !terminal.ready(other.terminal,name) ||
         state?.haul && (state.haul.from===other.terminal.id || state.haul.to===other.terminal.id);
+      const allowance=donor.industry?.staging?.destination===room.name || request?.priority===-3 ?
+        Infinity : require('economy.supply').allowance(rec,name);
+      if(!allowance)continue;
       if (amount>0 && !busy && rec.industry && room.storage?.isActive() && (room.controller?.level || 0)>=6 &&
           other.controller.level>=6 && other.storage.store.energy>=require('economy.funding').floor(donor) &&
           other.terminal.store.energy>=amount+Game.market.calcTransactionCost(amount,name,room.name)) {
-        return {name,amount,constraint:null};
+        return {name,amount:Math.min(amount,allowance),constraint:null};
       }
       waiting ??= {name,amount:0,constraint:request ? 'TERMINAL_PENDING' : 'DELIVERY_THRESHOLD'};
       continue;
