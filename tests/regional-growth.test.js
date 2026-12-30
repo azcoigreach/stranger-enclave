@@ -23,7 +23,12 @@ test('regional targets fund upgrades, building and a bounded last ground leg fro
   m.colonies[front.name].industryProject={requiredStorage:125000};
   h.Game.time=100;update();api.assign(snapshots,m);update();
   assert.equal(m.colonies[edge.name].groundHub,inside.name);
-  assert.equal(m.colonies[inside.name].forwardReserve,1200);
+  assert.equal(m.colonies[inside.name].forwardReserve,0);
+  assert.equal(m.colonies[inside.name].forwardNeed,1200);
+  assert.equal(m.colonies[edge.name].forwardCash,0);
+  // The hub has 100,100 against its own 103,100 target. Request the last leg upstream.
+  assert.equal(api.importTarget(m.colonies[inside.name]),103100);
+  assert.equal(m.colonies[inside.name].supply.funded,4200);
   assert.equal(m.colonies[inside.name].supplyHome,front.name);
   assert.ok(m.colonies[front.name].exportDemand>0);
   assert.equal(m.colonies[front.name].growth.exportable,15000);
@@ -32,16 +37,21 @@ test('regional targets fund upgrades, building and a bounded last ground leg fro
   assert.equal(m.colonies[edge.name].growth.balance,-5);
   h.reset();const restored=h.Memory.enclave;
   h.Game.time=200;h.load('defense.movement').path=()=>[position(25,25,edge.name)];h.load('economy.growth').assign(snapshots,restored);
-  assert.equal(restored.colonies[inside.name].forwardReserve,1200);
+  assert.equal(restored.colonies[inside.name].forwardReserve,0);
+  assert.equal(restored.colonies[inside.name].forwardNeed,1200);
+  assert.equal(restored.colonies[edge.name].forwardCash,0);
   const courier=h.addWorker(inside,'inTransit',0);
   Object.assign(courier.memory,{role:'reliefCarrier',targetRoom:edge.name});
   courier.store=store(600,600);
   restored.colonies[edge.name].relief={worker:courier.name,sponsor:inside.name,readyAt:1};
   h.Game.time=300;h.load('economy.growth').assign(snapshots,restored);
-  assert.equal(restored.colonies[inside.name].forwardReserve,600);
+  assert.equal(restored.colonies[inside.name].forwardReserve,0);
+  assert.equal(restored.colonies[inside.name].forwardNeed,600);
+  assert.equal(restored.colonies[edge.name].forwardCash,0);
   courier.store.energy=0;
   restored.colonies[inside.name].investment={remaining:2650};
-  restored.colonies[inside.name].forwardReserve=0;
+  // Even a stale reservation from an earlier pass cannot take the new investment's cash.
+  restored.colonies[inside.name].forwardReserve=1200;
   h.Game.time=400;h.load('economy.growth').assign(snapshots,restored);
   assert.equal(restored.colonies[inside.name].forwardReserve,0,'replanning cannot redraw a spent load from the mine');
 });

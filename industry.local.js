@@ -99,7 +99,7 @@ function haul(colony,record,memory,evacuated,reservations = new Map()) {
   const marketReserve=stage?.resource===RESOURCE_ENERGY && stage.until>=Game.time ? stage.amount : 0;
   // The engine resolves creep withdrawals before market deals. Preserve inventory on the dispatch tick.
   if(state.marketAction===Game.time)return;
-  const growthNeed=record.growth ? require('economy.growth').importTarget(record)-(bank.store.energy || 0) : 0;
+  const growthNeed=record.growth ? require('economy.growth').supplyTarget(record)-(bank.store.energy || 0) : 0;
   const outbound=state.haul?.from===bank.id && state.haul.to===terminal?.id && state.haul.resource===RESOURCE_ENERGY;
   const fundedPickup=outbound && stock.spendable(record,colony.room,reservations,'haul')>0;
   const unfunded=outbound && state.haul && !fundedPickup && !stock.carried(state.haul,colony.room);

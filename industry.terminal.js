@@ -102,7 +102,7 @@ function reliefRequest(room,record,threatened,inboundEnergy) {
   const floor=record.budget?.reserveFloor || 0;
   const liquid=(room.storage?.store.energy || 0)+(room.terminal?.store.energy || 0)+
     (record.industry?.transit?.energy || 0)+inboundEnergy;
-  const shortfall=(threatened ? floor : growth.importTarget(record))-liquid;
+  const shortfall=(threatened ? floor : growth.supplyTarget(record))-liquid;
   if (shortfall >= (threatened ? 1 : Math.max(1,Math.min(1000,room.energyCapacityAvailable))))
     return {room,resource:RESOURCE_ENERGY,missing:shortfall,priority:threatened ? -3 : liquid<floor ? -2 : -1};
 }

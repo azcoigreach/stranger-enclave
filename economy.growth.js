@@ -27,6 +27,10 @@ function target(record,stored) {
 /** @param {ColonyRecord} record */
 function importTarget(record){return target(record)+(record.forwardReserve || 0);}
 
+/** Only receivers include unfunded last-leg demand. Donors and claims use funded stock.
+ * @param {ColonyRecord} record */
+function supplyTarget(record){return importTarget(record)+(record.forwardNeed || 0);}
+
 /** Operating balance after the loads promised to other rooms.
  * @param {ColonyRecord} record */
 function uncommittedIncome(record){
@@ -114,11 +118,10 @@ function update(colony,record,memory) {
  * @param {ReadonlyMap<string,number>} [reservations] */
 function assign(colonies,memory,reservations=new Map()) {
   if(!require('core.runtime').optionalWorkAllowed())return;
-  const previous=new Map(colonies.map(({room})=>[room.name,memory.colonies[room.name].forwardReserve || 0]));
   for(const {room} of colonies){
     const record=memory.colonies[room.name];
     delete record.forwardCash;
-    record.exportDemand=0;record.forwardReserve=0;delete record.groundHub;
+    record.exportDemand=0;record.forwardReserve=0;record.forwardNeed=0;delete record.groundHub;
   }
   // Stock the last ground leg at an owned storage hub. Only this hub budgets that load.
   const active=(/** @type {ColonyRecord} */ r)=>Number(!!(r.relief && Game.creeps[r.relief.worker]));
@@ -144,16 +147,11 @@ function assign(colonies,memory,reservations=new Map()) {
       child.groundHub=hub.room.name;
       const origin=memory.colonies[hub.room.name];
       const loaded=require('industry.terminal').incomingRelief(child,dest.room)?.energy || 0;
-      let reserve=Math.max(0,Math.min(need,2*600)-loaded);
-      if(origin.investment || origin.replacementReserve){
-        const free=available(hub);
-        const retained=(previous.get(hub.room.name) || 0)-(origin.forwardReserve || 0);
-        reserve=Math.min(reserve,Math.max(0,free,retained));
-      }
-      // The full target can request a refill upstream. Only liquid stock is funded.
-      child.forwardCash=Math.min(reserve,Math.max(0,available(hub)));
+      const requested=Math.max(0,Math.min(need,2*600)-loaded);
+      child.forwardCash=Math.min(requested,Math.max(0,available(hub)));
       if(child.forwardCash)child.forwardServed=Game.time;
-      origin.forwardReserve=(origin.forwardReserve || 0)+reserve;
+      origin.forwardReserve=(origin.forwardReserve || 0)+child.forwardCash;
+      origin.forwardNeed=(origin.forwardNeed || 0)+(requested-child.forwardCash);
     }
   }
   require('economy.supply').allocate(colonies,memory,reservations);
@@ -168,4 +166,4 @@ function displaced(record,room) {
       op.lastProductive && Game.time-op.lastProductive.tick<=CREEP_LIFE_TIME ? op.lastProductive.rate-economics.remoteCosts(op) : 0),0);
 }
 
-module.exports={replacementRate,uncommittedIncome,importTarget,flows,update,assign,frontier,measuredNet,target,displaced,bridgeReserve};
+module.exports={replacementRate,uncommittedIncome,importTarget,supplyTarget,flows,update,assign,frontier,measuredNet,target,displaced,bridgeReserve};

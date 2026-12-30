@@ -32,7 +32,7 @@ function groundCapacity(home,room,memory,reservations) {
   const space=dest.store.getFreeCapacity(RESOURCE_ENERGY) - (reservations.get(dest.id) || 0);
   const energy=cash-spare;
   if (space<=0 || energy<=0) return;
-  const shortfall=room.storage ? growth.importTarget(child)-dest.store.energy-(room.terminal?.store.energy || 0) : child.growth?.importNeed || 0;
+  const shortfall=room.storage ? growth.supplyTarget(child)-dest.store.energy-(room.terminal?.store.energy || 0) : child.growth?.importNeed || 0;
   const minimum=room.storage ? Math.max(1,Math.min(1000,room.energyCapacityAvailable)) : 1;
   const allowance=room.storage ? require('economy.supply').allowance(child,home.name) : child.forwardCash ?? Infinity;
   return {dest,bank,space,energy,amount:shortfall>=minimum ? Math.min(space,energy,shortfall,allowance) : 0};

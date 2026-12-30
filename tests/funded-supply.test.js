@@ -295,3 +295,51 @@ test('a full receiving terminal can clear space without a funded send and recove
   assert.equal(sent.length,1);
   assert.deepEqual(sent[0].slice(0,3),['energy',1000,a.name]);
 });
+
+test('an unfunded last leg can request a refill without tying up the hub’s own money',()=>{
+  const {h,home,a,b,rec,assign}=network(0);
+  delete a.storage;delete a.terminal;
+  rec(a).growth.importNeed=1200;
+  h.addWorker(a,'builder').store=store(0,600);
+  b.storage.store.energy=55000;
+  for(const [free,funded] of [[0,0],[200,200],[1200,1200],[-100,0]]){
+    h.reset();h.Game.time+=100;
+    home.storage.store.energy=50000+free;
+    h.load('defense.movement').path=(from,to)=>[to];
+    assign(true);
+    const hub=rec(home);
+    assert.equal(rec(a).forwardCash,funded);
+    assert.equal(hub.forwardReserve,funded);
+    assert.equal(h.load('economy.growth').importTarget(hub),50000+funded);
+    assert.equal(hub.forwardNeed,1200-funded);
+    assert.equal(hub.supply?.funded||0,1200-free);
+    assert.equal(h.load('industry.terminal').reliefRequest(home,hub,false,0)?.missing||0,1200-free);
+  }
+});
+
+test('two partially funded buyers retain age and alternate the larger allocation across resets',()=>{
+  for(const reverse of [true,false]){
+    const {h,a,b,rec,assign}=network(1650);
+    for(const r of [a,b]){
+      r.storage.store.energy=48000;
+      r.terminal.store=store(0,1000);
+    }
+    for(let i=0;i<4;i++){
+      if(i){h.reset();h.Game.time+=100;}
+      assign(reverse!==!!(i%2));
+      const plans=[rec(a).supply,rec(b).supply];
+      assert.deepEqual(plans.map(p=>p.funded),i%2?[500,1000]:[1000,500]);
+      assert.deepEqual(plans.map(p=>p.since),[100,100]);
+    }
+  }
+});
+
+test('a repeated partial allocation cannot displace an equally old unfunded buyer',()=>{
+  const {h,a,b,rec,assign}=network(550);
+  for(let i=0;i<4;i++){
+    if(i){h.reset();h.Game.time+=100;}
+    assign(!!(i%2));
+    assert.deepEqual([rec(a).supply.funded,rec(b).supply.funded],i%2?[0,500]:[500,0]);
+    assert.deepEqual([rec(a).supply.since,rec(b).supply.since],[100,100]);
+  }
+});

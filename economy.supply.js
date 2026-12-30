@@ -90,19 +90,23 @@ function allocate(colonies,memory,reservations){
     delete rec.supply;
     if(!room.storage?.my || !room.storage.isActive() || !rec.growth)continue;
     const liquid=room.storage.store.energy+(room.terminal?.isActive()?room.terminal.store.energy||0:0);
-    const requested=Math.max(0,(dest.hostiles.length?funding.floor(rec):growth.importTarget(rec))-liquid);
+    const requested=Math.max(0,(dest.hostiles.length?funding.floor(rec):growth.supplyTarget(rec))-liquid);
     if(!requested)continue;
     const inbound=(pending.get(room.name)||0)+(terminal.incomingRelief(rec,room)?.energy||0)+
       (rec.industry?.transit?.energy||0)+(reservations.get(room.storage.id)||0);
     const need=Math.max(0,requested-inbound);
-    const priority=dest.hostiles.length ? 0 : liquid<funding.floor(rec) ? 1 : rec.forwardReserve ? 2 : 3;
-    const since=prior && prior.unmet>0 && !prior.funded ? prior.since : Game.time;
-    rec.supply={tick:Game.time,since,requested,inbound,funded:0,remaining:0,fee:0,unmet:need,reason:need?'NO_ROUTE':'IN_TRANSIT'};
+    const priority=dest.hostiles.length ? 0 : liquid<funding.floor(rec) ? 1 : (rec.forwardReserve || rec.forwardNeed) ? 2 : 3;
+    // Partial service preserves the request age but restarts its wait for another turn.
+    const open=prior && prior.unmet>0 ? prior : undefined;
+    const since=open?.since ?? Game.time;
+    const waitSince=open?.funded ? open.tick : open?.waitSince ?? since;
+    rec.supply={tick:Game.time,since,waitSince,requested,inbound,funded:0,remaining:0,fee:0,unmet:need,reason:need?'NO_ROUTE':'IN_TRANSIT'};
     const minimum=dest.hostiles.length ? 1 : Math.min(1000,room.energyCapacityAvailable);
     if(need && need<minimum)rec.supply.reason='DELIVERY_THRESHOLD';
-    else if(need)requests.push({dest,priority,since,plan:rec.supply});
+    else if(need)requests.push({dest,priority,previous:open?.funded || 0,plan:rec.supply});
   }
-  requests.sort((a,b)=>a.priority-b.priority || a.since-b.since || a.dest.room.name.localeCompare(b.dest.room.name));
+  requests.sort((a,b)=>a.priority-b.priority || a.plan.waitSince-b.plan.waitSince ||
+    a.previous-b.previous || a.plan.since-b.plan.since || a.dest.room.name.localeCompare(b.dest.room.name));
   for(const {dest,plan} of requests){
     const room=dest.room, child=records[room.name], name=room.name;
     const carrier=child.relief && Game.creeps[child.relief.worker];
