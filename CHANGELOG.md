@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.5.205]
+
 - Share available donor energy across regional requests, account for freight and inbound cargo, and keep unfunded shortages out of claim commitments (#113).
+
+[PR #205](https://github.com/azcoigreach/stranger-enclave/pull/205)
 
 ## [0.5.204]
 
