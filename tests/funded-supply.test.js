@@ -272,3 +272,26 @@ test('a settled ground load funds both interior workers without new remote surve
   assert.equal(a.controller.progress,10);
   assert.equal(site.progress,50);
 });
+
+test('a full receiving terminal can clear space without a funded send and recover after reset',()=>{
+  const {h,home,a,b,rec,assign,snapshots}=network();
+  home.storage.store.energy=50000;home.terminal.store.energy=1100;
+  b.storage.store.energy=50000;
+  a.terminal.store.H=300000;
+  a.terminal.store.getFreeCapacity=function(){return 300000-this.H-this.energy;};
+  const sent=[];
+  home.terminal.send=(...args)=>{sent.push(args);return 0;};
+  const run=()=>h.load('industry.terminal').run(snapshots(),h.Memory.enclave);
+  assign();run();
+  assert.equal(rec(a).supply.funded,0);
+  assert.equal(sent.length,0);
+  const move=rec(a).industry.haul;
+  assert.ok(move);
+  assert.deepEqual([move.from,move.to,move.resource,move.amount],[a.terminal.id,a.storage.id,'H',1000]);
+  a.terminal.store.H-=move.amount;
+  delete rec(a).industry.haul;
+  h.reset();h.Game.time+=100;
+  assign(true);run();
+  assert.equal(sent.length,1);
+  assert.deepEqual(sent[0].slice(0,3),['energy',1000,a.name]);
+});

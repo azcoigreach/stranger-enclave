@@ -170,7 +170,8 @@ function run(colonies,memory,reservations) {
       // Existing staging and emergency tower supply retain priority over new quotes.
       const allowance=resource===RESOURCE_ENERGY && !stage && priority!==-3 ?
         require('economy.supply').allowance(memory.colonies[dest.name],room.name) : Infinity;
-      if(!allowance)continue;
+      // A full terminal still needs its local space-clearing job. The zero limit prevents a send.
+      if(!allowance && free>0)continue;
       const limit = Math.min(stage?.amount ?? 1000,1000,missing,availableSurplus,free,allowance);
       const exportable=Math.max(0,Math.min(stage?.energy || 0,terminal.store.energy || 0),bank.store.energy+(terminal.store.energy || 0)-growth.importTarget(record)-
         (reservations?.get('pickup:'+bank.id) || 0));
