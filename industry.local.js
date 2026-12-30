@@ -135,7 +135,11 @@ function haul(colony,record,memory,evacuated,reservations = new Map()) {
     }
     delete creep.memory.industryJob;
     const task = state.haul;
-    if (!task || delivering) continue;
+    if (!task) {
+      require('movement.yield').idleIndustry(creep);
+      continue;
+    }
+    if (delivering) continue;
     const source = Game.getObjectById(task.from);
     if (!source) continue;
     const bankEnergy = source.id===bank.id && task.resource===RESOURCE_ENERGY;
