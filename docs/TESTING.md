@@ -563,3 +563,9 @@ Run `node --test tests/inbound-cargo.test.js tests/mining-access.test.js tests/c
 For a matched comparison, run `node tools/replay-inbound.cjs /path/to/previous-checkout` and `node tools/replay-inbound.cjs .` from the candidate. The 120-turn simulation starts with a loaded carrier on the way to the spawn. Its empty teammate enters on turn two. Movement is one horizontal step per turn on separate lanes. The replay counts energy reaching the spawn by carrier, empty steps, changes of destination before completing a trip, and storage withdrawals.
 
 The separate dispatch benchmark uses six carriers, six workers and 40 extensions over 1,500 calls after 100 warm-up calls. The first or last ten extensions need a refill. It exercises repeated selection without resolving movement. The extension counts measure free-capacity queries including rehydration. Host CPU time includes snapshot and assignment work. Compare medians across alternating runs. Host timings are not CI thresholds or live shard CPU.
+
+### Controller staffing (#114)
+
+Run `node --test tests/surplus-upgrading.test.js` for receipt history, recovery, spare capacity and mine demand checks. Run `node tools/check-upgrading-engine.js "$server/package/node_modules/@screeps/engine"` for an isolated comparison using the installed controller processor. It writes no game data.
+
+The fixture holds the five existing workers, controller geometry, local production (20/tick), running costs (4/tick) and refill capacity (20/tick) constant. Remote and import variants add 8 net energy/tick. The fixture applies the selected spawn body at the outset and charges its energy cost. The bot places workers and runs their controller decisions. The stock processor resolves 300 ticks of upgrades. The tool reports progress, energy consumed, idle WORK-ticks and modeled storage change. Delivery histories, refills and income are scripted. This does not measure real travel, service delays, replacement timing or shard CPU.

@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.5.206]
+
+- Scale RCL6–8 controller staffing from sustained deliveries, preserve recovery funds and cap ordinary RCL8 upgrading at 15 WORK (#114).
+
+[PR #206](https://github.com/azcoigreach/stranger-enclave/pull/206)
+
 ## [0.5.205]
 
 - Share available donor energy across regional requests, account for freight and inbound cargo, and keep unfunded shortages out of claim commitments (#113).

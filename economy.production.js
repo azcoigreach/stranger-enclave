@@ -56,8 +56,9 @@ function request(colony, plan) {
   }
   const workers = colony.workers.filter(c => c.memory.role === 'bootstrap' && viable(c, 50));
   const workerWork = workers.reduce((sum, c) => sum + demand.parts(c, WORK), 0);
-  if (workerWork < plan.workerWork) {
-    const units = Math.min(3, Math.floor(capacity / 200));
+  if (workerWork < plan.workerWork && (plan.workerSlots===undefined || workers.length<plan.workerSlots)) {
+    const units = Math.min(3, Math.floor(capacity / 200),
+      plan.localWorkerWork===undefined ? Infinity : plan.workerWork-workerWork);
     /** @type {BodyPartConstant[]} */
     const body = [];
     for (let i = 0; i < units; i++) body.push(WORK, CARRY, MOVE);

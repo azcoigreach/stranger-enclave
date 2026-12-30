@@ -35,7 +35,7 @@ function run(colony, memory, record) {
     workerWork: generalists.reduce((sum, c) => sum + demand.parts(c, WORK), 0),
     requiredMinerWork: plan.sources.reduce((sum, s) => sum + s.work, 0),
     requiredHaulCarry: plan.sources.reduce((sum, s) => sum + s.carry, 0),
-    requiredWorkerWork: plan.workerWork,
+    requiredWorkerWork: plan.workerWork, localWorkerWork:plan.localWorkerWork,
   } : undefined;
   record.spawnResult = undefined;
   if (!colony.spawns.length) { record.reason = 'NO_SPAWN_SUPPORT_REQUIRED'; return; }

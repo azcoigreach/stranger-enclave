@@ -120,7 +120,9 @@ function update(colony,record){
   const activeRemoteIncome=colony.hostiles.length ? 0 : productive.reduce((sum,op)=>sum+(op.deliverySample && op.deliverySample.rate>=0 ? op.netIncome||0 : 0),0);
   const estimates=ops.filter(op=>!op.retiring && (op.netIncome||0)>=config.minimumRemoteNet);
   const remoteNetIncome=estimates.length ? estimates.reduce((sum,op)=>sum+(op.netIncome||0),0)/estimates.length : 6;
-  const controllerDemand=Math.min(level===8 ? 15 : Infinity,record.staffing?.requiredWorkerWork ?? Math.max(2,income-5));
+  // Optional controller spending must never raise the next mine's income target.
+  const baseline=record.staffing?.localWorkerWork;
+  const controllerDemand=Math.min(level===8 ? 15 : Infinity,baseline ?? record.staffing?.requiredWorkerWork ?? Math.max(2,income-5));
   const towerDemand=colony.hostiles.length ? colony.structures.filter(s=>s.structureType===STRUCTURE_TOWER && s.my).length*TOWER_ENERGY_COST : 0;
   const desiredSpending=desiredEngineerWork*(consumption+engineerReplacement)+rampartUpkeep;
   const observed=window && window.ticks>=ENERGY_REGEN_TIME ? window : undefined;
@@ -128,18 +130,23 @@ function update(colony,record){
   const actualWork=observed ? (observed.workSpent||0)/observed.ticks : 0;
   const actualTower=observed ? (observed.towerRefill||0)/observed.ticks : 0;
   const expansionProvision=record.claimReserve||0;
-  const demand=(record.exportDemand || 0)+(record.unfundedDemand || 0)+Math.max(controllerDemand,actualUpgrade)+Math.max(towerDemand,actualTower)+
+  const demand=(record.exportDemand || 0)+(record.unfundedDemand || 0)+(baseline===undefined ? Math.max(controllerDemand,actualUpgrade) : controllerDemand)+Math.max(towerDemand,actualTower)+
     Math.max(desiredSpending,actualWork)+reserveRecovery+expansionProvision/CREEP_LIFE_TIME;
-  const remoteDemand=Math.max(0,demand-localNetIncome);
+  // A funded extra WORK/CARRY/MOVE unit pays for its own replacement.
+  // Keep the full operating cost in localNetIncome for the spending budget.
+  const optionalWork=baseline===undefined ? 0 : Math.max(0,(record.staffing?.workerWork || 0)-baseline);
+  const miningIncome=Math.max(0,income-Math.max(0,replacement-optionalWork*200/CREEP_LIFE_TIME));
+  const remoteDemand=Math.max(0,demand-miningIncome);
   let sampleTick=old?.sampleTick ?? Game.time,sampleStore=old?.sampleStore ?? stored,stockDeltaPerTick=old?.stockDeltaPerTick ?? 0;
   if(Game.time-sampleTick>=500){stockDeltaPerTick=(stored-sampleStore)/(Game.time-sampleTick);sampleTick=Game.time;sampleStore=stored;}
   // The reserve slope already includes imports and spending. Use the larger
   // observed or forecast deficit rather than adding the two measurements.
-  const forecastBalance=demand-localNetIncome-activeRemoteIncome;
+  const forecastBalance=demand-miningIncome-activeRemoteIncome;
   const balance=stockDeltaPerTick<0 && stored<reserveTarget ? Math.max(forecastBalance,-stockDeltaPerTick) : forecastBalance;
   const remoteShortfall=Math.max(0,balance);
   const measuredSpawnLoad=observed?.spawnTicks ? (observed.busyTicks||0)/observed.spawnTicks : 0;
-  const available=Math.max(0,localNetIncome+activeRemoteIncome-controllerDemand-towerDemand-rampartUpkeep+reserveDraw);
+  const operatingWork=baseline===undefined ? controllerDemand : Math.max(controllerDemand,actualUpgrade);
+  const available=Math.max(0,localNetIncome+activeRemoteIncome-operatingWork-towerDemand-rampartUpkeep+reserveDraw);
   const affordable=Math.floor(available/(consumption+engineerReplacement));
   const recovery=stored<=reserveFloor && stored>policy.operatingReserve(colony,record) &&
     policy.recoveryTargets(colony,record,barriers).length>0;

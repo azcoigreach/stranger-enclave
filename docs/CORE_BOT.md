@@ -125,6 +125,14 @@ Fed generalists spend partial deliveries immediately. From RCL 3 onward, a spawn
 
 `roomReport(home).economy` exposes actual event-based harvest and upgrade energy, the latest complete 300-tick window, and unused source energy on regeneration. `staffing` compares active part totals with targets. At tick 26387 the current dev colony had reached RCL 3; a completed window recorded 6,000 harvested energy and 2,742 upgrade energy. This is observed progression in the existing world, not a fresh-seed milestone run. See the [economy validation record](validation/2026-11-21-economy-throughput.md).
 
+### Controller staffing from receipts (#114)
+
+At RCL6 and above, `economy.upgrading` starts with the local WORK target. A larger crew requires two contiguous, complete 1,500-tick observations of net remote deliveries or settled internal imports. One poor window holds the previous supported target. Two poor windows reduce it through normal replacement. Discontinuous history starts a fresh comparison. The first partial window of a new version cannot qualify.
+
+The flow estimate charges local and remote replacements, construction, repairs, tower use, link loss, fees and exports. The bank trend and actual controller spending limit increases to at most one extra body per observation. Current savings, spawn utilization, committed exports and reachable controller stations can reduce the allowance immediately. Storage recovery and critical construction keep their existing priority. The mine forecast uses the local target so an extra upgrader cannot justify another remote. The ordinary RCL8 target is 15 WORK outside critical building. Boosted progress does not raise the energy budget.
+
+`staffing.localWorkerWork` and `staffing.requiredWorkerWork` distinguish the local and final targets. The optional `upgradePlan` in colony memory retains the last completed sample and corroborated extra WORK. The station planner checks one extra seat when the sample qualifies and leaves its tile and lane free until staffed.
+
 ## Building reconstruction
 
 The bot adopts existing owned structures and owned construction sites, plus neutral roads, containers, and walls in its owned room. New planner sites are saved immediately when accepted. Layout observation runs even when low CPU or hostiles defer construction; missing vision never deletes saved positions. Saved entries are deduplicated by type and tile and survive serialization/global resets.
