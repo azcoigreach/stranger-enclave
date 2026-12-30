@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.5.208]
+
 - Let returning carriers and distributors exchange places with blocked outbound haulers at storage so controller links can refill (#207).
+
+[PR #208](https://github.com/azcoigreach/stranger-enclave/pull/208)
 
 ## [0.5.206]
 
