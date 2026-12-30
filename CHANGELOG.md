@@ -4,7 +4,11 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.5.210]
+
 - Let an idle industry hauler step off the route when an empty remote hauler leaves storage (#209).
+
+[PR #210](https://github.com/azcoigreach/stranger-enclave/pull/210)
 
 ## [0.5.208]
 
