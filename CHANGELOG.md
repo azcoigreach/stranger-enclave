@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Let an idle industry hauler step off the route when an empty remote hauler leaves storage (#209).
+
 ## [0.5.208]
 
 - Let returning carriers and distributors exchange places with blocked outbound haulers at storage so controller links can refill (#207).

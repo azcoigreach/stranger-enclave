@@ -8,7 +8,10 @@ let tick=-1;
 /** @type {Map<string,Array<{pos:RoomPosition,owner:Creep}>>} */ const claims=new Map();
 /** @type {Map<string,Creep[]>} */ const queues=new Map();
 /** @type {Set<string>} */ const waitingAtStorage=new Set();
-function reset() {if(tick!==Game.time){tick=Game.time;waitingAtStorage.clear();queues.clear();claims.clear();heldNames=new Set();reservedTiles=new Set();}}
+/** @type {Set<string>} */ const idleHaulers=new Set();
+/** Only industry dispatch knows whether the previous task is obsolete. @param {Creep} c */
+function idleIndustry(c){reset();idleHaulers.add(c.name);}
+function reset() {if(tick!==Game.time){tick=Game.time;idleHaulers.clear();waitingAtStorage.clear();queues.clear();claims.clear();heldNames=new Set();reservedTiles=new Set();}}
 /** @param {Creep} creep */
 function held(creep) {reset();return heldNames.has(creep.name);}
 /** @param {RoomPosition} p */
@@ -107,27 +110,32 @@ function storageQueue(c,phase){
   if(bank.pos.inRangeTo(colony.controller,5) && require('economy.stations').layout(colony).positions.some(p=>
       c.pos.getRangeTo(p.x,p.y)===0 || partner.pos.getRangeTo(p.x,p.y)===0))return;
   const inbound=leaving?partner:c,outbound=leaving?c:partner;
-  // Prevent another dispatch from retrying a rejected pair this tick.
-  hold(inbound);hold(outbound);
-  /** @param {Creep} actor @param {Creep} other */
-  const step=(actor,other)=>cpu.probe('intent','yield.move',
-    ()=>actor.move(actor.pos.getDirectionTo(other.pos)),undefined,actor);
-  const first=step(inbound,outbound);
-  if(first!==OK || step(outbound,inbound)!==OK){
-    if(first===OK)inbound.cancelOrder('move');
-    waitingAtStorage.add(inbound.name);waitingAtStorage.add(outbound.name);
-    inbound.memory.moveReason=outbound.memory.moveReason='WAIT_TRAFFIC';
-    inbound.memory.lastMove=outbound.memory.lastMove=ERR_BUSY;
-    return ERR_BUSY;
-  }
-  waitingAtStorage.delete(inbound.name);
-  reserve(inbound.pos,outbound);
-  reserve(outbound.pos,inbound);
-  inbound.memory.lastMove=outbound.memory.lastMove=OK;
-  inbound.memory.moveReason=outbound.memory.moveReason='YIELD_TRAFFIC';
+  if(!pairedSteps(inbound,outbound.pos,outbound,inbound.pos))return ERR_BUSY;
   // When arrival ran first, a failed native move may have set a retry delay.
   if(inbound.memory.inaccessible?.id===bank.id)delete inbound.memory.inaccessible;
   return OK;
+}
+
+/** Hold both actors through a failed attempt, but publish only accepted destinations.
+ * @param {Creep} a @param {RoomPosition} toA @param {Creep} b @param {RoomPosition} toB */
+function pairedSteps(a,toA,b,toB){
+  hold(a);hold(b);
+  /** @param {Creep} actor @param {RoomPosition} dest */
+  const step=(actor,dest)=>cpu.probe('intent','yield.move',
+    ()=>actor.move(actor.pos.getDirectionTo(dest)),undefined,actor);
+  const first=step(a,toA);
+  if(first!==OK || step(b,toB)!==OK){
+    if(first===OK)a.cancelOrder('move');
+    waitingAtStorage.add(a.name);waitingAtStorage.add(b.name);
+    a.memory.moveReason=b.memory.moveReason='WAIT_TRAFFIC';
+    a.memory.lastMove=b.memory.lastMove=ERR_BUSY;
+    return false;
+  }
+  waitingAtStorage.delete(a.name);waitingAtStorage.delete(b.name);
+  reserve(toA,a);reserve(toB,b);
+  a.memory.lastMove=b.memory.lastMove=OK;
+  a.memory.moveReason=b.memory.moveReason='YIELD_TRAFFIC';
+  return true;
 }
 
 /** Trade adjacent positions on a checked route, including in a one-wide tunnel.
@@ -213,8 +221,8 @@ function access(creep,target,range,colony) {
 function hold(creep){reset();heldNames.add(creep.name);}
 /** Let mobile travelers pass one another without displacing stationary miners,
  * reservers, fatigued creeps or ranged workers outside their work range.
- * @param {Creep} creep @param {RoomPosition} next */
-function pass(creep,next){
+ * @param {Creep} creep @param {RoomPosition} next @param {RoomPosition} [onward] Following step on a complete remote route. */
+function pass(creep,next,onward){
   reset();
   if(held(creep)||creep.fatigue||!creep.getActiveBodyparts(MOVE)||reservedTiles.has(key(next))||!creep.pos.inRangeTo(next,1))return false;
   const own=require('colony.snapshot').present(creep.room.name);
@@ -228,19 +236,34 @@ function pass(creep,next){
   const idleEngineer=other.memory.role==='engineer' &&
     (other.memory.task==='ENGINEER_FUNDING_PAUSE' || other.memory.task==='ENGINEER_RESERVE_PAUSE');
   if(['miner','remoteMiner','reserver'].includes(other.memory.role||''))return false;
-  if(!idleEngineer && (!goal || Game.time-goal.tick>2 ||
+  // A stale goal is neither evidence of a job nor permission to move its owner.
+  // Only an empty departure on a complete route can ask dispatch for this exception.
+  const bank=creep.room.storage;
+  const industry=other.memory.role==='industryHauler' && creep.memory.role==='remoteHauler' &&
+    creep.memory.task==='REMOTE_TRAVEL' && bank?.my && creep.pos.inRangeTo(bank,1);
+  if(industry && (!onward || !idleHaulers.has(other.name) || other.memory.industryJob || goal?.tick===Game.time ||
+      next.x===0 || next.y===0 || next.x===49 || next.y===49 ||
+      creep.memory.home!==creep.room.name || other.memory.home!==creep.room.name ||
+      !creep.room.controller?.my || creep.spawning || creep.memory.evacuation || other.memory.evacuation ||
+      creep.store.getUsedCapacity() || other.store.getUsedCapacity() || reservedTiles.has(key(creep.pos)) ||
+      outbound?.tick!==Game.time || outbound.roomName===creep.room.name))return false;
+  if(!industry && !idleEngineer && (!goal || Game.time-goal.tick>2 ||
     other.pos.inRangeTo(new RoomPosition(goal.x,goal.y,goal.roomName),goal.range)))return false;
   const room=creep.room,terrain=room.getTerrain();
   const blocked=new Set([...room.find(FIND_STRUCTURES),...room.find(FIND_MY_CONSTRUCTION_SITES)].filter(s=>
     s.structureType!==STRUCTURE_ROAD&&s.structureType!==STRUCTURE_CONTAINER&&!(s.structureType===STRUCTURE_RAMPART&&'my' in s&&s.my)).map(s=>key(s.pos)));
   for(const s of [...room.find(FIND_SOURCES),...room.find(FIND_MINERALS),...(room.controller?[room.controller]:[])])blocked.add(key(s.pos));
+  if(industry && (blocked.has(key(next)) || room.controller && next.inRangeTo(room.controller,3)))return false;
   const occupants=[...own,...room.find(FIND_CREEPS),...room.find(FIND_POWER_CREEPS)],choices=[];
   for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
     const x=next.x+dx,y=next.y+dy;if((!dx&&!dy)||x<=0||y<=0||x>=49||y>=49||(terrain.get(x,y)&TERRAIN_MASK_WALL))continue;
     const p=room.getPositionAt(x,y);if(!p||blocked.has(key(p))||reservedTiles.has(key(p)))continue;
     if(occupants.some(c=>c!==other&&c!==creep&&c.pos.x===x&&c.pos.y===y))continue;
+    if(industry && (p.inRangeTo(bank,1) || onward && key(p)===key(onward) ||
+        room.controller && p.inRangeTo(room.controller,3)))continue;
     choices.push(p);
   }
+  if(industry)return !!choices[0] && pairedSteps(other,choices[0],creep,next);
   choices.sort((a,b)=>{
     const swap=Number(a.inRangeTo(creep,0))-Number(b.inRangeTo(creep,0));
     // Park an idle engineer behind the traveler even if its old work goal is stale.
@@ -278,4 +301,4 @@ function clearSites(colony) {
     }
   }
 }
-module.exports={storageWaiting,storageQueue,reserve,denied,avoid,swap,held,hold,access,pass,clearSites};
+module.exports={idleIndustry,storageWaiting,storageQueue,reserve,denied,avoid,swap,held,hold,access,pass,clearSites};

@@ -123,7 +123,7 @@ function execute(creep,target,range,memory,scout=false){
       if(occupants.some(c=>c!==creep&&c.pos.x===step.x&&c.pos.y===step.y)){
         const exchange=yielding.storageQueue(creep,'check');
         if(exchange!==undefined)return exchange;
-        if(creep.room.controller?.my && yielding.access(creep,step,0,require('colony.snapshot').create(creep.room)) || yielding.pass(creep,step)){
+        if(creep.room.controller?.my && yielding.access(creep,step,0,require('colony.snapshot').create(creep.room)) || yielding.pass(creep,step,steps[at+2])){
           creep.memory.moveReason='YIELD_TRAFFIC';return OK;
         }
         creep.memory.moveReason='WAIT_TRAFFIC';return ERR_BUSY;
