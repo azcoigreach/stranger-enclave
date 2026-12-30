@@ -194,6 +194,28 @@ test('a funded pre-storage load cannot spend another child’s share or a startu
   assert.equal(capacity(a),0);
 });
 
+test('two 1,200 requests share 2,000 at one hub before ground dispatch',()=>{
+  const {h,home,a,b,rec,assign}=network(2000);
+  delete home.terminal;
+  for(const room of [a,b]){
+    delete room.storage;delete room.terminal;
+    rec(room).growth.importNeed=1200;
+    h.addWorker(room,'builder'+room.name).store=store(0,1200);
+  }
+  for(const reverse of [false,true]){
+    if(reverse){h.reset();h.Game.time+=100;}
+    h.load('defense.movement').path=(from,to)=>[to];
+    assign(reverse);
+    // importTarget includes each earlier child's share as soon as it is funded.
+    assert.deepEqual([rec(a).forwardCash,rec(b).forwardCash],[1200,800]);
+    assert.equal(rec(home).forwardReserve,2000);
+    assert.equal(rec(home).forwardNeed,400);
+    assert.equal(rec(home).exportPlan.available,0);
+    const capacity=room=>h.load('colony.relief').groundCapacity(home,room,h.Memory.enclave,new Map()).amount;
+    assert.deepEqual([capacity(a),capacity(b)],[1200,800]);
+  }
+});
+
 test('a sub-threshold request cannot tie up the only available donor',()=>{
   const {a,b,rec,assign}=network();
   a.storage.store.energy=49500;
