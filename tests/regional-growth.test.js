@@ -64,11 +64,13 @@ test('pre-storage aid uses free receiver capacity and records energy only after 
   remote.controller.my=true;remote.controller.owner={username:'test'};
   h.Game.spawns[remote.spawn.name]=remote.spawn;
   const consumer=h.addWorker(remote.room,'builder',0);consumer.memory.role='bootstrap';consumer.pos=position(10,10,n);
-  const child=mem.colonies[n]={growth:{importNeed:350},relief:{worker:'shuttle',sponsor:home.room.name,readyAt:1}};
+  donor.forwardReserve=350;
+  const child=mem.colonies[n]={growth:{importNeed:350},groundHub:home.room.name,forwardCash:350,relief:{worker:'shuttle',sponsor:home.room.name,readyAt:1}};
   const c=h.addWorker(home.room,'shuttle');Object.assign(c.memory,{role:'reliefCarrier',targetRoom:n});c.pos=bank.pos;
   h.Game.time=25;observe();
   h.load('colony.relief').haul(c,mem,new Map());
   assert.equal(c.calls.at(-1).target,bank);assert.equal(c.calls.at(-1).amount,50);
+  assert.equal(child.forwardCash,300);assert.equal(donor.forwardReserve,300);
   const snap=h.load('colony.snapshot').create(remote.room);
   h.load('economy.growth').update(snap,child,mem);
   assert.equal(child.tradeFlows,undefined);

@@ -7,6 +7,7 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 ## [0.5.205]
 
 - Share available donor energy across regional requests, account for freight and inbound cargo, and keep unfunded shortages out of claim commitments (#113).
+- Require an assigned hub and reserved energy for shuttle pickups to colonies without storage (#113).
 
 [PR #205](https://github.com/azcoigreach/stranger-enclave/pull/205)
 

@@ -138,6 +138,8 @@ function shuttleFixture(){
   reset();
   h.Game.time=50;observe();
   h.Memory.enclave.colonies[target].growth.importNeed=300;
+  h.Memory.enclave.colonies[target].forwardCash=300;
+  h.Memory.enclave.colonies[name].forwardReserve=300;
   const run=()=>{
     const snap=h.load('colony.snapshot').create(home.room);
     h.load('economy.spawn').run(snap,h.Memory.enclave,h.Memory.enclave.colonies[name]);
@@ -170,4 +172,59 @@ for(const condition of ['loaded','needed','reserved','evacuating','expiring','sp
   run();
   assert.equal(home.spawn.calls[0]?.opts.memory.role,'reliefCarrier');
   assert.equal(shuttle.memory.role,'hauler');
+});
+
+test('a storage-less child needs a funded hub before requesting a shuttle',()=>{
+  const {h,home,target}=shuttleFixture();
+  const m=h.Memory.enclave, name=home.room.name, donor=m.colonies[name], child=m.colonies[target];
+  const request=()=>h.load('colony.relief').request(h.load('colony.snapshot').create(home.room),m,donor);
+  donor.forwardReserve=300;
+  delete child.forwardCash;
+  delete child.groundHub;
+  assert.equal(request(),null);
+  child.groundHub=name;
+  child.forwardCash=0;
+  assert.equal(request(),null);
+  child.forwardCash=100;
+  donor.forwardReserve=0;
+  assert.equal(request(),null);
+  donor.forwardReserve=300;
+  assert.equal(request()?.reason,'GROUND_SUPPLY');
+});
+
+test('a returning shuttle cannot reload against a different child’s reservation',()=>{
+  const {h,home,target,shuttle}=shuttleFixture();
+  const m=h.Memory.enclave, donor=m.colonies[home.room.name], child=m.colonies[target];
+  donor.forwardReserve=300;
+  delete child.forwardCash;
+  delete child.groundHub;
+  Object.assign(shuttle.memory,{role:'reliefCarrier',targetRoom:target});
+  child.relief={worker:shuttle.name,sponsor:home.room.name,readyAt:1};
+  const reservations=new Map();
+  h.load('colony.relief').haul(shuttle,m,reservations);
+  assert.equal(shuttle.calls.some(call=>call.action==='withdraw'),false);
+  assert.equal(donor.forwardReserve,300);
+  assert.equal(reservations.size,0);
+  assert.equal(shuttle.memory.role,'hauler');
+});
+
+test('a legacy ground assignment can draw only the assigned hub’s remaining reserve after reset',()=>{
+  const {h,home,target,shuttle}=shuttleFixture();
+  const name=home.room.name;
+  h.Memory.enclave.colonies[name].forwardReserve=80;
+  delete h.Memory.enclave.colonies[target].forwardCash;
+  Object.assign(shuttle.memory,{role:'reliefCarrier',targetRoom:target});
+  h.reset();
+  const m=h.Memory.enclave, child=m.colonies[target], relief=h.load('colony.relief');
+  const capacity=()=>relief.groundCapacity(home.room,h.Game.rooms[target],m,new Map())?.amount||0;
+  assert.equal(child.groundHub,name);
+  child.groundHub=target;
+  assert.equal(capacity(),0);
+  child.groundHub=name;
+  assert.equal(capacity(),80);
+  relief.haul(shuttle,m,new Map());
+  assert.equal(shuttle.calls.at(-1).action,'withdraw');
+  assert.equal(shuttle.calls.at(-1).amount,80);
+  assert.equal(m.colonies[name].forwardReserve,0);
+  assert.equal(capacity(),0);
 });

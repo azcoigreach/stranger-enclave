@@ -352,7 +352,7 @@ test('ground demand of 999 remains potential and reaching 1000 makes the assigne
 });
 
 test('pre-storage ground hubs and live relief assignments retain valid routes, and threatened donors cannot supply', () => {
-  const {h,home,room,record,donor,policy,name}=supplyFixture();
+  const {h,m,home,room,record,donor,policy,name}=supplyFixture();
   delete record.supplyHome;
   const helper=h.addWorker(donor.room,'assigned');
   Object.assign(helper.memory,{role:'reliefCarrier',home:name,targetRoom:home});
@@ -364,6 +364,9 @@ test('pre-storage ground hubs and live relief assignments retain valid routes, a
   record.groundHub=name; record.growth={importNeed:80};
   const endpoint=Object.values(h.Game.spawns).find(s=>s.room.name===home);
   endpoint.store.energy=220;
+  assert.equal(policy().importSupplier,null);
+  m.colonies[name].forwardReserve=80;
+  record.forwardCash=80;
   assert.equal(policy().importAmount,80);
   donor.objects[h.constants.FIND_HOSTILE_CREEPS]=[{getActiveBodyparts:()=>0}];
   assert.equal(policy().importSupplier,null);

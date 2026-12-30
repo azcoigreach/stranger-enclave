@@ -26,15 +26,18 @@ function groundCapacity(home,room,memory,reservations) {
   const bank=home.storage, dest=receiver(room,reservations), donor=memory.colonies[home.name], child=memory.colonies[room.name];
   if (!bank?.my || !dest || !bank.isActive() ||
       home.terminal?.isActive() && room.terminal?.isActive() || !donor?.budget || !child) return;
-  if (!room.storage && child.groundHub && child.groundHub!==home.name) return;
+  // Older saved hub assignments have only the donor reserve. An explicit zero share stays zero.
+  const reserve=donor.forwardReserve ?? 0;
+  const share=Math.min(child.forwardCash ?? reserve,reserve);
+  if (!room.storage && (child.groundHub!==home.name || share<=0)) return;
   const cash=bank.store.energy-(reservations.get('pickup:'+bank.id) || 0);
-  const spare=room.storage ? growth.importTarget(donor) : growth.target(donor,cash)+Math.max(0,(donor.forwardReserve || 0)-(child.forwardCash ?? donor.forwardReserve ?? 0));
+  const spare=room.storage ? growth.importTarget(donor) : growth.target(donor,cash)+(reserve-share);
   const space=dest.store.getFreeCapacity(RESOURCE_ENERGY) - (reservations.get(dest.id) || 0);
   const energy=cash-spare;
   if (space<=0 || energy<=0) return;
   const shortfall=room.storage ? growth.supplyTarget(child)-dest.store.energy-(room.terminal?.store.energy || 0) : child.growth?.importNeed || 0;
   const minimum=room.storage ? Math.max(1,Math.min(1000,room.energyCapacityAvailable)) : 1;
-  const allowance=room.storage ? require('economy.supply').allowance(child,home.name) : child.forwardCash ?? Infinity;
+  const allowance=room.storage ? require('economy.supply').allowance(child,home.name) : share;
   return {dest,bank,space,energy,amount:shortfall>=minimum ? Math.min(space,energy,shortfall,allowance) : 0};
 }
 
