@@ -124,6 +124,8 @@ function execute(creep, target, range, block) {
     {...options,ignoreCreeps:true,costCallback:(room,matrix)=>costs(room,matrix,true,true)}) :
     cpu.probe('intent','local.moveTo',()=>creep.moveTo(target,options),
       ()=>[cpu.point(creep.pos),cpu.point(target),range].join('/'),creep);
+  if(range===1 && creep.room.storage?.pos.inRangeTo(target,0) &&
+      (result===OK || result===ERR_NO_PATH || result===ERR_BUSY) && yielding.storageQueue(creep,'arrival'))return OK;
   creep.memory.lastMove=result;
   return result;
 }

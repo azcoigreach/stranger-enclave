@@ -6,7 +6,8 @@ let tick=-1;
 /** @type {Set<string>} */ let heldNames=new Set();
 /** @type {Set<string>} */ let reservedTiles=new Set();
 /** @type {Map<string,Array<{pos:RoomPosition,owner:Creep}>>} */ const claims=new Map();
-function reset() {if(tick!==Game.time){tick=Game.time;claims.clear();heldNames=new Set();reservedTiles=new Set();}}
+/** @type {Map<string,Creep[]>} */ const queues=new Map();
+function reset() {if(tick!==Game.time){tick=Game.time;queues.clear();claims.clear();heldNames=new Set();reservedTiles=new Set();}}
 /** @param {Creep} creep */
 function held(creep) {reset();return heldNames.has(creep.name);}
 /** @param {RoomPosition} p */
@@ -39,6 +40,56 @@ function avoid(c,matrix) {
     if (c.pos.inRangeTo(r.pos,1)) near=true;
   }
   return near;
+}
+
+/** Exchange two occupied tiles only after both roles have attempted their
+ * current trips. Check for an arrival before yielding a departure sideways.
+ * Register a departure for later arrivals only if travel actually stalls.
+ * @param {Creep} c @param {'arrival'|'check'|'blocked'} phase */
+function storageQueue(c,phase){
+  reset();
+  const room=c.room,cm=c.memory,leaving=phase!=='arrival';
+  const queue=queues.get(room.name);
+  if(phase==='check' && !queue)return false;
+  if(leaving){
+    if(cm.role!=='remoteHauler' || cm.task!=='REMOTE_TRAVEL' || c.store.getUsedCapacity() ||
+        cm.moveGoal?.roomName===room.name)return false;
+  }else if(!(cm.role==='distributor' && cm.task==='DISTRIBUTE_WITHDRAW' && !c.store.energy ||
+      cm.role==='hauler' && cm.task==='HAUL_STORAGE_DEPOSIT' && c.store.energy ||
+      cm.role==='remoteHauler' && cm.task==='REMOTE_RETURN' && c.store.energy))return false;
+  const bank=room.storage;
+  if(!bank?.my || cm.home!==room.name || !room.controller?.my ||
+      c.pos.getRangeTo(bank)!==(leaving?1:2) || bank.isActive?.()===false)return false;
+  /** @param {Creep} actor */
+  const mobile=actor=>!actor.spawning && !actor.fatigue && !actor.memory.evacuation &&
+    actor.getActiveBodyparts(MOVE)>0 && !held(actor) && !reservedTiles.has(key(actor.pos)) &&
+    actor.pos.x>0 && actor.pos.y>0 && actor.pos.x<49 && actor.pos.y<49;
+  if(!mobile(c))return false;
+  const partner=queue?.find(p=>p.pos.getRangeTo(bank)===(leaving?2:1) && p.pos.inRangeTo(c,1) && mobile(p));
+  if(!partner){
+    if(phase!=='check'){
+      if(!queue)queues.set(room.name,[c]);
+      else if(!queue.includes(c))queue.push(c);
+    }
+    return false;
+  }
+  const colony=require('colony.snapshot').create(room);
+  if(colony.hostiles.length || colony.sites.some(s=>(s.pos.inRangeTo(c,0)||s.pos.inRangeTo(partner,0)) &&
+      OBSTACLE_OBJECT_TYPES.some(t=>t===s.structureType)))return false;
+  if(bank.pos.inRangeTo(colony.controller,5) && require('economy.stations').layout(colony).positions.some(p=>
+      c.pos.getRangeTo(p.x,p.y)===0 || partner.pos.getRangeTo(p.x,p.y)===0))return false;
+  const inbound=leaving?partner:c,outbound=leaving?c:partner;
+  reserve(inbound.pos,outbound);
+  reserve(outbound.pos,inbound);
+  hold(inbound);hold(outbound);
+  for(const actor of [inbound,outbound]){
+    const other=actor===inbound?outbound:inbound;
+    actor.memory.lastMove=cpu.probe('intent','yield.move',()=>actor.move(actor.pos.getDirectionTo(other.pos)),undefined,actor);
+    actor.memory.moveReason='YIELD_TRAFFIC';
+  }
+  // When arrival ran first, a failed native move may have set a retry delay.
+  if(inbound.memory.inaccessible?.id===bank.id)delete inbound.memory.inaccessible;
+  return true;
 }
 
 /** Trade adjacent positions on a checked route, including in a one-wide tunnel.
@@ -189,4 +240,4 @@ function clearSites(colony) {
     }
   }
 }
-module.exports={reserve,denied,avoid,swap,held,hold,access,pass,clearSites};
+module.exports={storageQueue,reserve,denied,avoid,swap,held,hold,access,pass,clearSites};

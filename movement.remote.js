@@ -67,6 +67,7 @@ function travel(creep,destination,memory,scout = false,endpoint) {
   const goal=endpoint?.roomName===next?endpoint:workGoal(creep,next,memory);
   const target=goal||new RoomPosition(25,25,next),range=goal?1:23;
   const result=walk(creep,target,range,memory,scout);
+  if(result===ERR_BUSY && creep.memory.moveReason==='WAIT_TRAFFIC' && yielding.storageQueue(creep,'blocked'))return OK;
   if(!scout&&result===ERR_NO_PATH&&creep.memory.moveReason==='NO_COMPLETE_ROUTE'){
     const failures=creep.memory.travelBlocked||={};
     for(const edge of Object.keys(failures))if(failures[edge]<=Game.time)delete failures[edge];
@@ -118,6 +119,7 @@ function execute(creep,target,range,memory,scout=false){
       if(yielding.denied(creep,step)){creep.memory.moveReason='WAIT_TRAFFIC';return ERR_BUSY;}
       const occupants=[...creep.room.find(FIND_CREEPS),...creep.room.find(FIND_POWER_CREEPS),...require('colony.snapshot').present(creep.room.name)];
       if(occupants.some(c=>c!==creep&&c.pos.x===step.x&&c.pos.y===step.y)){
+        if(yielding.storageQueue(creep,'check'))return OK;
         if(creep.room.controller?.my && yielding.access(creep,step,0,require('colony.snapshot').create(creep.room)) || yielding.pass(creep,step)){
           creep.memory.moveReason='YIELD_TRAFFIC';return OK;
         }
