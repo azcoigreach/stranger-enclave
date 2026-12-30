@@ -59,6 +59,7 @@ function travel(creep,destination,memory,scout = false,endpoint) {
     path=route(here,destination,memory,home,true,memory.survey?.edges);
   if (!path || !path.length) { creep.memory.task = path ? 'AT_DESTINATION' : 'NO_SAFE_ROUTE'; return ERR_NO_PATH; }
   const next = path[0].room;
+  if(yielding.storageWaiting(creep))return ERR_BUSY;
   if(yielding.held(creep))return OK;
   if(creep.fatigue){creep.memory.moveReason='FATIGUE';return ERR_TIRED;}
   if(!scout&&onBorder(creep.pos)&&territory.highway(creep.room.name,memory.block))return enterRoom(creep,memory);
@@ -67,7 +68,8 @@ function travel(creep,destination,memory,scout = false,endpoint) {
   const goal=endpoint?.roomName===next?endpoint:workGoal(creep,next,memory);
   const target=goal||new RoomPosition(25,25,next),range=goal?1:23;
   const result=walk(creep,target,range,memory,scout);
-  if(result===ERR_BUSY && creep.memory.moveReason==='WAIT_TRAFFIC' && yielding.storageQueue(creep,'blocked'))return OK;
+  if(result===ERR_BUSY && creep.memory.moveReason==='WAIT_TRAFFIC')
+    return yielding.storageQueue(creep,'blocked') ?? result;
   if(!scout&&result===ERR_NO_PATH&&creep.memory.moveReason==='NO_COMPLETE_ROUTE'){
     const failures=creep.memory.travelBlocked||={};
     for(const edge of Object.keys(failures))if(failures[edge]<=Game.time)delete failures[edge];
@@ -119,7 +121,8 @@ function execute(creep,target,range,memory,scout=false){
       if(yielding.denied(creep,step)){creep.memory.moveReason='WAIT_TRAFFIC';return ERR_BUSY;}
       const occupants=[...creep.room.find(FIND_CREEPS),...creep.room.find(FIND_POWER_CREEPS),...require('colony.snapshot').present(creep.room.name)];
       if(occupants.some(c=>c!==creep&&c.pos.x===step.x&&c.pos.y===step.y)){
-        if(yielding.storageQueue(creep,'check'))return OK;
+        const exchange=yielding.storageQueue(creep,'check');
+        if(exchange!==undefined)return exchange;
         if(creep.room.controller?.my && yielding.access(creep,step,0,require('colony.snapshot').create(creep.room)) || yielding.pass(creep,step)){
           creep.memory.moveReason='YIELD_TRAFFIC';return OK;
         }
@@ -139,7 +142,7 @@ function execute(creep,target,range,memory,scout=false){
     if(saved.path.length&&(!saved.waiting||wait)){
       const result=follow(saved.path,saved.origin,true);
       if(result===OK)saved.waiting=false;
-      if(result!==ERR_NOT_FOUND && (result!==ERR_BUSY||wait)){
+      if(result!==ERR_NOT_FOUND && (result!==ERR_BUSY||wait||yielding.held(creep))){
         cpu.hit('tiles','remote.search',creep);creep.memory.lastMove=result;return result;
       }
     }

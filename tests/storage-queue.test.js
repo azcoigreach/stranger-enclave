@@ -90,3 +90,84 @@ test('a late departure clears only the matching failed approach and cannot swap 
   assert.equal(out.calls.length,1);
   assert.ok(!extra.calls.some(a=>a.action==='step'));
 });
+
+test('a successful approach is never overwritten by a later exchange',()=>{
+  const {arrival,out,enter,leave}=queue();
+  let native=0;
+  arrival.moveTo=()=>{native++;return 0;};
+  assert.equal(enter(),0);
+  assert.equal(native,1);
+  assert.equal(leave(),-4);
+  assert.equal(arrival.calls.length+out.calls.length,0);
+});
+
+test('a waiting departure is matched before issuing native movement',()=>{
+  const {arrival,enter,leave}=queue();
+  arrival.moveTo=()=>assert.fail('already matched a departure');
+  assert.equal(leave(),-4);
+  assert.equal(enter(),0);
+  assert.deepEqual(arrival.calls,[{action:'step',direction:8}]);
+});
+
+for(const first of ['arrival','departure'])for(const reject of ['arrival','departure']){
+  test('a rejected '+reject+' move leaves the storage trip uncommitted, first='+first,()=>{
+    const {h,room,out,arrival,enter,leave}=queue();
+    Object.assign(arrival.memory,{role:'remoteHauler',task:'REMOTE_RETURN'});
+    arrival.store.energy=50;
+    const moves=[],tracked=[];
+    arrival.move=()=>{moves.push('arrival');return reject==='arrival'?-4:0;};
+    out.move=()=>{moves.push('departure');return reject==='departure'?-4:0;};
+    arrival.cancelOrder=name=>{moves.push('cancel '+name);return 0;};
+    const work={assignments:{track:(...args)=>tracked.push(args),end:()=>{}}};
+    const receive=()=>h.load('economy.cargo').commit(work,arrival,'DELIVER',room.storage,50,-9,enter);
+    if(first==='departure')assert.equal(leave(),-4);
+    assert.equal(receive(),false);
+    if(first==='arrival'){
+      assert.equal(arrival.memory.inaccessible?.id,room.storage.id);
+      assert.equal(leave(),-4);
+      assert.equal(arrival.memory.inaccessible?.id,room.storage.id);
+    }
+    assert.ok(tracked.every(row=>row[3]===0));
+    assert.deepEqual(moves,reject==='arrival'?['arrival']:['arrival','departure','cancel move']);
+    assert.ok(!h.load('movement.yield').denied(out,out.pos));
+    assert.notEqual(arrival.memory.moveReason,'YIELD_TRAFFIC');
+    assert.notEqual(out.memory.moveReason,'YIELD_TRAFFIC');
+  });
+}
+
+test('a full storage approach defers withdrawal without a native move or pickup reservation',()=>{
+  const {h,room,arrival,out,enter,leave}=queue();
+  room.getTerrain=()=>({get:(x,y)=>x===out.pos.x&&y===out.pos.y?0:1});
+  arrival.moveTo=()=>assert.fail('must not issue a partial move');
+  const tracked=[],work={assignments:{track:(...args)=>tracked.push(args)}};
+  const collect=()=>h.load('economy.cargo').commit(work,arrival,'COLLECT',room.storage,50,-9,enter);
+  assert.equal(collect(),false);
+  assert.equal(tracked[0][3],0);
+  assert.equal(leave(),0);
+  assert.equal(arrival.calls.length,1);
+  assert.equal(out.calls.length,1);
+});
+
+test('a failed withdrawal swap cannot succeed on redispatch or affect a later pickup',()=>{
+  const {h,room,arrival,enter,leave}=queue();
+  const work={assignments:{track:()=>{}}};
+  const cargo=h.load('economy.cargo');
+  const collect=()=>cargo.commit(work,arrival,'COLLECT',room.storage,50,-9,enter);
+  assert.equal(leave(),-4);
+  arrival.move=()=>-4;
+  assert.equal(collect(),false);
+  assert.equal(collect(),false);
+  h.Game.time++;
+  assert.equal(cargo.commit(work,arrival,'COLLECT',room.storage,50,-9,()=>-11),true);
+});
+
+test('a busy approach awaiting a later departure does not reserve a pickup',()=>{
+  const {h,room,arrival,enter,leave}=queue();
+  arrival.moveTo=()=>-4;
+  const tracked=[],work={assignments:{track:(...row)=>tracked.push(row)}};
+  const result=h.load('economy.cargo').commit(work,arrival,'COLLECT',room.storage,50,-9,enter);
+  assert.equal(result,false);
+  assert.equal(tracked[0][3],0);
+  assert.equal(leave(),0);
+  assert.equal(arrival.memory.lastMove,0);
+});
