@@ -19,7 +19,8 @@ function commit(work,creep,type,target,amount,result,move) {
     if (status===OK || status===ERR_TIRED || status===ERR_BUSY) {
       // A tired or blocked carrier can remember a destination, but it
       // must leave delivery capacity available for a moving teammate.
-      const reserve=status===OK || type==='COLLECT';
+      // Storage exchanges must be accepted by both actors before a pickup is held.
+      const reserve=status===OK || (type==='COLLECT' && !require('movement.yield').storageWaiting(creep));
       travel.coordinator(work).track(creep,type,target.id,reserve ? amount : 0,creep.pos.getRangeTo(target),0);
       return reserve;
     }
