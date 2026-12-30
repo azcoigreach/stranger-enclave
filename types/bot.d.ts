@@ -45,7 +45,8 @@ interface ColonyRecord {
   plannerSearchKey?: string;
   routeOrigins?:string;
   routes?: Record<string, { tick: number; next?:number; roundTrip: number; minerTravel: number; haulTravel?: number; reachable: boolean }>;
-  staffing?: { minerWork: number; haulCarry: number; workerWork: number; requiredMinerWork: number; requiredHaulCarry: number; requiredWorkerWork: number };
+  upgradePlan?:{to:number;level:number;base:number;remote:number;imports:number;used:number;exports:number;upkeep:number;extra:number;supported:number};
+  staffing?: { localWorkerWork?:number; minerWork: number; haulCarry: number; workerWork: number; requiredMinerWork: number; requiredHaulCarry: number; requiredWorkerWork: number };
   economy?: EconomyMetrics;
   miningSources?: Record<string, {slots:number; assigned:number; waiting:number;
     positions:Array<{x:number;y:number}>; state:string; pickup:boolean;
@@ -54,7 +55,7 @@ interface ColonyRecord {
 }
 interface MiningAssignment { next?:PathStep; source: Source; pos: {x:number; y:number} }
 interface SourceDemand { haulTravel?:number; slots: number; id: Id<Source>; work: number; carry: number; travel: number; reachable: boolean; income: number }
-interface EconomyDemand { specialized: boolean; sources: SourceDemand[]; workerWork: number; income: number }
+interface EconomyDemand { localWorkerWork?:number; workerSlots?:number; specialized: boolean; sources: SourceDemand[]; workerWork: number; income: number }
 interface SpawnRequest { eta?:number; industryDraw?:number; defenseRoom?:string; sponsor?:string; role: string; targetRoom?: string; sourceId?: Id<Source>; body: BodyPartConstant[]; priority: number; reason: string }
 interface EconomyWindow { ticks: number; harvested: number; upgradeEnergy: number; workSpent?:number; towerRefill?:number; busyTicks?:number; spawnTicks?:number; bySource: Record<string, number> }
 interface EconomyMetrics extends EconomyWindow {

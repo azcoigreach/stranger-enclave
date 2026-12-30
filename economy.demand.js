@@ -135,7 +135,7 @@ function plan(colony, record) {
     return {specialized:true,sources,workerWork,income};
   },'SOURCE_OR_ROUTE');
   const reserveMode = recovering(colony) && !require('economy.construction').assignment(colony).focused;
-  return reserveMode ? {...desired,workerWork:Math.min(desired.workerWork,4)} : desired;
+  return reserveMode ? {...desired,workerWork:Math.min(desired.workerWork,4)} : require('economy.upgrading').plan(colony,record,desired);
 }
 
 /** Mirror the spawn coordinator's rescue and replacement accounting without issuing intents.
