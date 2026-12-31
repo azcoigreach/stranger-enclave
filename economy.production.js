@@ -5,28 +5,40 @@ const remaining = (/** @type {Creep} */ c, /** @type {number} */ travel) =>
   c.spawning ? Infinity : (c.ticksToLive || 0) - c.body.length * CREEP_SPAWN_TIME - travel - 10;
 const viable = (/** @type {Creep} */ c, /** @type {number} */ travel) => remaining(c,travel)>0;
 
-/** Time until essential source work or the last carrier needs a replacement.
- * Count surplus miners only while their active WORK still covers demand.
- * @param {ColonySnapshot} colony @param {EconomyDemand} plan */
+/**
+ * Time until the first required unit of productive capacity needs replacing.
+ * Keep the longest-lived parts first so a surplus worker can expire safely.
+ * @param {Array<{ticks:number,parts:number}>} crew @param {number} required
+ */
+function coverageWindow(crew,required){
+  if(!required)return Infinity;
+  let deadline=0;
+  for(const member of crew.sort((a,b)=>b.ticks-a.ticks)){
+    deadline=member.ticks;
+    required-=member.parts;
+    if(required<=0)break;
+  }
+  return deadline;
+}
+
+/** @param {ColonySnapshot} colony @param {EconomyDemand} plan */
 function replacementWindow(colony,plan){
   let window=Infinity;
   for(const source of plan.sources){
     if(!source.reachable)continue;
-    let haul=0,work=0;
+    /** @type {Array<{ticks:number,parts:number}>} */
     const miners=[];
+    /** @type {Array<{ticks:number,parts:number}>} */
+    const haulers=[];
     for(const c of colony.workers){
       if(c.memory.sourceId!==source.id)continue;
-      if(c.memory.role==='hauler'&&demand.parts(c,CARRY))
-        haul=Math.max(haul,remaining(c,source.haulTravel??source.travel));
-      if(c.memory.role==='miner'&&viable(c,source.travel))
-        miners.push({work:demand.parts(c,WORK),ticks:remaining(c,source.travel)});
+      const miner=c.memory.role==='miner';
+      if(!miner&&c.memory.role!=='hauler')continue;
+      const ticks=remaining(c,miner?source.travel:source.haulTravel??source.travel);
+      const parts=demand.parts(c,miner?WORK:CARRY);
+      if(ticks>0&&parts)(miner?miners:haulers).push({ticks,parts});
     }
-    for(const miner of miners.sort((a,b)=>b.ticks-a.ticks)){
-      work+=miner.work;
-      window=Math.min(window,miner.ticks);
-      if(work>=source.work)break;
-    }
-    if(work&&source.carry)window=Math.min(window,haul);
+    window=Math.min(window,coverageWindow(miners,source.work),coverageWindow(haulers,source.carry));
   }
   return window;
 }

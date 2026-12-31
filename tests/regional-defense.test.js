@@ -813,3 +813,24 @@ test('an unboosted reserve cannot replace a boosted archer unless its active dam
   for(const p of c.body)delete p.boost;
   assert.equal(w.next().assigned.length,0);
 });
+
+test('split hauling reserves the first required replacement but surplus CARRY leaves the spawn free',()=>{
+  const w=pair(),{h,sponsors:[donor]}=w;
+  const production=h.load('economy.production'),id=donor.objects[2][0].id;
+  const plan={sources:[{id,reachable:true,travel:5,haulTravel:5,work:5,carry:4}]};
+  const carrier=(name,ticks)=>{
+    const c=h.addWorker(donor.room,name);
+    Object.assign(c.memory,{role:'hauler',sourceId:id});
+    c.body=['move','move','carry','carry'].map(type=>({type,hits:100}));
+    c.ticksToLive=ticks+c.body.length*3+5+10;
+    return c;
+  };
+  const miner=h.Game.creeps['miner-'+id];
+  const short=carrier('short',3),long=carrier('long',90),spare=carrier('spare',60);
+  const window=(...haulers)=>production.replacementWindow({workers:[miner,...haulers]},plan);
+  assert.equal(window(long,short),3);
+  assert.equal(window(short,spare,long),60);
+  spare.body[3].hits=0;
+  assert.equal(window(short,long,spare),3);
+  assert.equal(window(),0);
+});
