@@ -64,7 +64,12 @@ function availability(source,target,busy,memory){
   if(home!==target&&(source.hostiles.some(threat.armed)||memory.defense?.rooms[home]?.lastThreat===Game.time))return 'HOME_DEFENSE_FIRST';
   if(!source.spawns.some(p=>!p.spawning&&p.isActive?.()!==false))return 'NO_IDLE_SPAWN';
   const demand=require('economy.demand');
-  const {viable,pending,generalists,leadTime}=demand.localWorkforce(source);
+  const {viable,generalists,leadTime}=demand.localWorkforce(source);
+  // A pending engineer, guard or other job cannot replace a generalist.
+  // Visible births are already counted in the workforce snapshot.
+  const pending=source.spawns.filter(p=>p.spawning&&p.isActive?.()!==false&&
+    !Game.creeps[p.spawning.name]&&Memory.creeps[p.spawning.name]?.role==='bootstrap'&&
+    Memory.creeps[p.spawning.name]?.home===home).length;
   if(viable+pending<2)return 'WORKFORCE_RECOVERY';
   const deadlines=generalists.map(c=>c.spawning?Infinity:(c.ticksToLive||0)-leadTime).sort((a,b)=>b-a);
   let window=pending>=2?Infinity:deadlines[1-pending];
@@ -76,11 +81,11 @@ function availability(source,target,busy,memory){
     if(local&&(local.priority<=2.5||source.controller.ticksToDowngrade<5000))return 'CRITICAL_REPLACEMENT';
     window=Math.min(window,production.replacementWindow(preview,plan));
   }
-  // An independent active spawn can take the replacement at its deadline.
+  // A second idle spawn protects a future deadline, never an existing
+  // shortfall. Reconsider busy spawns only after the job actually finishes.
+  if(window<=0)return 'CRITICAL_REPLACEMENT';
   const idle=source.spawns.filter(p=>!p.spawning&&p.isActive?.()!==false);
-  if(idle.length>1||source.spawns.some(p=>p.spawning&&p.isActive?.()!==false&&p.spawning.remainingTime<=window))
-    return Infinity;
-  return window;
+  return idle.length>1?Infinity:window;
 }
 
 /** @param {ColonySnapshot} colony @param {ColonySnapshot[]} colonies @param {BotMemory} memory

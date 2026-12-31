@@ -7,6 +7,7 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 ## [0.6.215]
 
 - Release v0.6 · Defense and regional coordination
+- Keep regional defense from using a busy spawn or an understaffed source as replacement capacity (#144).
 
 [PR #215](https://github.com/azcoigreach/stranger-enclave/pull/215)
 
