@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.7.218]
+
+- Reserve frontier visits and report highway coverage and blockers (#137)
+
+[PR #218](https://github.com/azcoigreach/stranger-enclave/pull/218)
+
 ## [0.7.217]
 
 - Separate live threat checks from staggered terrain and mineral surveys (#165)
