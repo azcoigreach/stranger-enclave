@@ -68,7 +68,8 @@ function observe(room, memory) {
   const ruin=!node && typeof STRUCTURE_TERMINAL_NODE!=='undefined' &&
     ruins.find(r=>String(r.structure?.structureType)==='terminalNode');
   const {sources,tiles,exits,mineral,surveyAt,surveyDue}=geography(room,memory,previous);
-  const vision=controller?.my?'owned':require('colony.snapshot').present(room.name).some(c=>c.memory.role==='scout')?'scout':'visible';
+  const vision=controller?.my?'owned':require('colony.snapshot').present(room.name).some(c=>c.memory.role==='scout')?'scout':
+    memory.survey?.observations?.[room.name]?.tick===Game.time-1?'observer':'visible';
   memory.intel[room.name] = {
     vision,surveyAt,surveyDue,exits,mineral,
     terminalNode:node ? {x:node.pos.x,y:node.pos.y,hits:node.hits,active:node.isActive(),state:node.isActive()?'active':'regrowing'} :
@@ -101,6 +102,7 @@ function observe(room, memory) {
   require('territory.npc').observe(room,info,previous,memory.block,structures,ruins,blocked);
   // Transit vision supplies threat and exit evidence, never a work survey.
   if(!territory.contains(room.name,memory.block)){
+    require('territory.highway').observe(room,info,structures);
     const walls=structures.filter(s=>s.structureType===STRUCTURE_WALL).map(s=>({x:s.pos.x,y:s.pos.y}));
     if(walls.length)info.wallAccess={home:memory.home||'',signature:'',tick:Game.time,walls,blocked:[]};
     return;

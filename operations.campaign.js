@@ -81,8 +81,7 @@ function withdraw(c,reason,memory){
 /** @param {Campaign} c @param {BotMemory} memory */
 function recon(c,memory){
   c.recon=c.room;
-  const observer=Game.rooms[c.home]?.find(FIND_STRUCTURES).find(s=>s.structureType===STRUCTURE_OBSERVER&&s.my&&s.isActive());
-  if(observer?.structureType===STRUCTURE_OBSERVER)observer.observeRoom(c.room);
+  require('operations.observer').request(memory,c.room,'campaign');
 }
 /** @param {BotMemory} memory */
 function update(memory){

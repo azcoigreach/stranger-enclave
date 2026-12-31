@@ -10,6 +10,7 @@ function report(){
   const m=Memory.enclave;
   if(!m)return null;
   const {reach,objective,slots,work}=survey.plan(m),username=intel.username();
+  const corridors=require('territory.highway').corridors(m,objective.homes);
   const cutoff=Game.time-require('core.config').intervals.scoutEvidence;
   const incidents=Object.fromEntries(Object.entries(m.survey?.incidents||{}).filter(([,v])=>v.tick>cutoff));
   const names=territory.rooms(m.block);
@@ -29,6 +30,7 @@ function report(){
     const restricted=!intel.probe(info,username);
     const status=owned?'owned':restricted?'restricted':steps===undefined?'unreachable':visible?'visible':
       age===null?'unknown':age>threshold?'stale':'fresh';
+    const observation=m.survey?.observations?.[name];
     const lease=m.survey?.leases[name];
     const danger=info?.unsafeUntil||0;
     const adjacent=Object.values(Game.map.describeExits(name)||{}).filter(n=>territory.operational(n,m.block));
@@ -41,7 +43,7 @@ function report(){
         unsafeUntil:m.intel[from]?.unsafeUntil};
     });
     const reason=!require('territory.routes').transit(name,m)?'CLOSED':
-      restricted?info?.npc?'NPC':info?.scoutTower?'TOWER':'DANGER':
+      observation?.tick===Game.time?'OBSERVING':restricted?info?.npc?'NPC':info?.scoutTower?'TOWER':'DANGER':
       owned||visible?'VISIBLE':lease?'LEASED':!adjacent.length?'NO_EXITS':
       steps===undefined?'NO_SAFE_ROUTE':age!==null&&age<=threshold?'FRESH':
       cpu?'DEFERRED_CPU':!work.includes(name)?'NO_SPONSOR':m.campaign?.recon===name?'CAMPAIGN':'QUEUED';
@@ -50,7 +52,10 @@ function report(){
       reason==='TOWER'?info.lastSeen+limits.scoutEvidence:reason==='DANGER'&&danger>Game.time?danger:
       reason==='CAMPAIGN'?Math.max(Game.time+1,m.survey?.campaignAfter||0):
       Math.min(next,...approaches.map(a=>a.until||0).filter(t=>t>Game.time));
-    return {name,reason,retryAt,steps,travelEstimate:steps===undefined?null:steps*limits.scoutHop,
+    const sightings=require('territory.highway').read(info);
+    return {name,reason,observation,observerRetry:m.survey?.observerRetry?.[name],sightings,
+      safeRoute:sightings?corridors[name]:undefined,
+      retryAt:reason==='OBSERVING'?Game.time+1:retryAt,steps,travelEstimate:steps===undefined?null:steps*limits.scoutHop,
       approaches:!owned&&(!visible||restricted)?approaches:undefined,wallCount:info?.wallAccess?.walls.length,
       lastSeen:info?.lastSeen,vision:info?.vision,surveyAge:info?.surveyAt===undefined?null:Game.time-info.surveyAt,
       surveyDue:info?.surveyDue,surveyReason:!info?'UNSEEN':!info.surveyDue||info.surveyDue<=Game.time?'NEEDS_VISION':'AGE',

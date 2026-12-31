@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.7.219]
+
+- Coordinate observer requests and validate highway discovery permits (#47)
+
+[PR #219](https://github.com/azcoigreach/stranger-enclave/pull/219)
+
 ## [0.7.218]
 
 - Reserve frontier visits and report highway coverage and blockers (#137)

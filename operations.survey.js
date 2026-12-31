@@ -185,7 +185,7 @@ function reconPath(origin,m,home,target,privateBlocks){
  * @param {BotMemory} m */
 function campaignDue(m){
   const c=m.campaign,n=c?.recon;
-  if(!c||!n||c.phase==='recovery'||Game.rooms[n]||!territory.contains(n,m.block))return false;
+  if(!c||!n||require('operations.observer').pending(m,n)||c.phase==='recovery'||Game.rooms[n]||!territory.contains(n,m.block))return false;
   const i=m.intel[n],s=m.survey;
   if(!i||i.npc||risk.towerClosed(i,true)||Game.time-i.lastSeen<=3||(s?.campaignAfter||0)>Game.time)return false;
   return !((i.unsafeUntil||0)>Game.time&&Game.time-i.lastSeen<125);
@@ -437,6 +437,7 @@ function progress(c,m){
 }
 /** @param {Creep} c @param {BotMemory} m @param {string} n @param {SurveyLease['kind']} kind */
 function claim(c,m,n,kind){
+  if(require('operations.observer').pending(m,n))return false;
   if(!routes.destination(n,m)&&!(kind==='routine'&&c.memory.role==='scout'&&
     territory.highway(n,m.block)&&routes.transit(n,m)))return false;
   const state=registry(m),held=state.leases[n];
@@ -464,7 +465,7 @@ function choose(c,m){
   // Keep at least one scout available for blind spots on the ring, but avoid
   // diverting the entire team there while the interior is still unknown.
   const ringBusy=Object.keys(state.leases).some(n=>territory.highway(n,m.block));
-  const candidates=Object.keys(paths).filter(n=>n!==here&&n!==m.campaign?.recon&&routes.transit(n,m)&&!objective.homes.includes(n)&&!state.leases[n]&&
+  const candidates=Object.keys(paths).filter(n=>n!==here&&n!==m.campaign?.recon&&routes.transit(n,m)&&!require('operations.observer').pending(m,n)&&!objective.homes.includes(n)&&!state.leases[n]&&
     (c.memory.scoutBlocked?.[n]||0)<=Game.time&&!c.memory.surveyRetries?.some(e=>e.from===here&&e.to===n)).map(n=>{
     const age=m.intel[n]?Game.time-m.intel[n].lastSeen:Infinity;
     const interval=horizon(n,reach[n]??paths[n],objective);
