@@ -143,9 +143,16 @@ test('the shared spawn arbiter protects source mining and first transport, then 
   for(const [role,priority] of [['miner',2],['hauler',1]]){
     production.request=()=>({role,priority,reason:'CRITICAL',body:['work','carry','move']});
     w.h.load('economy.spawn').run(snap(),m,record);assert.equal(w.home.spawn.calls.at(-1).opts.memory.role,role);
+    // One spawn decision per tick. A preempted proposal cannot be retried
+    // until the next dispatch has reconsidered the incident.
+    assert.equal(w.h.load('defense.dispatch').request(snap(),m),null);
+    w.h.Game.time++;w.update();
   }
   production.request=()=>({role:'engineer',priority:3.5,body:['work','carry','move'],reason:'OPTIONAL'});
   w.home.spawn.result=-6;w.h.load('economy.spawn').run(snap(),m,record);assert.equal(m.defense.rooms[w.remote.room.name].spent,0);
+  assert.equal(w.home.spawn.calls.at(-1).opts.memory.role,'defender');
+  assert.equal(w.h.load('defense.dispatch').request(snap(),m),null);
+  w.h.Game.time++;w.update();
   w.home.spawn.result=0;w.h.load('economy.spawn').run(snap(),m,record);const call=w.home.spawn.calls.at(-1);
   assert.equal(call.opts.memory.role,'defender');assert.equal(call.opts.memory.defenseRoom,w.remote.room.name);
   assert.equal(m.defense.rooms[w.remote.room.name].spawned,1);
