@@ -67,8 +67,7 @@ function update(memory){
         const info=memory.intel[room];
         if(!territory.contains(room,memory.block)||!['keeper','center'].includes(info.outpost?.kind||''))continue;
         if(info.lastSeen!==Game.time){
-          const observer=Game.rooms[home].find(FIND_STRUCTURES).find(s=>s.structureType===STRUCTURE_OBSERVER&&s.my&&s.isActive());
-          if(observer?.structureType===STRUCTURE_OBSERVER)observer.observeRoom(room);
+          require('operations.observer').request(memory,room,'keeper');
           continue;
         }
         for(const site of info.outpost?.sites||[]){

@@ -234,7 +234,7 @@ function request(colony,memory,record) {
   if(interrupted.length&&memory.survey)survey.clean(memory);
   const stale=interrupted.find(op=>
     intel.scoutDestination(memory.intel[op.room],colony.controller.owner?.username || '') &&
-    !memory.survey?.leases[op.room] && !Object.values(Game.creeps).some(c=>c.memory.role==='scout'&&c.memory.targetRoom===op.room));
+    !require('operations.observer').pending(memory,op.room)&&!memory.survey?.leases[op.room] && !Object.values(Game.creeps).some(c=>c.memory.role==='scout'&&c.memory.targetRoom===op.room));
   if(stale && runtime.optionalWorkAllowed() && colony.spawns.length && colony.controller.ticksToDowngrade>=5000){
     const serving=survey.roster(memory);
     if(![...serving.values()].includes(home)&&survey.capacity(serving,survey.schedule(memory).slots.length+1)&&

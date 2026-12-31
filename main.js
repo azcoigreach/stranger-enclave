@@ -91,6 +91,7 @@ module.exports.loop = function loop() {
   }
   runtime.guard(memory,'claim-funding',()=>require('expansion.mission').update(memory));
   runtime.guard(memory,'campaign',()=>campaign.update(memory));
+  runtime.guard(memory,'observers',()=>require('operations.observer').run(memory,colonies));
   runtime.guard(memory,'campaign-salvage',()=>require('operations.salvage').update(memory));
   runtime.guard(memory,'child-bootstrap',()=>require('expansion.bootstrap').update(memory));
   runtime.guard(memory,'controller-pressure',()=>require('operations.pressure').update(memory));
