@@ -126,7 +126,10 @@ function run(creep,memory,work={}){
   const enemies=room.find(FIND_HOSTILE_CREEPS)
     .sort((a,b)=>post.getRangeTo(a)-post.getRangeTo(b)||a.hits-b.hits||a.id.localeCompare(b.id));
   const shot=enemies.find(enemy=>creep.pos.inRangeTo(enemy,3));
-  if(shot&&creep.getActiveBodyparts(RANGED_ATTACK))creep.memory.lastAction=creep.rangedAttack(shot);
+  if(shot&&creep.getActiveBodyparts(RANGED_ATTACK)){
+    creep.memory.lastAction=creep.rangedAttack(shot);
+    if(creep.memory.lastAction===OK)require('defense.coverage').fired(memory.defense?.rooms[creep.room.name],creep,shot);
+  }
   if(creep.hits<creep.hitsMax&&enemies.some(e=>threat.armed(e)&&creep.pos.inRangeTo(e,e.getActiveBodyparts(RANGED_ATTACK)?4:2))){
     creep.memory.task='GUARD_WITHDRAW';
     creep.memory.lastMove=movement.disengage(creep,enemies,post);

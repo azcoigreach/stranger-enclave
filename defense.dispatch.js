@@ -134,24 +134,34 @@ function update(colonies,memory){
     if(s.spawned>=MAX_SPAWNS||Game.time-s.since>CREEP_LIFE_TIME){s.reason='INCIDENT_BUDGET_EXHAUSTED';continue;}
     // Remote escorts still require a standalone counter. Travel only reduces survival time. No route can rescue a body that fails at zero range.
     // Re-evaluate on every observation, including damage to hostile healing parts.
-    const minimum=threat.bodyFor(Math.max(0,...colonies.map(c=>c.room.energyAvailable)),profiles,0);
-    if(!minimum)continue;
-    const minimumCost=threat.cost(minimum);
+    const minimum=threat.bodyFor(Math.max(0,...colonies.map(c=>c.room.energyCapacityAvailable)),profiles,0);
+    const minimumCost=minimum?threat.cost(minimum):Infinity;
+    /** @type {Record<string,string>} */
+    const rejected=s.rejected={};
     for(const source of colonies.slice().sort((a,b)=>Number(b.room.name===name)-Number(a.room.name===name)||a.room.name.localeCompare(b.room.name))){
       const home=source.room.name;
-      if(home!==name&&source.hostiles.some(threat.armed)){s.reason='HOME_DEFENSE_FIRST';continue;}
-      if(busy.has(home)||source.room.energyAvailable<minimumCost)continue;
-      const spawn=source.spawns.find(p=>!p.spawning);if(!spawn)continue;
-      const path=movement.path(spawn.pos,target.pos,1,memory,username,true);if(!path)continue;
+      if(home!==name&&source.hostiles.some(threat.armed)){rejected[home]=s.reason='HOME_DEFENSE_FIRST';continue;}
+      if(busy.has(home)){rejected[home]='COMMITTED';continue;}
+      if(source.room.energyCapacityAvailable<minimumCost){rejected[home]='INSUFFICIENT_FIREPOWER';continue;}
+      if(source.room.energyAvailable<minimumCost){rejected[home]='INSUFFICIENT_ENERGY';continue;}
+      const spawn=source.spawns.find(p=>!p.spawning&&p.isActive?.()!==false);
+      if(!spawn){rejected[home]='NO_IDLE_SPAWN';continue;}
+      const path=movement.path(spawn.pos,target.pos,1,memory,username,true);
+      if(!path){rejected[home]='NO_ROUTE';continue;}
       const travel=Math.max(path.path.length,Math.ceil(path.cost/2));
-      const body=threat.bodyFor(source.room.energyAvailable,profiles,travel);if(!body)continue;
+      const body=threat.bodyFor(source.room.energyAvailable,profiles,travel);
+      if(!body){rejected[home]='NO_VIABLE_COMBINATION';continue;}
       const eta=travel+body.length*CREEP_SPAWN_TIME;
-      if(threat.strength(profiles).ttl<=eta+50){s.reason='TOO_LATE_TO_REINFORCE';continue;}
+      if(threat.strength(profiles).ttl<=eta+require('core.config').defense.usefulTicks){rejected[home]='TOO_LATE';s.reason='TOO_LATE_TO_REINFORCE';continue;}
       if(s.spent+threat.cost(body)>source.room.energyCapacityAvailable*MAX_SPAWNS){s.reason='INCIDENT_BUDGET_EXHAUSTED';continue;}
       s.request={role:'defender',body,priority:2.5,reason:'ROOM_DEFENSE',targetRoom:name,defenseRoom:name,sponsor:home};
       s.eta=eta;s.mode=eta<=s.contactIn?'intercept':waiting;s.reason=eta<=s.contactIn?'TIMELY_REINFORCEMENT':waitingReason;
       busy.add(home);break;
     }
+  }
+  for(const name of rooms){
+    const s=state.rooms[name];
+    if(s.mode!=='clear'||s.progress||s.shots)require('defense.coverage').observe(s,name,memory);
   }
   state.guardRequest=require('defense.guard').plan(colonies,memory);
 }

@@ -67,6 +67,9 @@ function path(origin,target,range,memory,username,combat=false,homeRally=false,r
 function move(creep,target,range,memory,combat=false,homeRally=false){
   if(creep.fatigue){creep.memory.moveReason='FATIGUE';return ERR_TIRED;}
   if(creep.pos.roomName===target.roomName&&creep.pos.inRangeTo(target,range))return OK;
+  if(combat&&creep.memory.role==='defender'&&require('defense.coverage').defer(creep,memory,target)){
+    creep.memory.moveReason='WAIT_TRAFFIC';return ERR_BUSY;
+  }
   const result=path(creep.pos,target,range,memory,username(creep,memory),combat,homeRally && target.roomName===creep.memory.home,
     undefined,undefined,creep.memory.role==='spawnGuard',creep);
   creep.memory.moveGoal={x:target.x,y:target.y,roomName:target.roomName,range,tick:Game.time};

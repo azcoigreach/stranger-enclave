@@ -66,8 +66,10 @@ function run(creep,memory,work={}){
     }
   }
   const range=profile.ranged?3:1;
-  if(creep.room.name===name&&creep.pos.inRangeTo(target,range))
+  if(creep.room.name===name&&creep.pos.inRangeTo(target,range)){
     creep.memory.lastAction=profile.ranged?creep.rangedAttack(target):creep.attack(target);
+    if(creep.memory.lastAction===OK)require('defense.coverage').fired(incident,creep,target);
+  }
   if(coordinated&&incident.rally){
     creep.memory.task='DEFENSE_ASSEMBLE';
     const stage=require('core.config').defense.stagingRange;

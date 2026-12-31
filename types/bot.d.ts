@@ -221,7 +221,13 @@ interface TowerFire {
 interface DefenseFocus {
  id:string; heal:number; towers:TowerFire[]; fire:number; kill:number|null; protected:boolean; danger:number;
 }
+interface DefenseProgress {
+  phase:'spawning'|'traveling'|'stalled'|'onStation'|'engaged'|'recovering';
+  tick:number; expectedAt?:number; arrivedAt?:number; pos?:string; waits?:number; attempted?:boolean; retryAt?:number;
+}
 interface DefenseIncident {
+ progress?:Record<string,DefenseProgress>; stalls?:number; towerEnergy?:number; firstDamage?:number;
+ shots?:{tick:number;byId:Record<string,{target:string;tower:boolean}>};
  focus?:DefenseFocus; requests?:SpawnRequest[]; rejected?:Record<string,string>;
  arrivals?:Record<string,number>; coordinated?:boolean; rally?:boolean;
 

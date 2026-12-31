@@ -516,3 +516,157 @@ test('tower cargo is reserved only for accepted movement or a successful transfe
     assert.equal(reservations.get(target.id),accepted?50:60);
   }
 });
+
+function defenseReport(w){
+  w.h.load('reporting.console').install();
+  return w.h.context.defenseReport(w.name)[0];
+}
+
+test('a stationary reinforcement misses its original ETA, retries across resets and proves engagement by damage',()=>{
+  const w=pair(),{h,home,name,sponsors}=w,start=h.Game.time;
+  const body=[...parts(9,'move'),...parts(8,'ranged_attack'),'heal'];
+  const c=defender(w,body,'approaching',sponsors[0]);
+  c.memory.home=sponsors[0].room.name;c.memory.defenseRoom=name;
+  const partner=defender(w,body,'partner',home);partner.pos=position(26,25,name);
+  const actor=()=>defenseReport(w).responders.find(r=>r.name===c.name);
+  const tick=()=>{
+    w.update();
+    for(const f of [c,partner]){f.calls.length=0;h.load('defense.roles').run(f,h.Memory.enclave);}
+  };
+  tick();
+  assert.equal(actor().eta,45);
+  assert.equal(actor().phase,'traveling');
+  assert.equal(actor().expectedAt,start+45);
+  const {stallTicks,blockedRetry}=h.load('core.config').defense;
+  assert.ok(stallTicks>1 && stallTicks<45);
+  for(let t=1;t<60;t++){
+    h.Game.time++;
+    if(t===21||t===stallTicks+1){
+      h.reset();
+      h.context.PathFinder.search=(_o,goal)=>({path:[goal.pos],incomplete:false,cost:90});
+    }else h.persistMemory();
+    tick();
+    assert.equal(actor().phase,t<stallTicks?'traveling':'stalled');
+    if(t>=stallTicks){
+      assert.equal(actor().expectedAt,start+45);
+      assert.equal(actor().eta,undefined);
+      assert.ok(actor().retryAt>h.Game.time);
+      assert.equal(c.calls.some(i=>i.action==='path'),(t-stallTicks)%blockedRetry===0);
+    }
+    assert.equal(defenseReport(w).request,undefined);
+    assert.equal(defenseReport(w).firstDamage,undefined);
+  }
+  c.room=home.room;c.pos=position(25,25,name);
+  h.Game.time++;tick();
+  assert.equal(actor().phase,'engaged');
+  assert.equal(actor().retryAt,undefined);
+  assert.equal(actor().arrivedAt,start+60);
+  assert.equal(defenseReport(w).firstDamage,undefined);
+  home.objects[4]=[];
+  home.room.getEventLog=()=>[{event:h.constants.EVENT_ATTACK,objectId:c.id,data:{targetId:w.a.id,damage:80}}];
+  const quiet=w.next();
+  assert.equal(quiet.firstDamage,start+60);
+  assert.equal(quiet.reason,'VERIFYING_CLEARANCE');
+  home.room.getEventLog=()=>[];
+  for(let i=0;i<25;i++)w.next();
+  const clear=defenseReport(w);
+  assert.equal(clear.mode,'clear');assert.equal(clear.timeToDamage,60);
+  assert.equal(clear.lastClear,start+86);
+  assert.equal(clear.stalls,1);
+  assert.equal(clear.responders.length,0);
+  assert.equal(clear.spent+clear.losses,0);
+});
+
+test('fatigue, progress and a gap in vision do not create a traveling stall',()=>{
+  const w=pair(),{h,name,sponsors}=w;
+  const body=[...parts(9,'move'),...parts(8,'ranged_attack'),'heal'];
+  const c=defender(w,body,'tired',sponsors[0]);
+  c.memory.home=sponsors[0].room.name;c.memory.defenseRoom=name;
+  defender(w,body,'partner',w.home);
+  c.fatigue=3;
+  for(let i=0;i<12;i++){
+    h.Game.time++;w.update();h.load('defense.roles').run(c,h.Memory.enclave);
+    assert.equal(defenseReport(w).responders.find(r=>r.name===c.name).phase,'traveling');
+  }
+  c.fatigue=0;
+  for(let i=0;i<12;i++){
+    c.pos=position(24,25+i,c.room.name);h.Game.time++;w.update();h.load('defense.roles').run(c,h.Memory.enclave);
+  }
+  h.Game.time+=50;w.update();
+  assert.equal(defenseReport(w).stalls,undefined);
+  assert.equal(defenseReport(w).responders.find(r=>r.name===c.name).phase,'traveling');
+});
+
+test('reports separate funded proposals from rejected and accepted spending',()=>{
+  const w=pair(),s=w.update(),[a,b]=w.sponsors;
+  assert.deepEqual(Array.from(defenseReport(w).proposals,p=>p.phase),['funded','funded']);
+  const accepted=w.spawn(a);
+  b.spawn.result=-6;w.spawn(b);
+  const r=defenseReport(w);
+  assert.equal(r.proposals.length,1);assert.equal(r.proposals[0].phase,'requested');
+  assert.equal(r.proposals[0].reason,'SPAWN_ERROR_-6');
+  assert.equal(r.responders[0].phase,'spawning');
+  assert.equal(r.spent,w.h.load('defense.threat').cost(accepted.body));
+  assert.equal(s.spawned,1);
+  assert.equal(w.next().requests.length,1);
+});
+
+test('tower handoff counts only the accepted tower with a matching damage event',()=>{
+  const w=incident(),{h,home,towers}=w;
+  towers[1].store.energy=200;towers[1].attack=()=>-6;
+  const s=w.update(),start=h.Game.time;
+  assert.equal(s.mode,'tower');assert.equal(s.firstDamage,undefined);
+  home.room.getEventLog=()=>[
+    ...towers.map(t=>({event:h.constants.EVENT_ATTACK,objectId:t.id,data:{targetId:w.attacker.id,damage:100}})),
+    {event:h.constants.EVENT_ATTACK,objectId:w.attacker.id,data:{targetId:towers[0].id,damage:30}}];
+  h.Game.time++;h.reset();w.update();
+  const r=defenseReport(w);
+  assert.equal(r.towerEnergy,h.constants.TOWER_ENERGY_COST);
+  assert.equal(r.timeToDamage,0);assert.equal(r.spent,0);
+});
+
+test('movement clears a stall and a wounded responder leaves the active team to recover',()=>{
+  const w=pair(),{h,home,name,sponsors}=w;
+  const body=[...parts(9,'move'),...parts(8,'ranged_attack'),'heal'];
+  const c=defender(w,body,'approaching',sponsors[0]);
+  c.memory.home=sponsors[0].room.name;c.memory.defenseRoom=name;
+  defender(w,body,'partner',home);
+  const step=()=>{
+    h.Game.time++;w.update();h.load('defense.roles').run(c,h.Memory.enclave);
+    return defenseReport(w).responders.find(r=>r.name===c.name);
+  };
+  for(let t=0;t<h.load('core.config').defense.stallTicks;t++)step();
+  assert.equal(step().phase,'stalled');
+  c.pos=position(25,24,c.room.name);
+  assert.equal(step().phase,'traveling');
+  c.hits=500;
+  assert.equal(step().phase,'recovering');
+  assert.ok(!defenseReport(w).assigned.includes(c.name));
+  c.hits=c.hitsMax;
+  c.room=home.room;c.pos=position(25,25,name);
+  c.actionResults.rangedAttack=-6;
+  assert.equal(step().phase,'onStation');
+  assert.equal(defenseReport(w).firstDamage,undefined);
+});
+
+test('a funding shortage is distinct from a force that could never beat the healer',()=>{
+  const w=pair();
+  for(const r of [w.home,...w.sponsors])r.room.energyAvailable=0;
+  const blocked=w.update();
+  assert.equal(blocked.rejected[w.sponsors[0].room.name],'INSUFFICIENT_ENERGY');
+  assert.equal(blocked.spent,0);
+  for(const r of w.sponsors)r.room.energyAvailable=r.room.energyCapacityAvailable;
+  assert.equal(w.next().requests.length,2);
+});
+
+test('an actor on the room border has arrived but is not on station yet',()=>{
+  const w=pair(),{h,home,name}=w;
+  const body=[...parts(9,'move'),...parts(8,'ranged_attack'),'heal'];
+  const c=defender(w,body,'approaching',home);
+  c.pos=position(0,25,name);
+  defender(w,body,'partner',home);
+  w.update();
+  const responder=defenseReport(w).responders.find(r=>r.name===c.name);
+  assert.equal(responder.arrivedAt,h.Game.time);
+  assert.equal(responder.phase,'traveling');
+});

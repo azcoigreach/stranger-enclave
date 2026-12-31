@@ -104,11 +104,14 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user,deadline){
       const p=threat.profile(c);
       return n+Math.max(p.ranged,p.attack);
     },0);
-    const potential=colonies.map(c=>Math.max(0,...force.choices(c.room.energyAvailable,incoming,melee)
+    /** @param {'energyAvailable'|'energyCapacityAvailable'} budget */
+    const potential=budget=>colonies.map(c=>Math.max(0,...force.choices(c.room[budget],incoming,melee)
       .map(b=>Math.max(b.profile.ranged,b.profile.attack)))).sort((a,b)=>b-a)
       .slice(0,Math.max(0,config.maxSpawns-s.spawned)).reduce((n,v)=>n+v,upper);
-    if(f.heal>=potential){
-      for(const source of colonies)rejected[source.room.name]='INSUFFICIENT_FIREPOWER';
+    if(f.heal>=potential('energyAvailable')){
+      const refill=f.heal<potential('energyCapacityAvailable');
+      for(const source of colonies)rejected[source.room.name]=refill&&source.room.energyAvailable<source.room.energyCapacityAvailable?
+        'INSUFFICIENT_ENERGY':'INSUFFICIENT_FIREPOWER';
       s.reason='PROTECT_ASSETS';return;
     }
   }

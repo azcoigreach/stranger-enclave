@@ -362,3 +362,29 @@ test('a wounded defender can escape melee in a pocket without entering another f
   c.calls=[];c.fatigue=2;w.h.load('defense.roles').run(c,w.h.Memory.enclave);
   assert.ok(c.calls.some(call=>call.action==='heal'));assert.equal(c.calls.some(call=>call.action==='path'),false);
 });
+
+test('remote sponsorship identifies the failing gate and retries without duplicate spending',()=>{
+  const w=world(),{h,home,remote}=w;
+  enemy(w,remote);
+  const sponsor=home.room.name,room=remote.room.name;
+  const check=reason=>{
+    h.Game.time++;w.update();
+    h.load('reporting.console').install();
+    const report=h.context.defenseReport(room)[0];
+    assert.equal(report.rejected[sponsor],reason);
+    assert.equal(report.next,h.Game.time+1);
+    assert.equal(report.spent,0);assert.equal(report.spawned,0);
+    assert.equal(report.request,undefined);
+  };
+  home.room.energyAvailable=0;
+  check('INSUFFICIENT_ENERGY');
+  home.room.energyAvailable=1800;home.spawn.spawning={name:'worker'};
+  check('NO_IDLE_SPAWN');
+  home.spawn.spawning=null;
+  h.context.PathFinder.search=()=>({incomplete:true,path:[],cost:0});
+  check('NO_ROUTE');
+  w.reset();h.Game.time++;w.update();
+  assert.equal(h.Memory.enclave.defense.rooms[room].request.sponsor,sponsor);
+  enemy(w,remote,[...Array(10).fill('heal'),...Array(10).fill('ranged_attack'),...Array(20).fill('move')]);
+  check('INSUFFICIENT_FIREPOWER');
+});

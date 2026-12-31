@@ -22,7 +22,9 @@ function run(colony) {
     if (structure.structureType === STRUCTURE_TOWER && structure.my && structure.isActive?.()!==false &&
         structure.store.getUsedCapacity(RESOURCE_ENERGY) >= TOWER_ENERGY_COST) {
       if(target){
-        if(structure.attack(target)===OK&&profile&&focus){
+        if(structure.attack(target)!==OK)continue;
+        if(state?.tick===Game.time)require('defense.coverage').fired(state.rooms[colony.room.name],structure,target);
+        if(profile&&focus){
           raw+=focus.towers.find(t=>t.id===structure.id)?.damage||0;
           if(require('defense.focus').afterVolley(profile,profile.hits,raw,focus.heal)<=0)break;
         }
