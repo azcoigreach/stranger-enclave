@@ -158,7 +158,31 @@ function wins(f,target,foes,team,deadline=Infinity){
     const self=melee?0:p.heal;
     // A self-healer that takes net damage under overwhelming fire disengages.
     if(p.heal&&incoming>=p.heal&&exposure>1&&focus.afterVolley(p,p.hits,incoming,self)<p.hits)return false;
-    const cost=(/** @type {number} */ raw)=>needed(p,raw,exposure,self,available);
+    // A local fighter already in range takes fire before the team forms.
+    // Charge those volleys without a distant medic, then carry the damage
+    // forward into the joint engagement. No travel-time loop for plain bodies.
+    let ready=p;
+    if(m.local&&eta>0){
+      let fire=0;
+      for(const h of foes){
+        const d=distance(p,h);
+        if(d<=3)fire+=h.ranged;
+        if(d<=1)fire+=h.attack;
+      }
+      if(fire>self){
+        const floor=p.maxHits*0.8;
+        let hits=p.hits;
+        if(!p.armor)hits-=(fire-self)*eta;
+        else for(let t=0;t<eta&&hits>=floor;t++){
+          const next=focus.afterVolley(p,hits,fire,self,t===0);
+          if(next>=hits)break;
+          hits=next;
+        }
+        if(hits<floor)return false;
+        if(hits<p.hits)ready={...p,hits,observedHits:undefined};
+      }
+    }
+    const cost=(/** @type {number} */ raw)=>needed(ready,raw,exposure,self,available);
     if(!risk){
       if(cost(incoming)>0)return false;
       continue;

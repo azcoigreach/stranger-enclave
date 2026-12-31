@@ -143,9 +143,16 @@ test('the shared spawn arbiter protects source mining and first transport, then 
   for(const [role,priority] of [['miner',2],['hauler',1]]){
     production.request=()=>({role,priority,reason:'CRITICAL',body:['work','carry','move']});
     w.h.load('economy.spawn').run(snap(),m,record);assert.equal(w.home.spawn.calls.at(-1).opts.memory.role,role);
+    // One spawn decision per tick. A preempted proposal cannot be retried
+    // until the next dispatch has reconsidered the incident.
+    assert.equal(w.h.load('defense.dispatch').request(snap(),m),null);
+    w.h.Game.time++;w.update();
   }
   production.request=()=>({role:'engineer',priority:3.5,body:['work','carry','move'],reason:'OPTIONAL'});
   w.home.spawn.result=-6;w.h.load('economy.spawn').run(snap(),m,record);assert.equal(m.defense.rooms[w.remote.room.name].spent,0);
+  assert.equal(w.home.spawn.calls.at(-1).opts.memory.role,'defender');
+  assert.equal(w.h.load('defense.dispatch').request(snap(),m),null);
+  w.h.Game.time++;w.update();
   w.home.spawn.result=0;w.h.load('economy.spawn').run(snap(),m,record);const call=w.home.spawn.calls.at(-1);
   assert.equal(call.opts.memory.role,'defender');assert.equal(call.opts.memory.defenseRoom,w.remote.room.name);
   assert.equal(m.defense.rooms[w.remote.room.name].spawned,1);
@@ -361,4 +368,62 @@ test('a wounded defender can escape melee in a pocket without entering another f
   assert.equal(step.getRangeTo(raider),2);assert.equal(step.getRangeTo(gunner),4);
   c.calls=[];c.fatigue=2;w.h.load('defense.roles').run(c,w.h.Memory.enclave);
   assert.ok(c.calls.some(call=>call.action==='heal'));assert.equal(c.calls.some(call=>call.action==='path'),false);
+});
+
+test('remote sponsorship identifies the failing gate and retries without duplicate spending',()=>{
+  const w=world(),{h,home,remote}=w;
+  enemy(w,remote);
+  const sponsor=home.room.name,room=remote.room.name;
+  const check=reason=>{
+    h.Game.time++;w.update();
+    h.load('reporting.console').install();
+    const report=h.context.defenseReport(room)[0];
+    assert.equal(report.rejected[sponsor],reason);
+    assert.equal(report.next,h.Game.time+1);
+    assert.equal(report.spent,0);assert.equal(report.spawned,0);
+    assert.equal(report.request,undefined);
+  };
+  home.room.energyAvailable=0;
+  check('INSUFFICIENT_ENERGY');
+  home.room.energyAvailable=1800;home.spawn.spawning={name:'worker'};
+  check('NO_IDLE_SPAWN');
+  home.spawn.spawning=null;
+  h.context.PathFinder.search=()=>({incomplete:true,path:[],cost:0});
+  check('NO_ROUTE');
+  w.reset();h.Game.time++;w.update();
+  assert.equal(h.Memory.enclave.defense.rooms[room].request.sponsor,sponsor);
+  enemy(w,remote,[...Array(10).fill('heal'),...Array(10).fill('ranged_attack'),...Array(20).fill('move')]);
+  check('INSUFFICIENT_FIREPOWER');
+});
+
+test('ordinary reinforcements retain the original arrival deadline through spawning and reset',()=>{
+  const w=world(),{h,home,remote}=w,room=remote.room.name;
+  enemy(w,remote);w.update();
+  const m=h.Memory.enclave,s=m.defense.rooms[room],start=h.Game.time;
+  const expected=start+s.eta;
+  h.load('defense.dispatch').spawned(s.request,'incoming',m);
+  home.spawn.spawning={name:'incoming',remainingTime:12};
+  for(let i=0;i<3;i++){
+    h.Game.time++;w.reset();w.update();
+    const pending=h.Memory.enclave.defense.rooms[room];
+    assert.equal(pending.progress.incoming.expectedAt,expected);
+    assert.equal(pending.request,undefined);
+  }
+});
+
+test('a wounded defender earns damage credit only for a confirmed recovery shot in the incident room',()=>{
+  const w=world(),{h,remote}=w,room=remote.room.name;
+  const target=enemy(w,remote);
+  const c=defender(w,['move','move','ranged_attack','heal'],'retreating',remote);
+  c.memory.defenseRoom=room;c.pos=position(21,20,room);c.hits=290;
+  c.body[0].hits=0;c.body[1].hits=90;
+  w.update();
+  const s=h.Memory.enclave.defense.rooms[room],start=h.Game.time;
+  h.load('defense.roles').run(c,h.Memory.enclave);
+  assert.equal(c.memory.task,'DEFENSE_RECOVER');
+  assert.ok(c.calls.some(i=>i.action==='rangedAttack'&&i.target===target));
+  assert.equal(s.firstDamage,undefined);
+  remote.room.getEventLog=()=>[{event:h.constants.EVENT_ATTACK,objectId:c.id,data:{targetId:target.id,damage:10}}];
+  h.Game.time++;w.reset();w.update();
+  assert.equal(h.Memory.enclave.defense.rooms[room].firstDamage,start);
 });

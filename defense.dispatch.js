@@ -134,24 +134,34 @@ function update(colonies,memory){
     if(s.spawned>=MAX_SPAWNS||Game.time-s.since>CREEP_LIFE_TIME){s.reason='INCIDENT_BUDGET_EXHAUSTED';continue;}
     // Remote escorts still require a standalone counter. Travel only reduces survival time. No route can rescue a body that fails at zero range.
     // Re-evaluate on every observation, including damage to hostile healing parts.
-    const minimum=threat.bodyFor(Math.max(0,...colonies.map(c=>c.room.energyAvailable)),profiles,0);
-    if(!minimum)continue;
-    const minimumCost=threat.cost(minimum);
+    const minimum=threat.bodyFor(Math.max(0,...colonies.map(c=>c.room.energyCapacityAvailable)),profiles,0);
+    const minimumCost=minimum?threat.cost(minimum):Infinity;
+    /** @type {Record<string,string>} */
+    const rejected=s.rejected={};
     for(const source of colonies.slice().sort((a,b)=>Number(b.room.name===name)-Number(a.room.name===name)||a.room.name.localeCompare(b.room.name))){
       const home=source.room.name;
-      if(home!==name&&source.hostiles.some(threat.armed)){s.reason='HOME_DEFENSE_FIRST';continue;}
-      if(busy.has(home)||source.room.energyAvailable<minimumCost)continue;
-      const spawn=source.spawns.find(p=>!p.spawning);if(!spawn)continue;
-      const path=movement.path(spawn.pos,target.pos,1,memory,username,true);if(!path)continue;
+      if(home!==name&&source.hostiles.some(threat.armed)){rejected[home]=s.reason='HOME_DEFENSE_FIRST';continue;}
+      if(busy.has(home)){rejected[home]='COMMITTED';continue;}
+      if(source.room.energyCapacityAvailable<minimumCost){rejected[home]='INSUFFICIENT_FIREPOWER';continue;}
+      if(source.room.energyAvailable<minimumCost){rejected[home]='INSUFFICIENT_ENERGY';continue;}
+      const spawn=source.spawns.find(p=>!p.spawning&&p.isActive?.()!==false);
+      if(!spawn){rejected[home]='NO_IDLE_SPAWN';continue;}
+      const path=movement.path(spawn.pos,target.pos,1,memory,username,true);
+      if(!path){rejected[home]='NO_ROUTE';continue;}
       const travel=Math.max(path.path.length,Math.ceil(path.cost/2));
-      const body=threat.bodyFor(source.room.energyAvailable,profiles,travel);if(!body)continue;
+      const body=threat.bodyFor(source.room.energyAvailable,profiles,travel);
+      if(!body){rejected[home]='NO_VIABLE_COMBINATION';continue;}
       const eta=travel+body.length*CREEP_SPAWN_TIME;
-      if(threat.strength(profiles).ttl<=eta+50){s.reason='TOO_LATE_TO_REINFORCE';continue;}
+      if(threat.strength(profiles).ttl<=eta+require('core.config').defense.usefulTicks){rejected[home]='TOO_LATE';s.reason='TOO_LATE_TO_REINFORCE';continue;}
       if(s.spent+threat.cost(body)>source.room.energyCapacityAvailable*MAX_SPAWNS){s.reason='INCIDENT_BUDGET_EXHAUSTED';continue;}
-      s.request={role:'defender',body,priority:2.5,reason:'ROOM_DEFENSE',targetRoom:name,defenseRoom:name,sponsor:home};
+      s.request={role:'defender',body,priority:2.5,reason:'ROOM_DEFENSE',targetRoom:name,defenseRoom:name,sponsor:home,eta};
       s.eta=eta;s.mode=eta<=s.contactIn?'intercept':waiting;s.reason=eta<=s.contactIn?'TIMELY_REINFORCEMENT':waitingReason;
       busy.add(home);break;
     }
+  }
+  for(const name of rooms){
+    const s=state.rooms[name];
+    if(s.mode!=='clear'||s.progress||s.shots)require('defense.coverage').observe(s,name,memory);
   }
   state.guardRequest=require('defense.guard').plan(colonies,memory);
 }
@@ -162,20 +172,41 @@ function request(colony,memory){
   if(memory.defense?.tick!==Game.time)return null;
   const home=colony.room.name;
   for(const incident of Object.values(memory.defense.rooms)){
+    if(incident.rejected?.[home])continue;
     if(incident.request?.sponsor===home)return incident.request;
     const extra=incident.requests?.find(r=>r.sponsor===home);
     if(extra)return extra;
   }
   return memory.defense.guardRequest?.sponsor===home?memory.defense.guardRequest:null;
 }
+/**
+ * The selected recruits form one viable team. If one cannot spawn, do not
+ * buy the other half alone. Keep failed proposals for the console until
+ * the next assessment. Accepted names are already off this list and stay paid.
+ * @param {SpawnRequest} order @param {BotMemory} memory @param {string} reason
+ */
+function reject(order,memory,reason){
+  if(!order.defenseRoom||!order.sponsor||memory.defense?.tick!==Game.time)return;
+  const s=memory.defense.rooms[order.defenseRoom];
+  if(!s)return;
+  const pending=s.requests||(s.request?[s.request]:[]);
+  if(!pending.some(r=>r.sponsor===order.sponsor))return;
+  const rejected=s.rejected||={};
+  for(const r of pending)if(r.sponsor)
+    rejected[r.sponsor]=r.sponsor===order.sponsor?reason:'PARTNER_UNAVAILABLE';
+  delete s.eta;
+}
 /** Account only accepted spawn intents, never failed attempts. @param {SpawnRequest} request @param {string} name @param {BotMemory} memory */
 function spawned(request,name,memory){
   const s=memory.defense?.rooms[request.defenseRoom||''];if(!s||s.roster.some(r=>r.name===name))return;
   s.spawned++;s.spent+=threat.cost(request.body);s.roster.push({name,body:request.body,sponsor:request.sponsor,readyAt:Game.time+request.body.length*CREEP_SPAWN_TIME});
   s.assigned.push(name);
-  if(s.arrivals&&request.eta!==undefined)s.arrivals[name]=request.eta;
+  if(request.eta!==undefined){
+    (s.arrivals||={})[name]=request.eta;
+    (s.progress||={})[name]={phase:'spawning',tick:Game.time,expectedAt:Game.time+request.eta};
+  }
   if(s.requests)s.requests=s.requests.filter(r=>r.sponsor!==request.sponsor);
   delete s.request;
   if(s.requests?.length)s.request=s.requests[0];
 }
-module.exports={update,request,spawned};
+module.exports={update,request,spawned,reject};

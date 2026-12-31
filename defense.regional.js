@@ -58,20 +58,34 @@ function travel(from,to,range,memory,user,spawn,actor){
 }
 
 /** @param {ColonySnapshot} source @param {string} target @param {Set<string>} busy @param {BotMemory} memory */
-function rejection(source,target,busy,memory){
+function availability(source,target,busy,memory){
   const home=source.room.name;
   if(busy.has(home))return 'COMMITTED';
   if(home!==target&&(source.hostiles.some(threat.armed)||memory.defense?.rooms[home]?.lastThreat===Game.time))return 'HOME_DEFENSE_FIRST';
   if(!source.spawns.some(p=>!p.spawning&&p.isActive?.()!==false))return 'NO_IDLE_SPAWN';
   const demand=require('economy.demand');
-  const {viable,pending}=demand.localWorkforce(source);
+  const {viable,generalists,leadTime}=demand.localWorkforce(source);
+  // A pending engineer, guard or other job cannot replace a generalist.
+  // Visible births are already counted in the workforce snapshot.
+  const pending=source.spawns.filter(p=>p.spawning&&p.isActive?.()!==false&&
+    !Game.creeps[p.spawning.name]&&Memory.creeps[p.spawning.name]?.role==='bootstrap'&&
+    Memory.creeps[p.spawning.name]?.home===home).length;
   if(viable+pending<2)return 'WORKFORCE_RECOVERY';
+  const deadlines=generalists.map(c=>c.spawning?Infinity:(c.ticksToLive||0)-leadTime).sort((a,b)=>b-a);
+  let window=pending>=2?Infinity:deadlines[1-pending];
   const record=memory.colonies[home];
   if(record&&demand.specialized(source)&&!require('colony.snapshot').assigned(home).some(c=>c.memory.evacuation?.room===home)){
     const preview={...source};
-    const local=require('economy.production').request(preview,demand.plan(preview,record));
+    const production=require('economy.production'),plan=demand.plan(preview,record);
+    const local=production.request(preview,plan);
     if(local&&(local.priority<=2.5||source.controller.ticksToDowngrade<5000))return 'CRITICAL_REPLACEMENT';
+    window=Math.min(window,production.replacementWindow(preview,plan));
   }
+  // A second idle spawn protects a future deadline, never an existing
+  // shortfall. Reconsider busy spawns only after the job actually finishes.
+  if(window<=0)return 'CRITICAL_REPLACEMENT';
+  const idle=source.spawns.filter(p=>!p.spawning&&p.isActive?.()!==false);
+  return idle.length>1?Infinity:window;
 }
 
 /** @param {ColonySnapshot} colony @param {ColonySnapshot[]} colonies @param {BotMemory} memory
@@ -104,11 +118,14 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user,deadline){
       const p=threat.profile(c);
       return n+Math.max(p.ranged,p.attack);
     },0);
-    const potential=colonies.map(c=>Math.max(0,...force.choices(c.room.energyAvailable,incoming,melee)
+    /** @param {'energyAvailable'|'energyCapacityAvailable'} budget */
+    const potential=budget=>colonies.map(c=>Math.max(0,...force.choices(c.room[budget],incoming,melee)
       .map(b=>Math.max(b.profile.ranged,b.profile.attack)))).sort((a,b)=>b-a)
       .slice(0,Math.max(0,config.maxSpawns-s.spawned)).reduce((n,v)=>n+v,upper);
-    if(f.heal>=potential){
-      for(const source of colonies)rejected[source.room.name]='INSUFFICIENT_FIREPOWER';
+    if(f.heal>=potential('energyAvailable')){
+      const refill=f.heal<potential('energyCapacityAvailable');
+      for(const source of colonies)rejected[source.room.name]=refill&&source.room.energyAvailable<source.room.energyCapacityAvailable?
+        'INSUFFICIENT_ENERGY':'INSUFFICIENT_FIREPOWER';
       s.reason='PROTECT_ASSETS';return;
     }
   }
@@ -199,10 +216,11 @@ function plan(colony,colonies,memory,busy,s,f,target,foes,user,deadline){
   const xy=territory.coordinates(name);
   const sources=colonies.flatMap(c=>{
     const home=c.room.name,spawn=c.spawns.find(p=>!p.spawning&&p.isActive?.()!==false);
-    const reason=rejection(c,name,busy,memory);
-    if(reason||!spawn){rejected[home]=reason||'NO_SPAWN';return [];}
-    const builds=force.choices(Math.min(budget,c.room.energyAvailable),incoming,melee);
-    if(!builds.length){rejected[home]='INSUFFICIENT_ENERGY';return [];}
+    const window=availability(c,name,busy,memory);
+    if(typeof window==='string'||!spawn){rejected[home]=typeof window==='string'?window:'NO_SPAWN';return [];}
+    const choices=force.choices(Math.min(budget,c.room.energyAvailable),incoming,melee);
+    const builds=choices.filter(b=>b.body.length*CREEP_SPAWN_TIME<=window);
+    if(!builds.length){rejected[home]=choices.length?'REPLACEMENT_WINDOW':'INSUFFICIENT_ENERGY';return [];}
     const p=territory.coordinates(home);
     const lower=Math.max(0,Math.abs((p.x-xy.x)*50+spawn.pos.x-pos.x)-3,Math.abs((p.y-xy.y)*50+spawn.pos.y-pos.y)-3);
     return [{home,spawn,builds,lower}];

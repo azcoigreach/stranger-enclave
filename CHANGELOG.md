@@ -4,6 +4,31 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.6.215]
+
+- Release v0.6 · Defense and regional coordination
+- Keep regional defense from using a busy spawn or an understaffed source as replacement capacity (#144).
+
+[PR #215](https://github.com/azcoigreach/stranger-enclave/pull/215)
+
+## [0.6.214]
+
+- Protect local replacements when booking defense spawns, release unstarted orders when a partner fails and account for fire while waiting for reinforcements (#144).
+
+[PR #214](https://github.com/azcoigreach/stranger-enclave/pull/214)
+
+## [0.6.213]
+
+- Track delayed reinforcements, retry stalled movement and report actual defense arrivals, confirmed damage and spending (#164).
+
+[PR #213](https://github.com/azcoigreach/stranger-enclave/pull/213)
+
+## [0.6.212]
+
+- Back-merge v0.5 and start the 0.6 development series
+
+[PR #212](https://github.com/azcoigreach/stranger-enclave/pull/212)
+
 ## [0.5.211]
 
 - Release v0.5 · Colony logistics and economy

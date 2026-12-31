@@ -75,11 +75,27 @@ function defenseReport(name){
     const s=rooms[room];
     if(!s)return {room,reason:'NO_INCIDENT'};
     const info=m?.intel[room];
-    return {room,...s,duration:(s.mode==='clear'?s.lastClear||s.lastThreat:Game.time)-s.since,
+    const {progress,shots, ...summary}=s;
+    const delays=Object.keys(progress||{}).filter(id=>progress?.[id].phase==='stalled');
+    if(delays.length){
+      delete summary.eta;
+      summary.arrivals={...summary.arrivals};
+      for(const id of delays)delete summary.arrivals[id];
+    }
+    return {room,...summary,duration:(s.mode==='clear'?s.lastClear||s.lastThreat:Game.time)-s.since,
       observed:info?.lastSeen,hostiles:info?.hostiles,
-      responders:s.assigned.map(id=>{
-        const c=Game.creeps[id];
-        return {name:id,room:c?.room.name,task:c?.memory.task,eta:s.arrivals?.[id],
+      timeToDamage:s.firstDamage===undefined?undefined:s.firstDamage-s.since,
+      proposals:(s.requests??(s.request?[s.request]:[])).map(req=>{
+        const sponsor=req.sponsor||'',reason=s.rejected?.[sponsor];
+        return {sponsor,reason,phase:reason?'requested':'funded',energy:require('defense.threat').cost(req.body),
+          spawnTicks:req.body.length*CREEP_SPAWN_TIME,eta:reason?undefined:req.eta,
+          stageTicks:!reason&&s.eta!==undefined&&req.eta!==undefined?Math.max(0,s.eta-req.eta):undefined};
+      }),
+      responders:[...new Set([...s.assigned,...Object.keys(s.progress||{})])].map(id=>{
+        const c=Game.creeps[id],p=s.progress?.[id];
+        return {name:id,room:c?.room.name,task:c?.memory.task,eta:p?.phase==='stalled'?undefined:s.arrivals?.[id],
+          phase:p?.phase||(!c||c.spawning?'spawning':c.room.name===room?'onStation':'traveling'),
+          expectedAt:p?.expectedAt,arrivedAt:p?.arrivedAt,retryAt:p?.retryAt,
           state:c?.spawning||!c?'pending':c.room.name===room?'local':'traveling'};
       }),next:s.mode==='clear'?'NEW_CONTACT':Game.time+1};
   });
