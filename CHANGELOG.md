@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.7.217]
+
+- Separate live threat checks from staggered terrain and mineral surveys (#165)
+
+[PR #217](https://github.com/azcoigreach/stranger-enclave/pull/217)
+
 ## [0.7.216]
 
 - Back-merge v0.6 and start the 0.7 development series
