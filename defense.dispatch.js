@@ -172,11 +172,29 @@ function request(colony,memory){
   if(memory.defense?.tick!==Game.time)return null;
   const home=colony.room.name;
   for(const incident of Object.values(memory.defense.rooms)){
+    if(incident.rejected?.[home])continue;
     if(incident.request?.sponsor===home)return incident.request;
     const extra=incident.requests?.find(r=>r.sponsor===home);
     if(extra)return extra;
   }
   return memory.defense.guardRequest?.sponsor===home?memory.defense.guardRequest:null;
+}
+/**
+ * The selected recruits form one viable team. If one cannot spawn, do not
+ * buy the other half alone. Keep failed proposals for the console until
+ * the next assessment. Accepted names are already off this list and stay paid.
+ * @param {SpawnRequest} order @param {BotMemory} memory @param {string} reason
+ */
+function reject(order,memory,reason){
+  if(!order.defenseRoom||!order.sponsor||memory.defense?.tick!==Game.time)return;
+  const s=memory.defense.rooms[order.defenseRoom];
+  if(!s)return;
+  const pending=s.requests||(s.request?[s.request]:[]);
+  if(!pending.some(r=>r.sponsor===order.sponsor))return;
+  const rejected=s.rejected||={};
+  for(const r of pending)if(r.sponsor)
+    rejected[r.sponsor]=r.sponsor===order.sponsor?reason:'PARTNER_UNAVAILABLE';
+  delete s.eta;
 }
 /** Account only accepted spawn intents, never failed attempts. @param {SpawnRequest} request @param {string} name @param {BotMemory} memory */
 function spawned(request,name,memory){
@@ -191,4 +209,4 @@ function spawned(request,name,memory){
   delete s.request;
   if(s.requests?.length)s.request=s.requests[0];
 }
-module.exports={update,request,spawned};
+module.exports={update,request,spawned,reject};

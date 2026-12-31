@@ -87,7 +87,9 @@ function defenseReport(name){
       timeToDamage:s.firstDamage===undefined?undefined:s.firstDamage-s.since,
       proposals:(s.requests??(s.request?[s.request]:[])).map(req=>{
         const sponsor=req.sponsor||'',reason=s.rejected?.[sponsor];
-        return {sponsor,reason,phase:reason?'requested':'funded',energy:require('defense.threat').cost(req.body)};
+        return {sponsor,reason,phase:reason?'requested':'funded',energy:require('defense.threat').cost(req.body),
+          spawnTicks:req.body.length*CREEP_SPAWN_TIME,eta:reason?undefined:req.eta,
+          stageTicks:!reason&&s.eta!==undefined&&req.eta!==undefined?Math.max(0,s.eta-req.eta):undefined};
       }),
       responders:[...new Set([...s.assigned,...Object.keys(s.progress||{})])].map(id=>{
         const c=Game.creeps[id],p=s.progress?.[id];

@@ -38,10 +38,13 @@ function run(colony, memory, record) {
     requiredWorkerWork: plan.workerWork, localWorkerWork:plan.localWorkerWork,
   } : undefined;
   record.spawnResult = undefined;
-  if (!colony.spawns.length) { record.reason = 'NO_SPAWN_SUPPORT_REQUIRED'; return; }
+  const combat=defense.request(colony,memory);
+  if (!colony.spawns.length) {
+    if(combat)defense.reject(combat,memory,'NO_IDLE_SPAWN');
+    record.reason = 'NO_SPAWN_SUPPORT_REQUIRED'; return;
+  }
   /** @type {SpawnRequest | null} */
   let request = null;
-  const combat=defense.request(colony,memory);
   const evacuated=require('colony.snapshot').assigned(colony.room.name).some(c=>c.memory.evacuation?.room===colony.room.name);
   if(viable+pending>=2&&evacuated&&memory.defense?.rooms[colony.room.name]?.mode!=='clear'&&memory.defense?.rooms[colony.room.name]){
     record.scoutSuppressedSince??=Game.time;
@@ -68,13 +71,12 @@ function run(colony, memory, record) {
     body = request.body;
   } else if (viable + pending >= 2 && combat) {request=combat;body=request.body;}
   else if (viable + pending >= desired) { record.reason = 'WORKFORCE_READY'; return; }
-  if(combat?.defenseRoom&&request!==combat){
-    const incident=memory.defense?.rooms[combat.defenseRoom];
-    if(incident?.rejected)incident.rejected[colony.room.name]=request?.reason||'WORKFORCE_RECOVERY';
-  }
+  if(combat&&request!==combat)defense.reject(combat,memory,request?.reason||'WORKFORCE_RECOVERY');
   const spawn = colony.spawns.find(s => !s.spawning&&s.isActive?.()!==false);
-  if (!spawn) { record.reason = 'SPAWN_BUSY'; return; }
-  if (!body.length) { record.reason = 'WAITING_FOR_200_ENERGY'; return; }
+  if (!spawn || !body.length) {
+    if(request===combat&&combat)defense.reject(combat,memory,!spawn?'NO_IDLE_SPAWN':'INSUFFICIENT_ENERGY');
+    record.reason = !spawn?'SPAWN_BUSY':'WAITING_FOR_200_ENERGY'; return;
+  }
   if(request?.role==='reliefCarrier' && request.targetRoom){
     const shuttle=require('colony.relief').reuse(colony,memory,request.targetRoom,body.filter(p=>p===CARRY).length);
     if(shuttle){
@@ -85,7 +87,10 @@ function run(colony, memory, record) {
     }
   }
   const cost = body.reduce((sum, part) => sum + BODYPART_COST[part], 0);
-  if (cost > colony.room.energyAvailable) { record.reason = `WAITING_FOR_${cost}_ENERGY_${request && request.role}`; return; }
+  if (cost > colony.room.energyAvailable) {
+    if(request===combat&&combat)defense.reject(combat,memory,'INSUFFICIENT_ENERGY');
+    record.reason = `WAITING_FOR_${cost}_ENERGY_${request && request.role}`; return;
+  }
   const role = request ? request.role : 'bootstrap';
   const name = `${role === 'bootstrap' ? 'worker' : role}-${colony.room.name}-${Game.time}-${memory.sequence++}`;
   const mission=memory.claimMission;
@@ -116,9 +121,8 @@ function run(colony, memory, record) {
   }
   if(result===OK&&role.startsWith('keeper')&&memory.keeper)require('operations.keeper').spawned(memory.keeper,role,name,cost);
   if(request?.role==='defender'){
-    const incident=memory.defense?.rooms[request.defenseRoom||''];
     if(result===OK)defense.spawned(request,name,memory);
-    else if(incident?.rejected)incident.rejected[colony.room.name]='SPAWN_ERROR_'+result;
+    else defense.reject(request,memory,'SPAWN_ERROR_'+result);
   }
   if (result === OK && request && request.targetRoom && record.expansion && record.expansion.remote) {
     const state=record.expansion;

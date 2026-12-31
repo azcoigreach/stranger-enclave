@@ -146,6 +146,6 @@ function localWorkforce(colony) {
   const leadTime = require('core.config').maxWorkerUnits * 3 * CREEP_SPAWN_TIME + 50;
   const viable = generalists.filter(c => c.spawning || (c.ticksToLive || 0) > leadTime).length;
   const pending = colony.spawns.filter(s => s.spawning && !Game.creeps[s.spawning.name] && !['defender','spawnGuard'].includes(Memory.creeps[s.spawning.name]?.role||'')).length;
-  return {generalists,viable,pending};
+  return {generalists,viable,pending,leadTime};
 }
 module.exports = { localWorkforce, savingForIndustry, recovering, specialized, parts, plan, canCarry, sourceHaulers };

@@ -4,6 +4,8 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+- Protect local replacements when booking defense spawns, release unstarted orders when a partner fails and account for fire while waiting for reinforcements (#144).
+
 ## [0.6.213]
 
 - Track delayed reinforcements, retry stalled movement and report actual defense arrivals, confirmed damage and spending (#164).

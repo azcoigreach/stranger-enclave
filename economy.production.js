@@ -1,8 +1,35 @@
 'use strict';
 const demand = require('economy.demand');
 
-const viable = (/** @type {Creep} */ c, /** @type {number} */ travel) =>
-    c.spawning || (c.ticksToLive || 0) > c.body.length * CREEP_SPAWN_TIME + travel + 10;
+const remaining = (/** @type {Creep} */ c, /** @type {number} */ travel) =>
+  c.spawning ? Infinity : (c.ticksToLive || 0) - c.body.length * CREEP_SPAWN_TIME - travel - 10;
+const viable = (/** @type {Creep} */ c, /** @type {number} */ travel) => remaining(c,travel)>0;
+
+/** Time until essential source work or the last carrier needs a replacement.
+ * Count surplus miners only while their active WORK still covers demand.
+ * @param {ColonySnapshot} colony @param {EconomyDemand} plan */
+function replacementWindow(colony,plan){
+  let window=Infinity;
+  for(const source of plan.sources){
+    if(!source.reachable)continue;
+    let haul=0,work=0;
+    const miners=[];
+    for(const c of colony.workers){
+      if(c.memory.sourceId!==source.id)continue;
+      if(c.memory.role==='hauler'&&demand.parts(c,CARRY))
+        haul=Math.max(haul,remaining(c,source.haulTravel??source.travel));
+      if(c.memory.role==='miner'&&viable(c,source.travel))
+        miners.push({work:demand.parts(c,WORK),ticks:remaining(c,source.travel)});
+    }
+    for(const miner of miners.sort((a,b)=>b.ticks-a.ticks)){
+      work+=miner.work;
+      window=Math.min(window,miner.ticks);
+      if(work>=source.work)break;
+    }
+    if(work&&source.carry)window=Math.min(window,haul);
+  }
+  return window;
+}
 
 /** Specialized spawn requests; bootstrap recovery remains in economy.spawn.
  * All targets use body-part throughput, pending creeps, and replacement lead time.
@@ -67,4 +94,4 @@ function request(colony, plan) {
   requests.sort((a, b) => a.priority - b.priority || (a.sourceId || '').localeCompare(b.sourceId || ''));
   return requests[0] || null;
 }
-module.exports = { request, viable };
+module.exports = { request, viable, replacementWindow };
