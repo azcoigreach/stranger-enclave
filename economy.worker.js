@@ -133,7 +133,7 @@ function gather(creep, colony, block, deliveries, work) {
 function run(creep, colony, block, deliveries, work = {}) {
   const assignments = work.assignments;
   if (assignments?.taken(creep.name)) return;
-  if (!colony.miningPrepared) mining.prepare(colony);
+  if (!colony.miningPrepared) mining.prepare(colony,undefined,assignments);
   if (yielding.held(creep) || creep.spawning || deliveries.has(`traffic:${creep.id}`)) {
     assignments?.interrupt(creep.name);
     return;

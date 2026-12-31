@@ -16,8 +16,10 @@ interface ColonyRecord {
   feeSample?:{tick:number;total:number;rate:number;transfers?:number;netTransfers?:number};
   tradeFlows?:{energyIn:number;energyOut:number;transferFees:number;marketFees:number;creditsSpent:number;creditsEarned:number;listingFees?:number;groundIn:number;groundOut:number};
   groundActor?:{id:string;home:string;tick:number};
-  forwardReserve?:number; groundHub?:string;
-  exportDemand?:number; supplyHome?:string;
+  forwardReserve?:number; forwardNeed?:number; forwardServed?:number; groundHub?:string;
+  exportDemand?:number; unfundedDemand?:number; supplyHome?:string;
+  supply?:{tick:number;since:number;waitSince:number;requested:number;inbound:number;funded:number;remaining:number;fee:number;unmet:number;reason:string};
+  exportPlan?:{tick:number;available:number;committed:number;outstanding:number;frontier:boolean};
   incomeBridge?:{mission:string;amount:number;until?:number;coveredWindows?:number};
   signTarget?: SignTarget;
   perimeterMigration?: PerimeterMigration;
@@ -43,7 +45,8 @@ interface ColonyRecord {
   plannerSearchKey?: string;
   routeOrigins?:string;
   routes?: Record<string, { tick: number; next?:number; roundTrip: number; minerTravel: number; haulTravel?: number; reachable: boolean }>;
-  staffing?: { minerWork: number; haulCarry: number; workerWork: number; requiredMinerWork: number; requiredHaulCarry: number; requiredWorkerWork: number };
+  upgradePlan?:{to:number;level:number;base:number;remote:number;imports:number;used:number;exports:number;upkeep:number;extra:number;supported:number};
+  staffing?: { localWorkerWork?:number; minerWork: number; haulCarry: number; workerWork: number; requiredMinerWork: number; requiredHaulCarry: number; requiredWorkerWork: number };
   economy?: EconomyMetrics;
   miningSources?: Record<string, {slots:number; assigned:number; waiting:number;
     positions:Array<{x:number;y:number}>; state:string; pickup:boolean;
@@ -52,7 +55,7 @@ interface ColonyRecord {
 }
 interface MiningAssignment { next?:PathStep; source: Source; pos: {x:number; y:number} }
 interface SourceDemand { haulTravel?:number; slots: number; id: Id<Source>; work: number; carry: number; travel: number; reachable: boolean; income: number }
-interface EconomyDemand { specialized: boolean; sources: SourceDemand[]; workerWork: number; income: number }
+interface EconomyDemand { localWorkerWork?:number; workerSlots?:number; specialized: boolean; sources: SourceDemand[]; workerWork: number; income: number }
 interface SpawnRequest { eta?:number; industryDraw?:number; defenseRoom?:string; sponsor?:string; role: string; targetRoom?: string; sourceId?: Id<Source>; body: BodyPartConstant[]; priority: number; reason: string }
 interface EconomyWindow { ticks: number; harvested: number; upgradeEnergy: number; workSpent?:number; towerRefill?:number; busyTicks?:number; spawnTicks?:number; bySource: Record<string, number> }
 interface EconomyMetrics extends EconomyWindow {
@@ -136,6 +139,10 @@ interface LocalPickup {
   target: Resource | StructureContainer; key: string; amount: number; range: number;
 }
 interface ColonySnapshot {
+  deliveryRequests?: {
+    roster:Creep[]; pool:(StructureSpawn|StructureExtension)[]; towers:StructureTower[];
+    consumers:Creep[]; need:Map<string,number>; rate:Map<string,number>; recovering:boolean;
+  };
   towerTransfers?:Map<string,number>;
   bankCarrier?:Creep|null;
   construction?:{roster:Creep[];plan:{workers:Creep[];builders:Set<string>;urgent:boolean;focused:boolean;order:StructureConstant[]}};

@@ -437,3 +437,70 @@ test('congested mining reports the miner and the blocker separately',()=>{
   }
   assert.ok(rows.some(a=>a.actor===miner.name&&a.caller==='mining-access/mining.assign'));
 });
+
+test('a hauler yielding the sole mining slot gives up its cargo claim before a teammate dispatches',()=>{
+  const {h,room,spawn,haul,miner,add}=setup('miner');
+  const peer=add('b','hauler',24,25);
+  spawn.store.energy=250;
+  haul.store.energy=peer.store.energy=50;
+  const mem=h.load('core.memory').initialize();
+  h.load('core.assignments').create(mem).track(haul,'DELIVER',spawn.id,50,15,0);
+  h.Game.time++;h.reset();
+  const m=h.Memory.enclave,snap=h.load('colony.snapshot');
+  snap.begin();
+  const colony=snap.create(room),reservations=new Map(),work={assignments:h.load('core.assignments').create(m)};
+  h.load('economy.mining').prepare(colony,undefined,work.assignments);
+  assert.equal(haul.memory.task,'YIELD_MINING_SLOT');
+  assert.equal(miner.memory.task,'CLAIM_MINING_SLOT');
+  for(const c of colony.workers)h.load('economy.worker').run(c,colony,m.block,reservations,work);
+  assert.equal(reservations.get(spawn.id),50);
+  assert.equal(peer.calls.find(c=>c.action==='transfer')?.target.id,spawn.id);
+  assert.equal(haul.calls.length,1);
+  assert.equal(haul.calls[0].action,'step');
+  assert.equal(m.assignments.reasons.PREEMPTED,1);
+});
+
+test('one station sizes hauling for affordable mining and tracks extension changes',()=>{
+  const {h,room,source,miner,haul}=setup();
+  room.controller.level=2;
+  source.pos.findPathTo=goal=>Array.from({length:24},()=>({x:goal.x-1,y:goal.y}));
+  const body=(c,parts)=>{c.body=parts.map(type=>({type,hits:100}));};
+  body(miner,['work','work','work','move']);
+  body(haul,Array(7).fill(['carry','move']).flat());
+  const record={};
+  function turn(capacity){
+    h.Game.time++;
+    room.energyCapacityAvailable=capacity;
+    room.energyAvailable=300;
+    const snap=h.load('colony.snapshot').create(room);
+    const plan=h.load('economy.demand').plan(snap,record);
+    return {workerWork:plan.workerWork,source:plan.sources[0],request:h.load('economy.production').request(snap,plan)};
+  }
+  const first=turn(350);
+  assert.notEqual(first.request?.role,'hauler','seven CARRY cover six energy per tick over 52 ticks');
+  assert.equal(first.source.carry,7);
+  assert.equal(first.workerWork,7,'temporary transport savings must not raise worker demand');
+  assert.equal(first.source.work,5,'keep full replacement target');
+  assert.equal(turn(450).source.carry,9);
+  assert.equal(turn(550).source.carry,11);
+  assert.equal(turn(300).source.carry,7,'surviving three-WORK miner still needs service');
+  h.reset();
+  body(miner,['work','work','move']);
+  assert.equal(turn(300).source.carry,5);
+  miner.ticksToLive=1;
+  const next=turn(350).request;
+  assert.equal(next.role,'miner');
+  assert.equal(next.body.filter(x=>x==='work').length,3);
+  assert.equal(turn(550).request.body.filter(x=>x==='work').length,5);
+});
+
+test('two usable stations can cover the source even on 350 capacity',()=>{
+  const {h,room,source}=setup();
+  room.energyCapacityAvailable=350;
+  room.getTerrain=()=>({get:(x,y)=>Number(source.pos.getRangeTo(x,y)<=1 && !(x===10 && y>=29))});
+  source.pos.findPathTo=goal=>Array.from({length:24},()=>({x:goal.x-1,y:goal.y}));
+  const snap=h.load('colony.snapshot').create(room);
+  const [s]=h.load('economy.demand').plan(snap,{}).sources;
+  assert.equal(s.slots,2);
+  assert.equal(s.carry,11);
+});

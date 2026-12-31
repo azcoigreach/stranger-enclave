@@ -35,7 +35,7 @@ function run(colony, memory, record) {
     workerWork: generalists.reduce((sum, c) => sum + demand.parts(c, WORK), 0),
     requiredMinerWork: plan.sources.reduce((sum, s) => sum + s.work, 0),
     requiredHaulCarry: plan.sources.reduce((sum, s) => sum + s.carry, 0),
-    requiredWorkerWork: plan.workerWork,
+    requiredWorkerWork: plan.workerWork, localWorkerWork:plan.localWorkerWork,
   } : undefined;
   record.spawnResult = undefined;
   if (!colony.spawns.length) { record.reason = 'NO_SPAWN_SUPPORT_REQUIRED'; return; }
@@ -75,6 +75,15 @@ function run(colony, memory, record) {
   const spawn = colony.spawns.find(s => !s.spawning&&s.isActive?.()!==false);
   if (!spawn) { record.reason = 'SPAWN_BUSY'; return; }
   if (!body.length) { record.reason = 'WAITING_FOR_200_ENERGY'; return; }
+  if(request?.role==='reliefCarrier' && request.targetRoom){
+    const shuttle=require('colony.relief').reuse(colony,memory,request.targetRoom,body.filter(p=>p===CARRY).length);
+    if(shuttle){
+      if(record.staffing)record.staffing.haulCarry-=shuttle.getActiveBodyparts(CARRY);
+      record.workers--;
+      record.reason='REUSED_RELIEF_CARRIER';
+      return;
+    }
+  }
   const cost = body.reduce((sum, part) => sum + BODYPART_COST[part], 0);
   if (cost > colony.room.energyAvailable) { record.reason = `WAITING_FOR_${cost}_ENERGY_${request && request.role}`; return; }
   const role = request ? request.role : 'bootstrap';

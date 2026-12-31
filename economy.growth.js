@@ -27,10 +27,14 @@ function target(record,stored) {
 /** @param {ColonyRecord} record */
 function importTarget(record){return target(record)+(record.forwardReserve || 0);}
 
+/** Only receivers include unfunded last-leg demand. Donors and claims use funded stock.
+ * @param {ColonyRecord} record */
+function supplyTarget(record){return importTarget(record)+(record.forwardNeed || 0);}
+
 /** Operating balance after the loads promised to other rooms.
  * @param {ColonyRecord} record */
 function uncommittedIncome(record){
-  return (record.growth?.balance || 0)-(record.exportDemand || 0)-(record.forwardReserve || 0)/ENERGY_REGEN_TIME;
+  return (record.growth?.balance || 0)-(record.exportDemand || 0);
 }
 
 /** @param {Room} room @param {BotMemory} memory */
@@ -108,77 +112,49 @@ function update(colony,record,memory) {
     exportable:room.storage ? Math.max(0,liquid-goal) : 0};
 }
 
-/** Assign each projected import stream to a single frontier. Multiple receivers share that frontier's capacity.
+/** Protect the last ground leg before assigning storage imports.
  * Run periodically after every colony has reported its economy.
- * @param {ColonySnapshot[]} colonies @param {BotMemory} memory */
-function assign(colonies,memory) {
+ * @param {ColonySnapshot[]} colonies @param {BotMemory} memory
+ * @param {ReadonlyMap<string,number>} [reservations] */
+function assign(colonies,memory,reservations=new Map()) {
   if(!require('core.runtime').optionalWorkAllowed())return;
-  const previous=new Map(colonies.map(({room})=>[room.name,memory.colonies[room.name].forwardReserve || 0]));
   for(const {room} of colonies){
     const record=memory.colonies[room.name];
     delete record.forwardCash;
-    record.exportDemand=0;record.forwardReserve=0;delete record.groundHub;
+    record.exportDemand=0;record.forwardReserve=0;record.forwardNeed=0;delete record.groundHub;
   }
   // Stock the last ground leg at an owned storage hub. Only this hub budgets that load.
-  for(const dest of colonies){
+  const active=(/** @type {ColonyRecord} */ r)=>Number(!!(r.relief && Game.creeps[r.relief.worker]));
+  const ordered=colonies.filter(c=>!c.room.storage && !c.hostiles.length && memory.colonies[c.room.name].growth?.importNeed)
+    .sort((a,b)=>{
+      const x=memory.colonies[a.room.name], y=memory.colonies[b.room.name];
+      return active(y)-active(x) || (x.forwardServed ?? -1)-(y.forwardServed ?? -1) || a.room.name.localeCompare(b.room.name);
+    });
+  for(const dest of ordered){
     const child=memory.colonies[dest.room.name], need=child.growth?.importNeed;
-    if(dest.room.storage || !need || dest.hostiles.length)continue;
+    if(!need)continue;
     const exits=Object.values(Game.map.describeExits(dest.room.name)||{});
-    const endpoint=require('colony.relief').receiver(dest.room,new Map()) || dest.spawns[0];
+    const endpoint=require('colony.relief').receiver(dest.room,reservations) || dest.spawns[0];
     if(!endpoint)continue;
     const neighbors=colonies.filter(c=>exits.includes(c.room.name) && !c.hostiles.length && c.room.storage?.isActive() &&
       c.spawns.length && memory.colonies[c.room.name].budget &&
       require('defense.movement').path(c.room.storage.pos,endpoint.pos,1,memory,c.controller.owner?.username || ''));
-    const available=(/** @type {ColonySnapshot} */ c)=>(c.room.storage?.store.energy || 0)-importTarget(memory.colonies[c.room.name]);
+    const available=(/** @type {ColonySnapshot} */ c)=>(c.room.storage?.store.energy || 0)-
+      (reservations.get('pickup:'+c.room.storage?.id)||0)-importTarget(memory.colonies[c.room.name]);
     neighbors.sort((a,b)=>available(b)-available(a)||a.room.name.localeCompare(b.room.name));
-    const hub=neighbors.find(c=>c.room.name===child.relief?.sponsor && Game.creeps[child.relief.worker]) || neighbors[0];
+    const hub=neighbors.find(c=>available(c)>0 && c.room.name===child.relief?.sponsor && Game.creeps[child.relief.worker]) || neighbors[0];
     if(hub){
       child.groundHub=hub.room.name;
       const origin=memory.colonies[hub.room.name];
       const loaded=require('industry.terminal').incomingRelief(child,dest.room)?.energy || 0;
-      let reserve=Math.max(0,Math.min(need,2*600)-loaded);
-      if(origin.investment || origin.replacementReserve){
-        const free=(hub.room.storage?.store.energy || 0)-importTarget(origin);
-        const retained=(previous.get(hub.room.name) || 0)-(origin.forwardReserve || 0);
-        reserve=Math.min(reserve,Math.max(0,free,retained));
-      }
-      child.forwardCash=reserve;
-      origin.forwardReserve=(origin.forwardReserve || 0)+reserve;
+      const requested=Math.max(0,Math.min(need,2*600)-loaded);
+      child.forwardCash=Math.min(requested,Math.max(0,available(hub)));
+      if(child.forwardCash)child.forwardServed=Game.time;
+      origin.forwardReserve=(origin.forwardReserve || 0)+child.forwardCash;
+      origin.forwardNeed=(origin.forwardNeed || 0)+(requested-child.forwardCash);
     }
   }
-  const eligible=colonies.filter(c=>{
-    if(c.hostiles.length || !c.room.storage?.isActive() || c.room.energyCapacityAvailable<750 || !c.spawns.length)return false;
-    return frontier(c.room,memory).some(n=>{
-      const sponsor=ranking.sponsor(memory,n);
-      return (!sponsor || sponsor===c.room.name) && require('territory.intel').scoutDestination(memory.intel[n],c.controller.owner?.username || '');
-    });
-  });
-  for(const dest of colonies){
-    const child=memory.colonies[dest.room.name], report=child.growth;
-    delete child.supplyHome;
-    if(!report || dest.hostiles.length || !dest.room.storage)continue;
-    const missing=importTarget(child)-dest.room.storage.store.energy-(dest.room.terminal?.store.energy || 0);
-    if(missing<=0)continue;
-    const rate=Math.max(-report.balance,Math.min(missing/CREEP_LIFE_TIME,10));
-    const possible=eligible.filter(c=>{
-      const origin=memory.colonies[c.room.name];
-      if(c===dest || !origin.growth?.frontier || !c.room.storage?.my || c.hostiles.length)return false;
-      if(c.room.terminal?.isActive() && dest.room.terminal?.isActive())
-        return require('industry.terminal').connected(c.room.name,dest.room.name);
-      return Object.values(Game.map.describeExits(c.room.name)||{}).includes(dest.room.name);
-    });
-    const spare=(/** @type {ColonySnapshot} */ c)=>{
-      const r=memory.colonies[c.room.name];
-      return (r.growth?.balance || 0)+(r.growth?.exportable || 0)/CREEP_LIFE_TIME-(r.exportDemand || 0);
-    };
-    possible.sort((a,b)=>spare(b)-spare(a)||a.room.name.localeCompare(b.room.name));
-    const supplier=possible[0];
-    if(supplier){
-      child.supplyHome=supplier.room.name;
-      const origin=memory.colonies[supplier.room.name];
-      origin.exportDemand=(origin.exportDemand || 0)+rate;
-    }
-  }
+  require('economy.supply').allocate(colonies,memory,reservations);
   return true;
 }
 
@@ -190,4 +166,4 @@ function displaced(record,room) {
       op.lastProductive && Game.time-op.lastProductive.tick<=CREEP_LIFE_TIME ? op.lastProductive.rate-economics.remoteCosts(op) : 0),0);
 }
 
-module.exports={replacementRate,uncommittedIncome,importTarget,flows,update,assign,frontier,measuredNet,target,displaced,bridgeReserve};
+module.exports={replacementRate,uncommittedIncome,importTarget,supplyTarget,flows,update,assign,frontier,measuredNet,target,displaced,bridgeReserve};

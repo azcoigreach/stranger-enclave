@@ -555,3 +555,35 @@ Highway tests also restore a sponsor mid-return across a reset, introduce danger
 ### Enclosure test timing (#191)
 
 Run both `tests/mature-envelope.test.js` and `tests/mature-construction.test.js`. The first checks generation and reset behavior. The second checks construction and setbacks. Each gets the same ten-second file timeout and uses a fresh world for every scenario. Both share the original planner loop in `tests/mature-fixture.js`.
+
+### Inbound energy (#163)
+
+Run `node --test tests/inbound-cargo.test.js tests/mining-access.test.js tests/carrier-trips.test.js`. The fixtures reverse dispatch order, serialize Memory and reload the modules. They cover partial loads, loss of an owner, a full or inactive receiver, a mining swap, attack and idle spawn recovery.
+
+For a matched comparison, run `node tools/replay-inbound.cjs /path/to/previous-checkout` and `node tools/replay-inbound.cjs .` from the candidate. The 120-turn simulation starts with a loaded carrier on the way to the spawn. Its empty teammate enters on turn two. Movement is one horizontal step per turn on separate lanes. The replay counts energy reaching the spawn by carrier, empty steps, changes of destination before completing a trip, and storage withdrawals.
+
+The separate dispatch benchmark uses six carriers, six workers and 40 extensions over 1,500 calls after 100 warm-up calls. The first or last ten extensions need a refill. It exercises repeated selection without resolving movement. The extension counts measure free-capacity queries including rehydration. Host CPU time includes snapshot and assignment work. Compare medians across alternating runs. Host timings are not CI thresholds or live shard CPU.
+
+### Controller staffing (#114)
+
+Run `node --test tests/surplus-upgrading.test.js` for receipt history, recovery, spare capacity and mine demand checks. Run `node tools/check-upgrading-engine.js "$server/package/node_modules/@screeps/engine"` for an isolated comparison using the installed controller processor. It writes no game data.
+
+The fixture holds the five existing workers, controller geometry, local production (20/tick), running costs (4/tick) and refill capacity (20/tick) constant. Remote and import variants add 8 net energy/tick. The fixture applies the selected spawn body at the outset and charges its energy cost. The bot places workers and runs their controller decisions. The stock processor resolves 300 ticks of upgrades. The tool reports progress, energy consumed, idle WORK-ticks and modeled storage change. Delivery histories, refills and income are scripted. This does not measure real travel, service delays, replacement timing or shard CPU.
+
+### Storage traffic regression (#207)
+
+Use a disposable server installation and two source roots. Run from the candidate checkout with `SERVER` pointing to the Screeps server installation, `BASE` to the .206 checkout and `RUNS` to a fresh directory.
+
+```bash
+for side in base candidate; do
+  root="$PWD"
+  if [ "$side" = base ]; then root="$BASE"; fi
+  mkdir -p "$RUNS/$side"
+  for variant in blocked reverse healthy; do
+    python3 tools/run-private-world.py "$SERVER" storage-queue.py "$RUNS/$side/$variant" "$variant" 38510 51 --bot-root "$root"
+  done
+done
+python3 tools/check-storage-queue.py "$RUNS/base" "$RUNS/candidate"
+```
+
+The RCL6 fixture isolates the storage approach, one controller worker and one incoming load. It scripts the next room, traffic outside the approach, the industry hauler's departure and controller consumption. It exercises local pathfinding, remote travel, carrier delivery, distributor service and both links. A restart follows tick 5. The checker compares resolved positions, event receipts, link balances and controller progress over 50 elapsed ticks. Compare CPU on the same engine and host. This test does not measure empire-wide CPU or authorize a live upload.

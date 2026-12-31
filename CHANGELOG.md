@@ -4,6 +4,55 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.5.211]
+
+- Release v0.5 · Colony logistics and economy
+
+[PR #211](https://github.com/azcoigreach/stranger-enclave/pull/211)
+
+## [0.5.210]
+
+- Let an idle industry hauler step off the route when an empty remote hauler leaves storage (#209).
+
+[PR #210](https://github.com/azcoigreach/stranger-enclave/pull/210)
+
+## [0.5.208]
+
+- Let returning carriers and distributors exchange places with blocked outbound haulers at storage so controller links can refill (#207).
+
+[PR #208](https://github.com/azcoigreach/stranger-enclave/pull/208)
+
+## [0.5.206]
+
+- Scale RCL6–8 controller staffing from sustained deliveries, preserve recovery funds and cap ordinary RCL8 upgrading at 15 WORK (#114).
+
+[PR #206](https://github.com/azcoigreach/stranger-enclave/pull/206)
+
+## [0.5.205]
+
+- Share available donor energy across regional requests, account for freight and inbound cargo, and keep unfunded shortages out of claim commitments (#113).
+- Require an assigned hub and reserved energy for shuttle pickups to colonies without storage (#113).
+
+[PR #205](https://github.com/azcoigreach/stranger-enclave/pull/205)
+
+## [0.5.204]
+
+- Size local hauling for the output affordable miners can sustain on the available stations. Reuse spare carriers for repeat relief trips while protecting local deliveries and replacements (#139).
+
+[PR #204](https://github.com/azcoigreach/stranger-enclave/pull/204)
+
+## [0.5.203]
+
+- Account for inbound energy before withdrawing more from storage. Rank local deliveries by travel and consumption, and free a carrier's claim when it yields a mining tile (#163).
+
+[PR #203](https://github.com/azcoigreach/stranger-enclave/pull/203)
+
+## [0.5.202]
+
+- Back-merge v0.4 and start the 0.5 development series
+
+[PR #202](https://github.com/azcoigreach/stranger-enclave/pull/202)
+
 ## [0.4.201]
 
 - Release v0.4 · Movement and pathfinding

@@ -6,6 +6,7 @@ const {harness,position,store}=require('./harness');
 test('regional targets fund upgrades, building and a bounded last ground leg from a single hub',()=>{
   const h=harness(),rooms=['W5N1','W6N1','W7N1'].map(n=>h.addRoom(n,{level:6}));
   const [front,inside,edge]=rooms.map(x=>x.room);
+  h.Game.market={calcTransactionCost:n=>Math.ceil(n/10),incomingTransactions:[]};
   const exits={[front.name]:{3:inside.name,7:'W4N1'},[inside.name]:{7:front.name,3:edge.name},[edge.name]:{7:inside.name}};
   h.Game.map.describeExits=n=>exits[n];
   const m=h.load('core.memory').initialize(),api=h.load('economy.growth');
@@ -22,7 +23,12 @@ test('regional targets fund upgrades, building and a bounded last ground leg fro
   m.colonies[front.name].industryProject={requiredStorage:125000};
   h.Game.time=100;update();api.assign(snapshots,m);update();
   assert.equal(m.colonies[edge.name].groundHub,inside.name);
-  assert.equal(m.colonies[inside.name].forwardReserve,1200);
+  assert.equal(m.colonies[inside.name].forwardReserve,0);
+  assert.equal(m.colonies[inside.name].forwardNeed,1200);
+  assert.equal(m.colonies[edge.name].forwardCash,0);
+  // The hub has 100,100 against its own 103,100 target. Request the last leg upstream.
+  assert.equal(api.importTarget(m.colonies[inside.name]),103100);
+  assert.equal(m.colonies[inside.name].supply.funded,4200);
   assert.equal(m.colonies[inside.name].supplyHome,front.name);
   assert.ok(m.colonies[front.name].exportDemand>0);
   assert.equal(m.colonies[front.name].growth.exportable,15000);
@@ -31,16 +37,21 @@ test('regional targets fund upgrades, building and a bounded last ground leg fro
   assert.equal(m.colonies[edge.name].growth.balance,-5);
   h.reset();const restored=h.Memory.enclave;
   h.Game.time=200;h.load('defense.movement').path=()=>[position(25,25,edge.name)];h.load('economy.growth').assign(snapshots,restored);
-  assert.equal(restored.colonies[inside.name].forwardReserve,1200);
+  assert.equal(restored.colonies[inside.name].forwardReserve,0);
+  assert.equal(restored.colonies[inside.name].forwardNeed,1200);
+  assert.equal(restored.colonies[edge.name].forwardCash,0);
   const courier=h.addWorker(inside,'inTransit',0);
   Object.assign(courier.memory,{role:'reliefCarrier',targetRoom:edge.name});
   courier.store=store(600,600);
   restored.colonies[edge.name].relief={worker:courier.name,sponsor:inside.name,readyAt:1};
   h.Game.time=300;h.load('economy.growth').assign(snapshots,restored);
-  assert.equal(restored.colonies[inside.name].forwardReserve,600);
+  assert.equal(restored.colonies[inside.name].forwardReserve,0);
+  assert.equal(restored.colonies[inside.name].forwardNeed,600);
+  assert.equal(restored.colonies[edge.name].forwardCash,0);
   courier.store.energy=0;
   restored.colonies[inside.name].investment={remaining:2650};
-  restored.colonies[inside.name].forwardReserve=0;
+  // Even a stale reservation from an earlier pass cannot take the new investment's cash.
+  restored.colonies[inside.name].forwardReserve=1200;
   h.Game.time=400;h.load('economy.growth').assign(snapshots,restored);
   assert.equal(restored.colonies[inside.name].forwardReserve,0,'replanning cannot redraw a spent load from the mine');
 });
@@ -53,11 +64,13 @@ test('pre-storage aid uses free receiver capacity and records energy only after 
   remote.controller.my=true;remote.controller.owner={username:'test'};
   h.Game.spawns[remote.spawn.name]=remote.spawn;
   const consumer=h.addWorker(remote.room,'builder',0);consumer.memory.role='bootstrap';consumer.pos=position(10,10,n);
-  const child=mem.colonies[n]={growth:{importNeed:350},relief:{worker:'shuttle',sponsor:home.room.name,readyAt:1}};
+  donor.forwardReserve=350;
+  const child=mem.colonies[n]={growth:{importNeed:350},groundHub:home.room.name,forwardCash:350,relief:{worker:'shuttle',sponsor:home.room.name,readyAt:1}};
   const c=h.addWorker(home.room,'shuttle');Object.assign(c.memory,{role:'reliefCarrier',targetRoom:n});c.pos=bank.pos;
   h.Game.time=25;observe();
   h.load('colony.relief').haul(c,mem,new Map());
   assert.equal(c.calls.at(-1).target,bank);assert.equal(c.calls.at(-1).amount,50);
+  assert.equal(child.forwardCash,300);assert.equal(donor.forwardReserve,300);
   const snap=h.load('colony.snapshot').create(remote.room);
   h.load('economy.growth').update(snap,child,mem);
   assert.equal(child.tradeFlows,undefined);

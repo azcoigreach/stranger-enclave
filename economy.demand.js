@@ -93,7 +93,22 @@ function plan(colony, record) {
     record.routeOrigins=origins;
   }
   const transports=colony.sources.map(source=>route(colony,source,record));
-  const key=colony.sources.map((s,i)=>[s.id,s.energyCapacity,geometry.get(s.id)?.length,
+  // Size transport for what can fit at the source. Keep the full WORK target
+  // for replacements and the strategic income estimate for development.
+  const affordable=Math.max(0,Math.floor((colony.room.energyCapacityAvailable-BODYPART_COST[MOVE])/BODYPART_COST[WORK]));
+  const rates=colony.sources.map(source=>{
+    const full=source.energyCapacity/ENERGY_REGEN_TIME;
+    const slots=geometry.get(source.id)?.length || 0;
+    let work=slots*affordable;
+    if (work*HARVEST_POWER>=full) return full;
+    // A lost extension must not strand a larger incumbent's output.
+    for (const c of colony.workers) {
+      if (c.memory.role==='miner' && colony.mining?.get(c.name)?.source.id===source.id)
+        work+=Math.max(0,parts(c,WORK)-affordable);
+    }
+    return Math.min(full,work*HARVEST_POWER);
+  });
+  const key=colony.sources.map((s,i)=>[s.id,s.energyCapacity,geometry.get(s.id)?.length,rates[i],
     transports[i].reachable,transports[i].roundTrip,transports[i].minerTravel,transports[i].haulTravel].join('/')).join('|');
   const desired=workforce(colony.room.name,key,()=>{
     const sources = colony.sources.map((source,i) => {
@@ -112,10 +127,15 @@ function plan(colony, record) {
     // Generalist WORK costs 200 energy per WORK/CARRY/MOVE unit, amortized over lifespan.
     const workerWork = Math.max(2, Math.floor((income - infrastructureCost / CREEP_LIFE_TIME) /
       (UPGRADE_CONTROLLER_POWER + 200 / CREEP_LIFE_TIME)));
+    // Price the same full buildout as before for generalists. Savings while
+    // extensions are incomplete cannot fund an additional permanent worker.
+    sources.forEach((s,i)=>{
+      if (rates[i]<s.income) s.carry=Math.max(2,Math.ceil(rates[i]*transports[i].roundTrip/CARRY_CAPACITY));
+    });
     return {specialized:true,sources,workerWork,income};
   },'SOURCE_OR_ROUTE');
   const reserveMode = recovering(colony) && !require('economy.construction').assignment(colony).focused;
-  return reserveMode ? {...desired,workerWork:Math.min(desired.workerWork,4)} : desired;
+  return reserveMode ? {...desired,workerWork:Math.min(desired.workerWork,4)} : require('economy.upgrading').plan(colony,record,desired);
 }
 
 /** Mirror the spawn coordinator's rescue and replacement accounting without issuing intents.

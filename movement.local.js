@@ -88,6 +88,7 @@ function execute(creep, target, range, block) {
     creep.memory.task = 'MOVEMENT_OUTSIDE_HOME_BLOCKED';
     return ERR_NO_PATH;
   }
+  if(yielding.storageWaiting(creep))return ERR_BUSY;
   if(yielding.held(creep)) return OK;
   // Native range-zero paths can append the destination even at cost 255.
   if (!range && yielding.denied(creep,target)) return ERR_BUSY;
@@ -100,6 +101,11 @@ function execute(creep, target, range, block) {
     ? last.stuck + 1 : 0;
   const recoverUntil=inRange ? 0 : stuck>=2 ? Game.time+100 : last?.recoverUntil || 0;
   creep.memory.motion = { x: creep.pos.x, y: creep.pos.y, previousX:last?.x,previousY:last?.y,recoverUntil,tick: Game.time, stuck };
+  const storage=range===1 && creep.room.storage?.pos.inRangeTo(target,0);
+  if(storage){
+    const status=yielding.storageQueue(creep,'arrival');
+    if(status!==undefined)return status;
+  }
   const controller = creep.room.controller;
   const carrier = (creep.memory.role === 'hauler' || creep.memory.role === 'distributor' || creep.memory.role === 'engineer' || creep.memory.role === 'remoteHauler') && controller && controller.my;
   const nearFormation = carrier && creep.pos.inRangeTo(controller, 4);
@@ -124,6 +130,10 @@ function execute(creep, target, range, block) {
     {...options,ignoreCreeps:true,costCallback:(room,matrix)=>costs(room,matrix,true,true)}) :
     cpu.probe('intent','local.moveTo',()=>creep.moveTo(target,options),
       ()=>[cpu.point(creep.pos),cpu.point(target),range].join('/'),creep);
+  if(storage && (result===ERR_NO_PATH || result===ERR_BUSY)){
+    const status=yielding.storageQueue(creep,'failed');
+    if(status!==undefined)return status;
+  }
   creep.memory.lastMove=result;
   return result;
 }

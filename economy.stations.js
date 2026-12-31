@@ -4,7 +4,7 @@ const transit=require('economy.lanes');
 
 /** Plain-coordinate layout cache. Each chosen worker tile preserves a complete
  * delivery path, whose tiles cannot become later worker stations. */
-/** @type {Map<string, {tick:number, checked:number, count:number, key:string, positions:Array<{x:number,y:number}>, lanes:Array<{x:number,y:number}>}>} */
+/** @type {Map<string, {tick:number, checked:number, count:number, capacity:number, key:string, positions:Array<{x:number,y:number}>, lanes:Array<{x:number,y:number}>}>} */
 const cache = new Map();
 /** @param {{x:number,y:number}} p */
 const keyOf = p => `${p.x},${p.y}`;
@@ -17,7 +17,8 @@ function layout(colony) {
   const saved = cache.get(colony.room.name);
   if (saved && saved.checked === Game.time && saved.count === workers.length && require('colony.snapshot').active()) return saved;
   const structures = [...colony.structures, ...colony.sites];
-  const key = workers.length + '|' + structures.map(s => `${s.id}:${s.structureType}:${keyOf(s.pos)}`).sort().join(',');
+  const probe=!!Memory.enclave?.colonies[colony.room.name]?.upgradePlan?.supported;
+  const key = Number(probe)+'/'+workers.length + '|' + structures.map(s => `${s.id}:${s.structureType}:${keyOf(s.pos)}`).sort().join(',');
   if (saved && saved.key === key && Game.time - saved.tick < require('core.config').intervals.stationGeometry) {
     saved.checked = Game.time;
     return saved;
@@ -58,18 +59,21 @@ function layout(colony) {
   const linked=(/** @type {{x:number,y:number}} */ p)=>receiver && receiver.pos.getRangeTo(p.x,p.y)<=1 ? 0 : 1;
   candidates.sort((a, b) => linked(a)-linked(b) || a.distance - b.distance || a.x - b.x || a.y - b.y);
   for (const candidate of candidates) {
-    if (positions.length >= workers.length) break;
+    if (positions.length >= workers.length+Number(probe)) break;
     if (laneKeys.has(keyOf(candidate)) || !transitAllowed([...positions,candidate])) continue;
     const path = approach(candidate);
     if (!path) continue;
     positions.push({ x: candidate.x, y: candidate.y });
+    if(positions.length>workers.length)break; // Prove one more seat without reserving its lane.
     for (const p of path) {
       if (center.getRangeTo(p.x, p.y) <= 4 && !laneKeys.has(keyOf(p))) {
         laneKeys.add(keyOf(p)); lanes.push({ x: p.x, y: p.y });
       }
     }
   }
-  const entry = { tick: Game.time, checked: Game.time, count: workers.length, key, positions, lanes };
+  const capacity=positions.length;
+  if(capacity>workers.length)positions.pop();
+  const entry = { capacity, tick: Game.time, checked: Game.time, count: workers.length, key, positions, lanes };
   const record=Memory.enclave?.colonies[colony.room.name];
   if(record)record.controllerStations=positions;
   if (cache.size >= 81) cache.clear();
