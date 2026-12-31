@@ -2,6 +2,7 @@
 // In-memory stock engine for the frontier-map fixture only. No server connection.
 // Use the matching launcher's Node binary and an isolated seed-private-world directory.
 const fs=require('fs'),vm=require('vm'),path=require('path'),moduleAPI=require('module');
+const visibility=require('./frontier-visibility.cjs');
 const [srv,dir,count]=process.argv.slice(2);
 const root=srv+'/package/node_modules/@screeps/',engine=root+'engine/src/';
 const req=moduleAPI.createRequire(engine+'processor.js'),_=req('lodash');
@@ -54,11 +55,8 @@ async function run(){
    if(t===1||t===31||t===2100){reset();a.context=globals;}
    const raw={get:()=>a.mem,set:s=>a.mem=s,segments:{}};
    const intents={list:{},set(k,n,v){(this.list[k]??={})[n]=v},remove(k,n){if(this.list[k])delete this.list[k][n]},push(k,v){(this.list[k]??=[]).push(v);return true},pushByName(k,n,v){((this.list[k]??={})[n]??=[]).push(v);return true}};
-   // Dead scouts leave tombstones with a user ID but no vision.
-   const userObjects=structuredClone(_.pick(objects,o=>o.user===a.user&&o.type!=="tombstone"));
-   const visible=new Set(Object.values(userObjects).map(o=>o.room));
-   const roomObjects=structuredClone(_.pick(objects,o=>visible.has(o.room)));
-   const data={time:t,roomStatusData:{closed:{},novice:{},respawn:{}},rooms:_.pick(rooms,k=>visible.has(k._id)),users,user:users[a.user],roomObjects,userObjects,accessibleRooms:JSON.stringify(Object.keys(rooms)),mapGrid:{gridData},roomEventLog:_.mapValues(events,x=>JSON.stringify(x)),staticTerrainData,cpu:260,cpuBucket:10000,userCodeTimestamp:1,market:{orders:{all:{}},history:{}},transactions:{},flags:[],userPowerCreeps:{}};
+   const {userObjects,visible,roomObjects,rooms:visibleRooms}=visibility(a.user,objects,rooms);
+   const data={time:t,roomStatusData:{closed:{},novice:{},respawn:{}},rooms:visibleRooms,users,user:users[a.user],roomObjects,userObjects,accessibleRooms:JSON.stringify(Object.keys(rooms)),mapGrid:{gridData},roomEventLog:_.mapValues(events,x=>JSON.stringify(x)),staticTerrainData,cpu:260,cpuBucket:10000,userCodeTimestamp:1,market:{orders:{all:{}},history:{}},transactions:{},flags:[],userPowerCreeps:{}};
    game.init(a.context,a.modules,data,intents,raw,log,[],Infinity,()=>0);
    const start=process.cpuUsage();game.run(a.user);const used=process.cpuUsage(start);
    if(a.user===id)console.error(used.user+used.system);
