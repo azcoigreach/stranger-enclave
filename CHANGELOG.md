@@ -4,6 +4,42 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.7.221]
+
+- Publish v0.7 — Intelligence and scouting
+
+[PR #221](https://github.com/azcoigreach/stranger-enclave/pull/221)
+
+## [0.7.220]
+
+- Verify block-wide scouting on two native maps and explain blocked approaches (#132)
+
+[PR #220](https://github.com/azcoigreach/stranger-enclave/pull/220)
+
+## [0.7.219]
+
+- Coordinate observer requests and validate highway discovery permits (#47)
+
+[PR #219](https://github.com/azcoigreach/stranger-enclave/pull/219)
+
+## [0.7.218]
+
+- Reserve frontier visits and report highway coverage and blockers (#137)
+
+[PR #218](https://github.com/azcoigreach/stranger-enclave/pull/218)
+
+## [0.7.217]
+
+- Separate live threat checks from staggered terrain and mineral surveys (#165)
+
+[PR #217](https://github.com/azcoigreach/stranger-enclave/pull/217)
+
+## [0.7.216]
+
+- Back-merge v0.6 and start the 0.7 development series
+
+[PR #216](https://github.com/azcoigreach/stranger-enclave/pull/216)
+
 ## [0.6.215]
 
 - Release v0.6 · Defense and regional coordination

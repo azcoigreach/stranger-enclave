@@ -1008,3 +1008,41 @@ test('an empty hauler crosses swamp without cargo fatigue and prices the full lo
   assert.equal(q.loaded[0].swamp,1);
   assert.equal(q.loaded[0].ticks,12);
 });
+
+test('only a leased scout can target an unseen intersection and terrain alone never earns a visit',()=>{
+  const {h,m,home,visit}=world(corner.slice(0,3)),end=corner[2];
+  visit(corner[1]);
+  const c=h.addWorker(home,'ring');
+  c.memory.role='scout';
+  h.load('operations.scout').run(c,m);
+  assert.equal(c.memory.targetRoom,end);
+  assert.equal(c.calls.at(-1).path[0].roomName,corner[1]);
+  const routes=h.load('territory.routes');
+  assert.equal(routes.destination(end,m),false);
+  assert.equal(h.load('movement.remote').route(home.name,end,m,home.name,false),null);
+  const report=h.load('reporting.survey').report();
+  assert.equal(report.interior.total,81);
+  assert.equal(report.perimeter.total,40);
+  assert.equal(report.perimeter.unseen,39);
+  assert.equal(report.perimeter.rooms.find(r=>r.name===end).reason,'LEASED');
+  assert.equal(m.intel[end],undefined);
+  h.Game.time++;visit(end);
+  const second=h.load('reporting.survey').report();
+  assert.equal(second.perimeter.unseen,38);
+  assert.equal(second.interior.seen,1);
+});
+
+test('coverage separates closed exits, unsafe rooms and CPU waits from age',()=>{
+  const {h,m,visit}=world(south);
+  h.Game.time=5000;
+  visit(south[1]);m.intel[south[1]].unsafeUntil=5100;
+  h.Game.map.getRoomStatus=n=>({status:n===south[4]?'closed':'normal'});
+  const read=()=>h.load('reporting.survey').report();
+  const report=read();
+  assert.equal(report.perimeter.rooms.find(r=>r.name===south[1]).retryAt,5100);
+  assert.equal(report.rooms.find(r=>r.name===south[4]).reason,'CLOSED');
+  assert.equal(report.perimeter.rooms.find(r=>r.name===south[2]).reason,'NO_SAFE_ROUTE');
+  assert.equal(report.perimeter.rooms.find(r=>r.name==='E40S10').reason,'NO_EXITS');
+  h.Game.time=5100;h.Game.cpu.bucket=0;
+  assert.equal(read().perimeter.rooms.find(r=>r.name===south[2]).reason,'DEFERRED_CPU');
+});

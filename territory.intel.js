@@ -1,17 +1,13 @@
 'use strict';
 const territory = require('territory.policy');
 
-/** Only raw terrain belongs here. One entry per observed source in the fixed block and ring.
- * @type {Map<string,{x:number,y:number,room:string,tick:number,tiles:{x:number,y:number}[]}>} */
+const limits=require('core.config').intervals;
+// Only immutable terrain is cached. A room entry replaces all prior source IDs.
+/** @type {Map<string, Map<string,{x:number,y:number}[]>>} */
 const geometry = new Map();
 /** @param {Room} room @param {Source} source */
 function sourceTiles(room, source) {
-  const saved = geometry.get(source.id), pos = source.pos;
-  // Re-survey after a vision gap or an explicit repeat observation.
-  if (saved && saved.tick === Game.time-1 && saved.room === room.name && saved.x === pos.x && saved.y === pos.y) {
-    saved.tick = Game.time;
-    return saved.tiles;
-  }
+  const pos=source.pos;
   const terrain = room.getTerrain(), tiles = [];
   for (let x = Math.max(1,pos.x-1); x <= Math.min(48,pos.x+1); x++) {
     for (let y = Math.max(1,pos.y-1); y <= Math.min(48,pos.y+1); y++) {
@@ -19,8 +15,34 @@ function sourceTiles(room, source) {
       tiles.push({x,y});
     }
   }
-  geometry.set(source.id,{x:pos.x,y:pos.y,room:room.name,tick:Game.time,tiles});
+
   return tiles;
+}
+
+/** @param {Room} room @param {BotMemory} memory @param {IntelRecord|undefined} previous */
+function geography(room,memory,previous){
+  const sources=room.find(FIND_SOURCES).sort((a,b)=>a.id.localeCompare(b.id));
+  const exits=Object.values(Game.map.describeExits(room.name)||{}).sort();
+  let tiles=geometry.get(room.name);
+  if(previous?.lastSeen===Game.time-1&&previous.surveyDue&&previous.surveyDue>Game.time&&
+      previous.owner===room.controller?.owner?.username&&previous.exits?.join('/')===exits.join('/')&&
+      previous.sources?.length===sources.length&&sources.every((s,i)=>{
+        const old=previous.sources?.[i];
+        return old?.id===s.id&&old.x===s.pos.x&&old.y===s.pos.y;
+      })){
+    // Rebuilding a disposable cache must not shift a persistent deadline.
+    if(!tiles||sources.some(s=>!tiles?.has(s.id))){
+      tiles=new Map(sources.map(s=>[s.id,sourceTiles(room,s)]));
+      geometry.set(room.name,tiles);
+    }
+    return {sources,tiles,exits,mineral:previous.mineral,surveyAt:previous.surveyAt,surveyDue:previous.surveyDue};
+  }
+  tiles=new Map(sources.map(s=>[s.id,sourceTiles(room,s)]));
+  geometry.set(room.name,tiles);
+  const {x,y}=territory.coordinates(room.name);
+  const offset=((x-memory.block.minX+1)*11+y-memory.block.minY+1)%limits.geographySpread;
+  return {sources,tiles,exits,mineral:room.find(FIND_MINERALS)[0]?.mineralType,
+    surveyAt:Game.time,surveyDue:Game.time+limits.geography+offset};
 }
 
 /** Persist only observed facts. Unknown rooms never acquire invented safety or sources.
@@ -45,7 +67,11 @@ function observe(room, memory) {
   const ruins=room.find(FIND_RUINS);
   const ruin=!node && typeof STRUCTURE_TERMINAL_NODE!=='undefined' &&
     ruins.find(r=>String(r.structure?.structureType)==='terminalNode');
+  const {sources,tiles,exits,mineral,surveyAt,surveyDue}=geography(room,memory,previous);
+  const vision=controller?.my?'owned':require('colony.snapshot').present(room.name).some(c=>c.memory.role==='scout')?'scout':
+    memory.survey?.observations?.[room.name]?.tick===Game.time-1?'observer':'visible';
   memory.intel[room.name] = {
+    vision,surveyAt,surveyDue,exits,mineral,
     terminalNode:node ? {x:node.pos.x,y:node.pos.y,hits:node.hits,active:node.isActive(),state:node.isActive()?'active':'regrowing'} :
       ruin ? {x:ruin.pos.x,y:ruin.pos.y,active:false,state:'ruin'} : undefined,
     lastSeen: Game.time, kind: controller ? (controller.my ? 'owned' : 'controller') : 'controllerless',
@@ -53,16 +79,14 @@ function observe(room, memory) {
     reservation: controller && controller.reservation && controller.reservation.username,
     reservationUntil: controller && controller.reservation ? Game.time + controller.reservation.ticksToEnd : undefined,
     controller: controller ? {x:controller.pos.x, y:controller.pos.y} : undefined,
-    exits: Object.values(Game.map.describeExits(room.name) || {}).sort(),
-    mineral: room.find(FIND_MINERALS)[0] && room.find(FIND_MINERALS)[0].mineralType,
     claimSurvey:previous?.claimSurvey,
     hostileParts, npc,
     hostiles: hostiles.map(c => require('defense.threat').profile(c)).sort((a,b)=>a.id.localeCompare(b.id)),
     unsafeUntil: hostiles.some(require('defense.threat').armed) || npc ? Game.time + 1500 : (previous && previous.unsafeUntil || 0),
-    sources: room.find(FIND_SOURCES).map(source => {
-      const slots = sourceTiles(room, source).filter(p => !blocked.has(p.y*50+p.x));
+    sources: sources.map(source => {
+      const slots = (tiles.get(source.id)||[]).filter(p => !blocked.has(p.y*50+p.x));
       return {id:source.id, x:source.pos.x, y:source.pos.y, capacity:source.energyCapacity, slots};
-    }).sort((a,b) => a.id.localeCompare(b.id)),
+    }),
   };
   const info=memory.intel[room.name];
   if(!controller?.my&&structures.some(s=>s.structureType===STRUCTURE_TOWER&&!s.my&&(s.store?.energy??10)>=10&&s.isActive?.()!==false))
@@ -78,6 +102,7 @@ function observe(room, memory) {
   require('territory.npc').observe(room,info,previous,memory.block,structures,ruins,blocked);
   // Transit vision supplies threat and exit evidence, never a work survey.
   if(!territory.contains(room.name,memory.block)){
+    require('territory.highway').observe(room,info,structures);
     const walls=structures.filter(s=>s.structureType===STRUCTURE_WALL).map(s=>({x:s.pos.x,y:s.pos.y}));
     if(walls.length)info.wallAccess={home:memory.home||'',signature:'',tick:Game.time,walls,blocked:[]};
     return;
