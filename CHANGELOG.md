@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.7.216]
+
+- Back-merge v0.6 and start the 0.7 development series
+
+[PR #216](https://github.com/azcoigreach/stranger-enclave/pull/216)
+
 ## [0.6.215]
 
 - Release v0.6 · Defense and regional coordination
