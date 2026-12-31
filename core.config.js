@@ -52,7 +52,7 @@ module.exports = Object.freeze({
   defense: Object.freeze({
     energyPerTick: 100, maxSpawns: 2, reserveTicks: 25, usefulTicks: 50, stagingRange: 5, focusTolerance: 2,
     recoveryShots: 10, refillShots: 50, emergencyShots: 20, reliefCarriers: 2,
-    routeTicks: 10, blockedRetry: 3, cacheSize: 128, maxSponsors: 6,
+    routeTicks: 10, stallTicks: 5, blockedRetry: 3, cacheSize: 128, maxSponsors: 6,
   }),
   defenseMinimumLevel: 4,
   buildingWallClearance: 3,

@@ -445,6 +445,12 @@ Run `node --test tests/defense-volleys.test.js` for the deterministic combat tra
 
 For medic survivability, run `node --test tests/defense-medic.test.js` and the optional engine command above. Use the same launcher with the topic fixture and variant `medic-focus` for 165 ticks on `92ee08c` and the revised branch. Check the medic's hits, the archers' tasks and the incident reason at tick 2 and across the reset. Compare hostile removals and asset damage with the [recorded results](validation/2026-12-26-regional-defense.md#medic-survivability).
 
+### Defense arrival and stalled movement (#164)
+
+Run `node --test tests/regional-defense.test.js tests/mobile-defense.test.js`. The delayed pair starts with one local fighter and a second responder whose path costs 90. Hold the traveler still until offset 60, including a VM reset. Check the original 45-tick ETA, the five-attempt stall threshold, scheduled retries, no additional spending, the difference between accepted and resolved fire, and clearance on offset 86. Separate cases cover fatigue, interrupted observations, the room border, rejected shots, funding shortfalls, sponsor rejections, recovery and tower handoff.
+
+For the 13-room pair fixture, compare identical seed data across revisions. Capture the first log-confirmed damage separately from the first engagement task and from the first observed drop in hostile health. Compare funded requests, actual arrivals, losses, spawn energy, tower energy, clearance, deliveries and CPU. Keep host timings separate from official after-visuals CPU.
+
 ### Unattended CPU retention (#174)
 
 Run `node --test tests/cpu-history.test.js` and `python3 -B -m unittest discover -s tests -p 'test_cpu_history.py'`. The JS fixture compares 1,500 known readings with an independent full sort, resets mid-window, rolls over 14 complete windows and exercises interrupted profiles. The Python fixture checkpoints at tick 502, disconnects, recovers overlapping reports, then checks stale data, gaps and build changes.

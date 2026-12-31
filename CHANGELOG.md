@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.6.213]
+
+- Track delayed reinforcements, retry stalled movement and report actual defense arrivals, confirmed damage and spending (#164).
+
+[PR #213](https://github.com/azcoigreach/stranger-enclave/pull/213)
+
 ## [0.6.212]
 
 - Back-merge v0.5 and start the 0.6 development series
