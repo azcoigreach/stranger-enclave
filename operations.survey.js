@@ -4,6 +4,7 @@ const routes=require('territory.routes');
 const intel=require('territory.intel');
 const ranking=require('operations.ranking');
 const threat=require('defense.threat');
+const limits=require('core.config').intervals;
 const risk=require('operations.risk');
 
 /** @param {BotMemory} m */
@@ -114,10 +115,11 @@ function objectives(m,map=graph()){
     }
   }
   if(m.passage?.goal?.kind==='access')priority.add(m.passage.goal.room);
-  return {homes,adjacent,priority,interrupted,productive,strategic};
+  return {homes,adjacent,priority,interrupted,productive,strategic,block:m.block};
 }
 /** @param {string} n @param {number} hops @param {ReturnType<typeof objectives>} o */
 function horizon(n,hops,o){
+  if(territory.highway(n,o.block))return limits.perimeterSurvey;
   if(o.interrupted.has(n))return 500;
   return o.adjacent.has(n)?250:o.productive.has(n)?500:hops>=5?3000:1500;
 }
@@ -194,7 +196,7 @@ function plan(m){
   const homes=[...new Set(Object.values(Game.spawns).filter(s=>s.my).map(s=>s.room.name))]
     .filter(n=>territory.contains(n,m.block)&&sponsorReady(Game.rooms[n],m)).sort();
   const paths=homes.map(home=>distances(m,[home],edges,map));
-  const work=Object.keys(reach).filter(n=>n!==m.campaign?.recon&&territory.contains(n,m.block)&&!objective.homes.includes(n)&&paths.some(path=>path[n]!==undefined));
+  const work=Object.keys(reach).filter(n=>n!==m.campaign?.recon&&territory.operational(n,m.block)&&!objective.homes.includes(n)&&paths.some(path=>path[n]!==undefined));
   // Each serviceable component competes for one slot before a large region takes a second.
   // At saturation, missed visits accrue until the next replacement can move to the oldest component.
   const components=homes.map((home,i)=>({home,i,names:work.filter(n=>paths[i][n]!==undefined)}))
@@ -435,7 +437,8 @@ function progress(c,m){
 }
 /** @param {Creep} c @param {BotMemory} m @param {string} n @param {SurveyLease['kind']} kind */
 function claim(c,m,n,kind){
-  if(!routes.destination(n,m))return false;
+  if(!routes.destination(n,m)&&!(kind==='routine'&&c.memory.role==='scout'&&
+    territory.highway(n,m.block)&&routes.transit(n,m)))return false;
   const state=registry(m),held=state.leases[n];
   if(held&&held.scout!==c.name&&(held.pending||Game.creeps[held.scout]?.memory.targetRoom===n))return false;
   c.memory.targetRoom=n;c.memory.scoutSince=Game.time;c.memory.surveyOwner=c.id;
@@ -458,23 +461,28 @@ function choose(c,m){
   const zone=homeslots.length?homeslots[Math.max(0,peers.indexOf(c.name))%homeslots.length].sector:sector(home||here,m.block);
   const ordinaryTurn=(c.memory.surveyBurst||0)>=2;
   if(c.memory.surveyRetries)c.memory.surveyRetries=c.memory.surveyRetries.filter(entry=>entry.until>Game.time);
-  const candidates=Object.keys(paths).filter(n=>n!==here&&n!==m.campaign?.recon&&routes.destination(n,m)&&!objective.homes.includes(n)&&!state.leases[n]&&
+  // Keep at least one scout available for blind spots on the ring, but avoid
+  // diverting the entire team there while the interior is still unknown.
+  const ringBusy=Object.keys(state.leases).some(n=>territory.highway(n,m.block));
+  const candidates=Object.keys(paths).filter(n=>n!==here&&n!==m.campaign?.recon&&routes.transit(n,m)&&!objective.homes.includes(n)&&!state.leases[n]&&
     (c.memory.scoutBlocked?.[n]||0)<=Game.time&&!c.memory.surveyRetries?.some(e=>e.from===here&&e.to===n)).map(n=>{
     const age=m.intel[n]?Game.time-m.intel[n].lastSeen:Infinity;
     const interval=horizon(n,reach[n]??paths[n],objective);
-    const priority=objective.priority.has(n)||objective.productive.has(n);
+    const priority=territory.contains(n,m.block)&&(objective.priority.has(n)||objective.productive.has(n));
     // Unseen rooms precede periodic refresh in their class. Overdue work eventually outranks locality.
     const local=sector(n,m.block)===zone;
     // Reserve travel time before a refresh deadline without immediately reversing a recent entrance.
     const lastCrossing=c.memory.surveyTrack?.crossings.slice(-1)[0];
     const cooldown=slots.length<=1||lastCrossing?.from===n?250:90;
-    const due=Math.max(cooldown,Math.min(priority?500:interval,interval*0.75)-paths[n]*35);
+    const due=Math.max(cooldown,Math.min(priority?500:interval,interval*0.75)-paths[n]*limits.scoutHop);
     // Use ticks overdue on a common scale so frequent adjacent deadlines cannot bury distant rooms.
     const nearbyBonus=paths[n]<=3&&(interval===250||objective.interrupted.has(n))?520:0;
     const score=Number.isFinite(age)
-      ? age-due-paths[n]*35+nearbyBonus-(local?0:75)+(objective.strategic.has(n)?20:0)
-      : 1000000-paths[n]*40-(local?0:375);
-    return {n,priority,age,score,due};
+      ? age-due-paths[n]*limits.scoutHop+nearbyBonus-(local?0:75)+(objective.strategic.has(n)?20:0)
+      : 1000000-paths[n]*40-(local?0:375)-(ringBusy&&territory.highway(n,m.block)?1000:0);
+    // Bound the number of consecutive discoveries before overdue refresh.
+    const rotate=!priority&&(c.memory.frontierBurst||0)>=limits.frontierBurst&&Number.isFinite(age)&&age>=interval;
+    return {n,priority,age,score,due,rotate};
   }).filter(v=>v.age>v.due);
   const general=candidates.some(v=>!v.priority);
   const recon=m.campaign?.recon;
@@ -486,9 +494,13 @@ function choose(c,m){
     if(Object.keys(c.memory.scoutBlockedExits||{}).length)retry(c,recon,50);
     else state.campaignAfter=Game.time+50;
   }
-  candidates.sort((a,b)=>(ordinaryTurn?1:-1)*(Number(a.priority)-Number(b.priority))||Number(objective.interrupted.has(b.n))-Number(objective.interrupted.has(a.n))||b.score-a.score||a.n.localeCompare(b.n));
+  candidates.sort((a,b)=>(ordinaryTurn?1:-1)*(Number(a.priority)-Number(b.priority))||Number(objective.interrupted.has(b.n))-Number(objective.interrupted.has(a.n))||Number(b.rotate)-Number(a.rotate)||b.score-a.score||a.n.localeCompare(b.n));
   const best=candidates[0];
-  if(best&&claim(c,m,best.n,best.priority?'priority':'routine')&&ordinaryTurn&&!general)c.memory.surveyBurst=0;
+  if(best&&claim(c,m,best.n,best.priority?'priority':'routine')){
+    if(!best.priority)c.memory.frontierBurst=Number.isFinite(best.age)?0:
+      Math.min(limits.frontierBurst,(c.memory.frontierBurst||0)+1);
+    if(ordinaryTurn&&!general)c.memory.surveyBurst=0;
+  }
   return {paths,probe:undefined};
 }
 module.exports={capacity,dangerRetry,reconPath,campaignDue,reopened,accepted,roster,infrastructureBusy,registry,clean,distances,objectives,horizon,sector,plan,schedule,wants,release,claim,progress,delayed,blockEdge,retry,choose};

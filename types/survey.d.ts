@@ -25,3 +25,4 @@ interface RegionalSurvey {nextIncidentExpiry?:number;incidents?:Record<string,Sc
 interface IntelRecord {scoutTower?:boolean;scoutPlayerUntil?:number;scoutIncident?:ScoutIncident}
 interface CreepMemory {scoutWatch?:{id:string;tick:number;room:string;from?:string;ttl:number;hits:number}}
 interface IntelRecord {vision?:string; surveyAt?:number; surveyDue?:number}
+interface CreepMemory {frontierBurst?:number}

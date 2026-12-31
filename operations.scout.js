@@ -96,7 +96,7 @@ function step(creep,memory,state,cancelled){
   if(target&&!lease&&!survey.claim(creep,memory,target,'priority')){
     survey.release(creep,memory);target=undefined;
   }
-  if(target&&state.leases[target]?.kind!=='campaign'&&!movement.route(here,target,memory,home,true,routes.scoutBlocks(memory,cm))){
+  if(target&&state.leases[target]?.kind!=='campaign'&&!movement.route(here,target,memory,home,true,routes.scoutBlocks(memory,cm),creep.name)){
     survey.retry(creep,target,100);
     survey.release(creep,memory);target=undefined;
   }

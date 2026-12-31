@@ -57,9 +57,13 @@ const cache=new Map();
  * transition against current maps and intel, including directed cooldowns.
  * @param {string} from @param {string} to @param {BotMemory} m @param {string} home
  * @param {string} user @param {'scout'|'crew'|'guard'} kind @param {Record<string,number>} [blocked]
+ * @param {string} [scoutName]
  * @returns {Route|null} */
-function find(from,to,m,home,user,kind,blocked){
-  if(!territory.operational(from,m.block)||!destination(to,m))return null;
+function find(from,to,m,home,user,kind,blocked,scoutName){
+  const scout=scoutName&&Game.creeps[scoutName];
+  const survey=kind==='scout'&&scout&&scout.memory.role==='scout'&&scout.memory.targetRoom===to&&
+    m.survey?.leases[to]?.scout===scoutName&&territory.highway(to,m.block)&&transit(to,m);
+  if(!territory.operational(from,m.block)||(!survey&&!destination(to,m)))return null;
   if(from===to)return [];
   const allowed=(/** @type {string} */ name,/** @type {string} */ previous)=>{
     if(!transit(name,m)||(blocked?.[previous+'/'+name]||0)>Game.time)return false;

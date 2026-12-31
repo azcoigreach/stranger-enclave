@@ -28,14 +28,14 @@ At RCL 2, the bootstrap planner starts extensions. At RCL 3, it prioritizes a to
 
 | Decision | Scope |
 | --- | --- |
-| Observation and movement | `main` records actual vision in `intel`, including highway threats, exit names, walls and observation age. A map edge alone creates no record. Survey reachability may cross the ring, while assignments and the 81-room coverage report remain interior. |
+| Observation and movement | `main` records actual vision in `intel`, including highway threats, exit names, walls and observation age. A map edge alone creates no record. A scoped survey lease may target the ring. Coverage is reported separately for interior and highway rooms. |
 | Mission authorization | Claims, reservations, colony planning, mines, wall removal, defense incidents and campaign objectives remain interior. Existing adjacent-source and ground supply admission limits still apply. Local builders stay local. Pioneers, relief and assigned passage engineers use their mission routes. Highway resources need a future expedition permit. |
 | Route choice | `territory.routes` checks transit, destination and return geography. Room routes use equal hop costs. Scout transit allows unknown rooms, with existing foreign, NPC and danger exclusions. A stale core probe is destination-only. Ordinary crews require fresh safe intel within 500 ticks. Defense and evacuation transit require observations within 25 ticks. Guards keep the 500-tick corridor gate. An authorized combat target grants no exception along the way. |
 | Recovery | A creep may leave an unsafe origin. Highway contact preempts civilian work without opening an incident. Canceled crews route to an owned sponsor. Scout edge cooldowns are directional. Other travelers remember an incomplete crossing in optional `creep.memory.travelBlocked` for 25 ticks. Occupancy waits do not block the crossing. |
 
 Room routes are disposable, capped at 256 entries for 15 ticks. Keys separate blocks, users, roles, sponsors, endpoints and active exclusions. Each reuse checks current exits, closures and threat eligibility. Tile paths keep the existing five-tick, 256-entry limit. Border costs prevent a step into an unauthorized neighbor even before its room callback runs. A global reset drops both caches. Safety, leases and exit cooldowns survive serialization.
 
-Use `scoutReport()` for interior survey assignments and retry reasons. Check `Memory.enclave.intel[roomName]?.lastSeen` separately for a highway crossing. Compare observed interior rooms, scout losses, loops, CPU and Memory against the pre-release baseline. Check `NO_SAFE_ROUTE`, repeated failed edges and stale corridor observations before assuming a room is isolated. See the [private comparison](validation/2026-12-25-highway.md).
+Use `scoutReport()` for interior and perimeter survey assignments and retry reasons. Compare observed interior rooms, scout losses, loops, CPU and Memory against the pre-release baseline. Check `NO_SAFE_ROUTE`, repeated failed edges and stale corridor observations before assuming a room is isolated. See the [private comparison](validation/2026-12-25-highway.md).
 
 ## Console commands
 
@@ -532,3 +532,9 @@ Routes use the same two-room static search as movement, starting each segment at
 Every visible room updates ownership, hostile parts, NPC phase, exits, live source capacity and blocked slots. Only the raw terrain around sources and mineral identity can be reused. A reset rebuilds terrain without shifting the deadline. A vision gap, ownership or exit change, moved or replaced source, repeated observation or age deadline forces a fresh survey. The offsets cover all 121 positions in the saved block and ring. Tune geography and geographySpread in core.config. The cache holds one entry per visible or previously seen room and never retains game objects.
 
 Use scoutReport().rooms for the last observation, its source, the age of the resource survey and its next deadline. A missed deadline waits for actual vision. Safety and economic freshness use lastSeen independently.
+
+## Regional frontier coverage (#137)
+
+Use scoutReport().interior and .perimeter for absolute coverage. The legacy top-level known/coverage figures count reachable rooms only. Read .rooms and .perimeter.rooms for each last sighting, observation source, age, expected travel ticks, directed approach blocks and next review. retryAt is an eligibility or reassessment time, never a promise to arrive. Blocked and fresh are independent dimensions. Map exits never create sightings.
+
+The survey plan includes the surrounding highway ring. A named scout holding a routine lease may survey a highway endpoint. Even a scout route without that lease still requires an interior destination. Priority work yields after two assignments and ordinary work reserves a refresh after three discoveries when both are waiting. A second perimeter discovery yields to unseen interior rooms. Expired edges and newly observed threats are checked on the next choice. Existing wall, movement recovery and mission authorization policies remain in force.
