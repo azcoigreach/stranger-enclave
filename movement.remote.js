@@ -9,13 +9,13 @@ const risk=require('operations.risk');
 const yielding=require('movement.yield');
 /** @type {Map<string,{tick:number,key:string,origin:number,waiting:boolean,path:RoomPosition[]}>} */ const travelPaths=new Map();
 
-/** Routes have interior destinations and may use the surrounding ring. Unknown rooms are scout-only.
+/** Only named survey leases extend destinations to the ring. Other routes have interior destinations and may use the surrounding ring. Unknown rooms are scout-only.
  * @param {string} from @param {string} to @param {BotMemory} memory @param {string} home @param {boolean} scout
- * @param {Record<string,number>} [blockedExits]
+ * @param {Record<string,number>} [blockedExits] @param {string} [scoutName]
  * @returns {Array<{room:string; exit:ExitConstant}> | null}
  */
-function route(from, to, memory, home, scout, blockedExits) {
-  return routes.find(from,to,memory,home,intel.username(),scout?'scout':'crew',blockedExits);
+function route(from, to, memory, home, scout, blockedExits, scoutName) {
+  return routes.find(from,to,memory,home,intel.username(),scout?'scout':'crew',blockedExits,scoutName);
 }
 /** Return canceled crews until they reach home, even across a reset or interior intermediate room.
  * @param {Creep} creep @param {BotMemory} memory */
@@ -51,7 +51,7 @@ function workGoal(creep,destination,memory){
 function travel(creep,destination,memory,scout = false,endpoint) {
   const home=creep.memory.home||'',here=creep.room.name;
   const blocked=scout?routes.scoutBlocks(memory,creep.memory):creep.memory.travelBlocked;
-  let path=route(here,destination,memory,home,scout,blocked);
+  let path=route(here,destination,memory,home,scout,blocked,creep.name);
   // Physical cooldowns must not trap an endangered scout. Retry only the
   // emergency withdrawal, with every geography and threat check still active.
   if(!path&&scout&&creep.memory.task==='SCOUT_RETREAT'&&memory.intel[here]&&

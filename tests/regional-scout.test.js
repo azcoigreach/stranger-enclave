@@ -618,3 +618,14 @@ for(const [shared,local] of [[180,120],[120,180]]){
     assert.equal(c.memory.scoutBlockedExits[edge],local);
   });
 }
+
+test('a frontier burst yields an overdue refresh, then resumes discovery',()=>{
+  const {h,m,rooms,scout}=region(),c=scout(rooms[0].room,'survey');
+  const survey=h.load('operations.survey');
+  h.Game.time=5000;m.intel.E23S41={kind:'controller',lastSeen:1};
+  for(let i=0;i<5;i++){
+    survey.choose(c,m);
+    assert.equal(c.memory.targetRoom==='E23S41',i===3);
+    survey.release(c,m);h.Game.time++;
+  }
+});
