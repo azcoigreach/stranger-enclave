@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.6.215]
+
+- Release v0.6 · Defense and regional coordination
+
+[PR #215](https://github.com/azcoigreach/stranger-enclave/pull/215)
+
 ## [0.6.214]
 
 - Protect local replacements when booking defense spawns, release unstarted orders when a partner fails and account for fire while waiting for reinforcements (#144).
