@@ -25,7 +25,10 @@ function run(creep,memory,work={}){
     creep.memory.task='DEFENSE_RECOVER';
     const enemies=creep.room.find(FIND_HOSTILE_CREEPS);
     const shot=territory.contains(creep.room.name,memory.block)&&profile.ranged && threat.targets(enemies,creep.room).find(c=>creep.pos.inRangeTo(c,3));
-    if(shot)creep.memory.lastAction=creep.rangedAttack(shot);
+    if(shot){
+      creep.memory.lastAction=creep.rangedAttack(shot);
+      if(creep.memory.lastAction===OK)require('defense.coverage').fired(memory.defense?.rooms[creep.room.name],creep,shot);
+    }
     if(profile.heal){
       creep.memory.lastMove=movement.disengage(creep,enemies);
       if(creep.memory.lastMove!==ERR_NO_PATH)return;

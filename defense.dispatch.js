@@ -154,7 +154,7 @@ function update(colonies,memory){
       const eta=travel+body.length*CREEP_SPAWN_TIME;
       if(threat.strength(profiles).ttl<=eta+require('core.config').defense.usefulTicks){rejected[home]='TOO_LATE';s.reason='TOO_LATE_TO_REINFORCE';continue;}
       if(s.spent+threat.cost(body)>source.room.energyCapacityAvailable*MAX_SPAWNS){s.reason='INCIDENT_BUDGET_EXHAUSTED';continue;}
-      s.request={role:'defender',body,priority:2.5,reason:'ROOM_DEFENSE',targetRoom:name,defenseRoom:name,sponsor:home};
+      s.request={role:'defender',body,priority:2.5,reason:'ROOM_DEFENSE',targetRoom:name,defenseRoom:name,sponsor:home,eta};
       s.eta=eta;s.mode=eta<=s.contactIn?'intercept':waiting;s.reason=eta<=s.contactIn?'TIMELY_REINFORCEMENT':waitingReason;
       busy.add(home);break;
     }
@@ -183,7 +183,10 @@ function spawned(request,name,memory){
   const s=memory.defense?.rooms[request.defenseRoom||''];if(!s||s.roster.some(r=>r.name===name))return;
   s.spawned++;s.spent+=threat.cost(request.body);s.roster.push({name,body:request.body,sponsor:request.sponsor,readyAt:Game.time+request.body.length*CREEP_SPAWN_TIME});
   s.assigned.push(name);
-  if(s.arrivals&&request.eta!==undefined)s.arrivals[name]=request.eta;
+  if(request.eta!==undefined){
+    (s.arrivals||={})[name]=request.eta;
+    (s.progress||={})[name]={phase:'spawning',tick:Game.time,expectedAt:Game.time+request.eta};
+  }
   if(s.requests)s.requests=s.requests.filter(r=>r.sponsor!==request.sponsor);
   delete s.request;
   if(s.requests?.length)s.request=s.requests[0];

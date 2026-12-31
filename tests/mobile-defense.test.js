@@ -388,3 +388,35 @@ test('remote sponsorship identifies the failing gate and retries without duplica
   enemy(w,remote,[...Array(10).fill('heal'),...Array(10).fill('ranged_attack'),...Array(20).fill('move')]);
   check('INSUFFICIENT_FIREPOWER');
 });
+
+test('ordinary reinforcements retain the original arrival deadline through spawning and reset',()=>{
+  const w=world(),{h,home,remote}=w,room=remote.room.name;
+  enemy(w,remote);w.update();
+  const m=h.Memory.enclave,s=m.defense.rooms[room],start=h.Game.time;
+  const expected=start+s.eta;
+  h.load('defense.dispatch').spawned(s.request,'incoming',m);
+  home.spawn.spawning={name:'incoming',remainingTime:12};
+  for(let i=0;i<3;i++){
+    h.Game.time++;w.reset();w.update();
+    const pending=h.Memory.enclave.defense.rooms[room];
+    assert.equal(pending.progress.incoming.expectedAt,expected);
+    assert.equal(pending.request,undefined);
+  }
+});
+
+test('a wounded defender earns damage credit only for a confirmed recovery shot in the incident room',()=>{
+  const w=world(),{h,remote}=w,room=remote.room.name;
+  const target=enemy(w,remote);
+  const c=defender(w,['move','move','ranged_attack','heal'],'retreating',remote);
+  c.memory.defenseRoom=room;c.pos=position(21,20,room);c.hits=290;
+  c.body[0].hits=0;c.body[1].hits=90;
+  w.update();
+  const s=h.Memory.enclave.defense.rooms[room],start=h.Game.time;
+  h.load('defense.roles').run(c,h.Memory.enclave);
+  assert.equal(c.memory.task,'DEFENSE_RECOVER');
+  assert.ok(c.calls.some(i=>i.action==='rangedAttack'&&i.target===target));
+  assert.equal(s.firstDamage,undefined);
+  remote.room.getEventLog=()=>[{event:h.constants.EVENT_ATTACK,objectId:c.id,data:{targetId:target.id,damage:10}}];
+  h.Game.time++;w.reset();w.update();
+  assert.equal(h.Memory.enclave.defense.rooms[room].firstDamage,start);
+});
