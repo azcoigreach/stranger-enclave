@@ -66,7 +66,7 @@ async function run(){
   }
   const groups=_.groupBy(objects,'room');
   for(const home of Object.keys(perRoom)){
-   await processRoom(home,{intents:{users:perRoom[home]},roomObjects:structuredClone(keyBy(groups[home])),users,roomTerrain:[{terrain:terrainMap[home]}],gameTime:t,roomInfo:rooms[home],flags:[]});
+   await processRoom(home,{intents:{users:perRoom[home]},roomObjects:structuredClone(keyBy(groups[home]??[])),users,roomTerrain:[{terrain:terrainMap[home]}],gameTime:t,roomInfo:rooms[home],flags:[]});
   }
   for(const o of Object.values(objects))if(o.interRoom){Object.assign(o,o.interRoom);delete o.interRoom;}
  }

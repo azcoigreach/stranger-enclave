@@ -27,3 +27,17 @@ test('frontier replay exposes only rooms with living scouts or other owned objec
   assert.deepEqual(Object.keys(next.rooms),['home']);
   assert.deepEqual(Object.keys(next.roomObjects),['spawn','source']);
 });
+
+test('an empty highway has vision only while the lone scout is there',()=>{
+  const rooms={ring:{_id:'ring'}};
+  const scout={_id:'solo',user:'me',room:'ring',type:'creep'};
+  const empty=visibility('me',{},rooms);
+  assert.equal(empty.visible.size,0);
+  const crossing=visibility('me',{solo:scout},rooms);
+  assert.deepEqual([...crossing.visible],['ring']);
+  assert.deepEqual(crossing.roomObjects,{solo:scout});
+  assert.deepEqual(crossing.rooms,rooms);
+  const after=visibility('me',{solo:{...scout,type:'tombstone'}},rooms);
+  assert.equal(after.visible.size,0);
+  assert.deepEqual(after.roomObjects,{});
+});
