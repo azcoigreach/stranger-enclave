@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.5.211]
+
+- Release v0.5 · Colony logistics and economy
+
+[PR #211](https://github.com/azcoigreach/stranger-enclave/pull/211)
+
 ## [0.5.210]
 
 - Let an idle industry hauler step off the route when an empty remote hauler leaves storage (#209).
