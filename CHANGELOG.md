@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.8.222]
+
+- Back-merge v0.7 and start the 0.8 development series
+
+[PR #222](https://github.com/azcoigreach/stranger-enclave/pull/222)
+
 ## [0.7.221]
 
 - Publish v0.7 — Intelligence and scouting
