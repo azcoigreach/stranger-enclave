@@ -38,7 +38,13 @@ function report(){
       const edge=from+'/'+name;
       const blocked=actors.filter(c=>(c.memory.scoutBlockedExits?.[edge]||0)>Game.time)
         .map(c=>({scout:c.name,until:c.memory.scoutBlockedExits?.[edge]}));
-      return {from,steps:reach[from],until:m.survey?.edges[edge],blocked,
+      const prior=m.intel[from],risk=require('operations.risk');
+      const restriction=!require('territory.routes').transit(from,m)?'CLOSED':
+        prior&&risk.tower(prior)?'TOWER':prior&&!risk.allowed(prior)?prior.npc?'NPC':'DANGER':
+        reach[from]===undefined?'UNREACHABLE':undefined;
+      return {from,restriction,observed:prior?.lastSeen,phase:prior?.npcState?.phase,
+        probeAfter:restriction==='TOWER'?prior.lastSeen+limits.scoutEvidence:undefined,
+        steps:reach[from],until:m.survey?.edges[edge],blocked,
         wall:m.intel[from]?.wallAccess?.blocked.some(g=>g.id==='exit/'+from+'/'+name),
         unsafeUntil:m.intel[from]?.unsafeUntil};
     });
