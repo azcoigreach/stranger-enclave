@@ -1,8 +1,47 @@
 'use strict';
 const demand = require('economy.demand');
 
-const viable = (/** @type {Creep} */ c, /** @type {number} */ travel) =>
-    c.spawning || (c.ticksToLive || 0) > c.body.length * CREEP_SPAWN_TIME + travel + 10;
+const remaining = (/** @type {Creep} */ c, /** @type {number} */ travel) =>
+  c.spawning ? Infinity : (c.ticksToLive || 0) - c.body.length * CREEP_SPAWN_TIME - travel - 10;
+const viable = (/** @type {Creep} */ c, /** @type {number} */ travel) => remaining(c,travel)>0;
+
+/**
+ * Time until the first required unit of productive capacity needs replacing.
+ * Keep the longest-lived parts first so a surplus worker can expire safely.
+ * @param {Array<{ticks:number,parts:number}>} crew @param {number} required
+ */
+function coverageWindow(crew,required){
+  if(!required)return Infinity;
+  let deadline=0;
+  for(const member of crew.sort((a,b)=>b.ticks-a.ticks)){
+    deadline=member.ticks;
+    required-=member.parts;
+    if(required<=0)break;
+  }
+  return deadline;
+}
+
+/** @param {ColonySnapshot} colony @param {EconomyDemand} plan */
+function replacementWindow(colony,plan){
+  let window=Infinity;
+  for(const source of plan.sources){
+    if(!source.reachable)continue;
+    /** @type {Array<{ticks:number,parts:number}>} */
+    const miners=[];
+    /** @type {Array<{ticks:number,parts:number}>} */
+    const haulers=[];
+    for(const c of colony.workers){
+      if(c.memory.sourceId!==source.id)continue;
+      const miner=c.memory.role==='miner';
+      if(!miner&&c.memory.role!=='hauler')continue;
+      const ticks=remaining(c,miner?source.travel:source.haulTravel??source.travel);
+      const parts=demand.parts(c,miner?WORK:CARRY);
+      if(ticks>0&&parts)(miner?miners:haulers).push({ticks,parts});
+    }
+    window=Math.min(window,coverageWindow(miners,source.work),coverageWindow(haulers,source.carry));
+  }
+  return window;
+}
 
 /** Specialized spawn requests; bootstrap recovery remains in economy.spawn.
  * All targets use body-part throughput, pending creeps, and replacement lead time.
@@ -67,4 +106,4 @@ function request(colony, plan) {
   requests.sort((a, b) => a.priority - b.priority || (a.sourceId || '').localeCompare(b.sourceId || ''));
   return requests[0] || null;
 }
-module.exports = { request, viable };
+module.exports = { request, viable, replacementWindow };
