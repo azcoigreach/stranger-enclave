@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.6.212]
+
+- Back-merge v0.5 and start the 0.6 development series
+
+[PR #212](https://github.com/azcoigreach/stranger-enclave/pull/212)
+
 ## [0.5.211]
 
 - Release v0.5 · Colony logistics and economy
