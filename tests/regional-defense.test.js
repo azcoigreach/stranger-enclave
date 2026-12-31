@@ -834,3 +834,46 @@ test('split hauling reserves the first required replacement but surplus CARRY le
   assert.equal(window(short,long,spare),3);
   assert.equal(window(),0);
 });
+
+test('unrelated production cannot supply a recovery worker or reserve a busy spawn for one',()=>{
+  for(const role of ['engineer','defender']){
+    const w=pair(),{h,sponsors:[first]}=w;
+    const {leadTime}=h.load('economy.demand').localWorkforce(w.snap(first));
+    h.Game.creeps[first.room.name+'-worker0'].ticksToLive=leadTime+2;
+    h.Memory.creeps.unrelated={role,home:first.room.name};
+    h.Game.spawns.backup={...first.spawn,id:'backup',name:'backup',spawning:{name:'unrelated',remainingTime:2}};
+    assert.equal(w.update().rejected[first.room.name],'REPLACEMENT_WINDOW',role);
+    h.Game.spawns.backup.spawning=null;
+    assert.ok(w.next().requests.some(r=>r.sponsor===first.room.name));
+  }
+});
+
+test('a damaged or partial source crew needs immediate replacement even with two idle spawns',()=>{
+  const w=pair(),{h,sponsors:[first]}=w;
+  const source=first.objects[2][0],id=source.id,miner=h.Game.creeps['miner-'+id],hauler=h.Game.creeps['hauler-'+id];
+  const production=h.load('economy.production');
+  const plan={sources:[{id,work:5,carry:5,travel:5,reachable:true}]};
+  const window=()=>production.replacementWindow({workers:[miner,hauler]},plan);
+  assert.ok(window()>0);
+  miner.body[0].hits=0;
+  assert.equal(window(),0);
+  miner.body[0].hits=100;
+  for(const p of hauler.body.slice(0,4))p.hits=0;
+  assert.equal(window(),0);
+  h.Game.spawns.backup={...first.spawn,id:'backup',name:'backup'};
+  assert.equal(w.update().rejected[first.room.name],'CRITICAL_REPLACEMENT');
+  for(const p of hauler.body)p.hits=100;
+  assert.ok(w.next().requests.some(r=>r.sponsor===first.room.name));
+});
+
+test('only an actual local bootstrap birth counts as pending recovery coverage',()=>{
+  const w=pair(),{h,sponsors:[first]}=w;
+  delete h.Game.creeps[first.room.name+'-worker0'];
+  h.Game.spawns.backup={...first.spawn,id:'backup',name:'backup',spawning:{name:'pending',remainingTime:2}};
+  for(const pending of [{role:'engineer',home:first.room.name},{role:'bootstrap',home:w.name}]){
+    h.Memory.creeps.pending=pending;
+    assert.equal(w.next().rejected[first.room.name],'WORKFORCE_RECOVERY');
+  }
+  h.Memory.creeps.pending={role:'bootstrap',home:first.room.name};
+  assert.ok(w.next().requests.some(r=>r.sponsor===first.room.name));
+});

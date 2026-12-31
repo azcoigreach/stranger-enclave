@@ -18,7 +18,7 @@ function coverageWindow(crew,required){
     required-=member.parts;
     if(required<=0)break;
   }
-  return deadline;
+  return required>0?0:deadline;
 }
 
 /** @param {ColonySnapshot} colony @param {EconomyDemand} plan */
