@@ -111,3 +111,20 @@ test('only fresh two-way routes supply safe staging, with a retreat for each ste
   links[goal][1]=ring;h.Game.time+=501;
   assert.equal(routes(),undefined);
 });
+
+test('a tower-only approach is explained even when an older danger timer has expired',()=>{
+  const {h,a,m,see}=setup(),before=a.room.name,via='E49S18',target='E49S17';
+  h.Game.time=2000;
+  const links={[before]:{1:via},[via]:{5:before,1:target},[target]:{5:via}};
+  h.Game.map.describeExits=n=>links[n];
+  const b=see(via);
+  b.objects[h.constants.FIND_STRUCTURES]=[{structureType:'tower',pos:position(8,9,via),store:{energy:100}}];
+  h.load('territory.intel').observe(b.room,m);
+  delete h.Game.rooms[via];
+  const row=h.load('reporting.survey').report().rooms.find(r=>r.name===target);
+  assert.equal(row.reason,'NO_SAFE_ROUTE');
+  assert.equal(row.approaches[0].restriction,'TOWER');
+  assert.equal(row.approaches[0].observed,2000);
+  assert.equal(row.approaches[0].probeAfter,3500);
+  assert.equal(row.age,null);
+});

@@ -4,6 +4,12 @@ Changes are tracked by GitHub issue and summarized here for each release. Versio
 
 ## [Unreleased]
 
+## [0.7.220]
+
+- Verify block-wide scouting on two native maps and explain blocked approaches (#132)
+
+[PR #220](https://github.com/azcoigreach/stranger-enclave/pull/220)
+
 ## [0.7.219]
 
 - Coordinate observer requests and validate highway discovery permits (#47)
