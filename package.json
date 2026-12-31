@@ -1,6 +1,6 @@
 {
   "name": "stranger-enclave",
-  "version": "0.7.220",
+  "version": "0.7.221",
   "private": true,
   "description": "Root-module Screeps bot for a fixed 9x9 block",
   "scripts": {
