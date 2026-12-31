@@ -20,7 +20,9 @@ function report(){
     const restricted=!intel.probe(info,username);
     const status=owned?'owned':restricted?'restricted':steps===undefined?'unreachable':visible?'visible':
       age===null?'unknown':age>threshold?'stale':'fresh';
-    return {name,incident:info?.scoutIncident&&info.scoutIncident.tick>cutoff?info.scoutIncident:undefined,sector:survey.sector(name,m.block),age,threshold,status,visible,owned,reachable:steps!==undefined,
+    return {name,lastSeen:info?.lastSeen,vision:info?.vision,surveyAge:info?.surveyAt===undefined?null:Game.time-info.surveyAt,
+      surveyDue:info?.surveyDue,surveyReason:!info?'UNSEEN':!info.surveyDue||info.surveyDue<=Game.time?'NEEDS_VISION':'AGE',
+      incident:info?.scoutIncident&&info.scoutIncident.tick>cutoff?info.scoutIncident:undefined,sector:survey.sector(name,m.block),age,threshold,status,visible,owned,reachable:steps!==undefined,
       requested:objective.priority.has(name)||objective.strategic.has(name)||m.campaign?.recon===name,lease:m.survey?.leases[name]};
   });
   /** @param {typeof rooms} rows */
