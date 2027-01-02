@@ -3,11 +3,11 @@
 // Use the matching launcher's Node binary and an isolated seed-private-world directory.
 const fs=require('fs'),vm=require('vm'),path=require('path'),moduleAPI=require('module');
 const visibility=require('./frontier-visibility.cjs');
+const {keyBy,finishTick}=require('./frontier-tick.cjs');
 const [srv,dir,count]=process.argv.slice(2);
 const root=srv+'/package/node_modules/@screeps/',engine=root+'engine/src/';
 const req=moduleAPI.createRequire(engine+'processor.js'),_=req('lodash');
 const db=Object.fromEntries(JSON.parse(fs.readFileSync(dir+'/db.json')).collections.map(c=>[c.name,c.data]));
-const keyBy=rows=>Object.fromEntries(rows.map(row=>[row._id,row]));
 const id=db['users.code'][0].user,users=keyBy(db.users);
 if(db.rooms.length!==121||db['users.code'].length!==1||![1500,4500].includes(Number(count)))
   throw Error('Expected a 121-room frontier fixture and 1500 or 4500 ticks');
@@ -64,11 +64,7 @@ async function run(){
    const input=utils.storeIntents(a.user,intents.list,data,{});
    for(const name of visible)(perRoom[name]??={})[a.user]={objects:input[name]||{}};
   }
-  const groups=_.groupBy(objects,'room');
-  for(const home of Object.keys(perRoom)){
-   await processRoom(home,{intents:{users:perRoom[home]},roomObjects:structuredClone(keyBy(groups[home]??[])),users,roomTerrain:[{terrain:terrainMap[home]}],gameTime:t,roomInfo:rooms[home],flags:[]});
-  }
-  for(const o of Object.values(objects))if(o.interRoom){Object.assign(o,o.interRoom);delete o.interRoom;}
+  await finishTick({processRoom,objects,perRoom,users,terrainMap,rooms,gameTime:t});
  }
 }
 run().catch(e=>{console.error(e.stack);process.exitCode=1});
